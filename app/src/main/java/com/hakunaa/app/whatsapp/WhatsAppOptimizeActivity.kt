@@ -2014,7 +2014,12 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
-            ).apply { gravity = Gravity.TOP or Gravity.START }
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                // Below the status bar, easy to tap (like the
+                // VideoTools fullscreen player).
+                topMargin = statusBarHeightPx()
+            }
         }
         root.addView(close)
         root.setOnClickListener { closeFullScreenImage() }
@@ -2211,7 +2216,12 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
-            ).apply { gravity = Gravity.TOP or Gravity.START }
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                // Below the status bar, easy to tap (like the
+                // VideoTools fullscreen player).
+                topMargin = statusBarHeightPx()
+            }
         }
         root.addView(close)
         var userSeeking = false
@@ -2369,5 +2379,10 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
+    }
+
+    private fun statusBarHeightPx(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
     }
 }

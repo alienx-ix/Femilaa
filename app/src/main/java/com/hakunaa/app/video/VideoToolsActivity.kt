@@ -10510,7 +10510,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // Save All is enabled only when a done, unsaved, NOT
         // already-optimized video exists (audit M-V2: an
         // already-optimized row has nothing to save).
-        val canSave = doneItems.any { !it.saved && !it.alreadyOptimized }
+        val canSave = doneItems.any { !it.saved && !it.saving && !it.alreadyOptimized }
         multiSaveAllBtn?.let { btn ->
             btn.isEnabled = canSave
             btn.alpha = if (canSave) 1f else 0.5f
@@ -11219,31 +11219,39 @@ class VideoToolsActivity : AppCompatActivity() {
      *  DETECTION — videos already saved individually (their own
      *  Save button) are SKIPPED, never saved twice. */
     private fun multiSaveAll() {
+        // V-H2: a second tap recomputed pending before the first
+        // run set saved=true — the same videos were saved twice.
+        if (multiSaveAllRunning) return
         // (audit M-V2): already-optimized rows are NOT pending —
         // their outFile is the untouched original, saving it would
-        // write a byte-identical *_compressed copy.
-        val pending = multiSnapshot().filter { !it.removed && it.status == MultiStatus.DONE && !it.saved && !it.alreadyOptimized && it.outFile != null }
+        // write a byte-identical *_compressed copy. Rows already
+        // saving via their own Save button are also excluded, and
+        // every pending row is claimed (saving=true) up front so a
+        // row Save tap during Save All cannot duplicate it.
+        val pending = multiSnapshot().filter { !it.removed && it.status == MultiStatus.DONE && !it.saved && !it.saving && !it.alreadyOptimized && it.outFile != null }
         if (pending.isEmpty()) {
             toast("Nothing to save yet")
             return
         }
-        // V-H2: a second tap recomputed pending before the first
-        // run set saved=true — the same videos were saved twice.
-        if (multiSaveAllRunning) return
         multiSaveAllRunning = true
+        pending.forEach { it.saving = true; multiUpdateRow(it) }
         val already = multiSnapshot().count { !it.removed && it.status == MultiStatus.DONE && it.saved }
         Thread {
             var savedCount = 0
             for (item in pending) {
-                val out = item.outFile ?: continue
-                val ext = if (multiEffectiveCodec(item) == VideoCompressor.Codec.H265) "mkv" else "mp4"
-                val mime = if (ext == "mkv") "video/x-matroska" else "video/mp4"
-                val saved = try {
-                    MediaStoreSaver.save(this, out, MediaStoreSaver.Kind.VIDEO, multiOutputName(item, ext), mime)
-                } catch (_: Throwable) { null }
-                if (saved != null) {
-                    item.saved = true
-                    savedCount++
+                try {
+                    val out = item.outFile ?: continue
+                    val ext = if (multiEffectiveCodec(item) == VideoCompressor.Codec.H265) "mkv" else "mp4"
+                    val mime = if (ext == "mkv") "video/x-matroska" else "video/mp4"
+                    val saved = try {
+                        MediaStoreSaver.save(this, out, MediaStoreSaver.Kind.VIDEO, multiOutputName(item, ext), mime)
+                    } catch (_: Throwable) { null }
+                    if (saved != null) {
+                        item.saved = true
+                        savedCount++
+                    }
+                } finally {
+                    item.saving = false
                     runOnUiThread { multiUpdateRow(item) }
                 }
             }

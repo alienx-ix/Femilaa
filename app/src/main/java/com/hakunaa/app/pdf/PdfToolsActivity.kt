@@ -3126,8 +3126,12 @@ class PdfToolsActivity : AppCompatActivity() {
 
     /** Parse "1-3, 4-6" into a list of page sets (one per range). Null if invalid. */
     private fun parseSplitRanges(text: String, total: Int): List<Set<Int>>? {
+        val parts = text.split(",")
+        // More ranges than pages can only be duplicates — cap
+        // before expanding anything.
+        if (parts.size > total) return null
         val out = mutableListOf<Set<Int>>()
-        for (part in text.split(",")) {
+        for (part in parts) {
             val t = part.trim()
             if (t.isEmpty()) return null
             if (t.contains("-")) {
@@ -3144,6 +3148,29 @@ class PdfToolsActivity : AppCompatActivity() {
             }
         }
         return if (out.isEmpty()) null else out
+    }
+
+    /** True only if every page/range in [text] lies within
+     *  1..[total]. Checked with Long parsing and a part-count
+     *  cap, so a huge range is rejected before any expansion. */
+    private fun isValidSplitSelection(text: String, total: Int): Boolean {
+        val parts = text.split(",")
+        if (parts.size > total) return false
+        for (part in parts) {
+            val t = part.trim()
+            if (t.isEmpty()) return false
+            if (t.contains("-")) {
+                val bits = t.split("-")
+                if (bits.size != 2) return false
+                val a = bits[0].trim().toLongOrNull() ?: return false
+                val b = bits[1].trim().toLongOrNull() ?: return false
+                if (a < 1 || b > total || a > b) return false
+            } else {
+                val n = t.toLongOrNull() ?: return false
+                if (n < 1 || n > total) return false
+            }
+        }
+        return true
     }
 
     private fun runSplit() {
@@ -3191,7 +3218,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         var start = 1
                         while (start <= total) {
                             if (!jobAlive(job)) return@Thread
-                            val end = minOf(start + n - 1, total)
+                            val end = minOf(start.toLong() + n - 1, total.toLong()).toInt()
                             val out = File(outDir, "hakunaa_split_$start-$end.pdf")
                             if (PdfTools.extractPages(input, out, (start..end).toSet()) > 0) created.add(out)
                             else failed++
@@ -3209,6 +3236,12 @@ class PdfToolsActivity : AppCompatActivity() {
                             val before = created.size
                             created.addAll(PdfTools.split(input, outDir))
                             failed += total - (created.size - before)
+                        } else if (!isValidSplitSelection(selText, total)) {
+                            // Bound every page/range by the real page
+                            // count BEFORE parsing expands it — typing
+                            // 1-999999999 must error, never hang/OOM.
+                            safeUi { if (jobAlive(job)) toast("Pages must be within 1-$total, e.g. 1,3,5") }
+                            return@Thread
                         } else {
                             val pages = PdfTools.parsePageSelection(selText)
                             if (pages == null || pages.any { it < 1 || it > total }) {

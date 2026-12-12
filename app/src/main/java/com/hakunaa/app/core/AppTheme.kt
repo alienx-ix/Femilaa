@@ -49,6 +49,9 @@ object AppTheme {
     private const val KEY_THEME = "theme_choice"
     private const val KEY_THEME_MIGRATED = "theme_default_light_migrated"
     private const val SCANNER_PACKAGE = "com.hakunaa.app.scanner"
+    // Image Crop is a black screen in BOTH themes, so its
+    // system-bar icons must stay light even in Light theme.
+    private const val IMAGE_CROP_ACTIVITY = "com.hakunaa.app.image.ImageCropActivity"
 
     // Professional dark palette with NEON category borders
     // (user 2026-12-10: v0.1.300 neon was right, v0.1.301
@@ -232,8 +235,10 @@ object AppTheme {
                         val controller = WindowInsetsControllerCompat(
                             activity.window, activity.window.decorView
                         )
-                        controller.isAppearanceLightStatusBars = !darkActive
-                        controller.isAppearanceLightNavigationBars = !darkActive
+                        val lightBars = !darkActive &&
+                            activity.javaClass.name != IMAGE_CROP_ACTIVITY
+                        controller.isAppearanceLightStatusBars = lightBars
+                        controller.isAppearanceLightNavigationBars = lightBars
                     } catch (_: Throwable) {
                     }
                 }
@@ -259,8 +264,10 @@ object AppTheme {
                         val controller = WindowInsetsControllerCompat(
                             activity.window, activity.window.decorView
                         )
-                        controller.isAppearanceLightStatusBars = !darkActive
-                        controller.isAppearanceLightNavigationBars = !darkActive
+                        val lightBars = !darkActive &&
+                            activity.javaClass.name != IMAGE_CROP_ACTIVITY
+                        controller.isAppearanceLightStatusBars = lightBars
+                        controller.isAppearanceLightNavigationBars = lightBars
                     } catch (_: Throwable) {
                     }
                 }
