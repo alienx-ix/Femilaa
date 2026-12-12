@@ -127,6 +127,8 @@ class FilesActivity : AppCompatActivity() {
     private lateinit var chipRow: LinearLayout
     private lateinit var cacheListBox: LinearLayout
     private lateinit var cacheInfo: TextView
+    private lateinit var contentBox: LinearLayout
+    private lateinit var timerCard: LinearLayout
     private lateinit var cacheEmpty: TextView
 
     private var showingCache = false
@@ -230,12 +232,22 @@ class FilesActivity : AppCompatActivity() {
         setContentView(root)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
+            // Overlap fix (2026-12-12 phone screenshots): content
+            // must CLIP its children. With clip off here (copied
+            // from Main for the Scanner circle), the file list
+            // drew outside its scroll viewport over the Storage /
+            // Auto-clear / tab header and up under the status bar
+            // while scrolling. The Scanner circle lives in the
+            // bottom nav (root sibling), so root keeps clip off
+            // and the circle still overlaps the nav top edge;
+            // content clipping does not affect it.
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
         }
+        contentBox = content
         root.addView(content)
 
         // Header: X + "Files" (flush below the status bar — perfect top place).
@@ -350,9 +362,14 @@ class FilesActivity : AppCompatActivity() {
         // Files tab content.
         filesBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(4), dp(16), dp(16))
+            // Bottom padding clears the raised Scanner circle
+            // overlapping the nav top edge, so the last card is
+            // fully visible above the bottom nav.
+            setPadding(dp(16), dp(4), dp(16), dp(36))
         }
         filesScroll = ScrollView(this).apply {
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
@@ -361,9 +378,11 @@ class FilesActivity : AppCompatActivity() {
         // Cache tab content.
         cacheBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(4), dp(16), dp(16))
+            setPadding(dp(16), dp(4), dp(16), dp(36))
         }
         cacheScroll = ScrollView(this).apply {
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
@@ -469,6 +488,10 @@ class FilesActivity : AppCompatActivity() {
         tabCache.setTabStyle(cache)
         filesScroll.visibility = if (cache) View.GONE else View.VISIBLE
         cacheScroll.visibility = if (cache) View.VISIBLE else View.GONE
+        // Auto-clear + cached count are fixed header pieces
+        // (Cache tab only), never inside the scrolling list.
+        timerCard.visibility = if (cache) View.VISIBLE else View.GONE
+        cacheInfo.visibility = if (cache) View.VISIBLE else View.GONE
         if (cache) refreshCacheTab() else refreshFilesTab()
     }
 
@@ -1165,7 +1188,7 @@ class FilesActivity : AppCompatActivity() {
     private lateinit var timerValueText: TextView
 
     private fun buildCacheTab() {
-        val timerCard = LinearLayout(this).apply {
+        timerCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
@@ -1178,7 +1201,8 @@ class FilesActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            ).apply { setMargins(dp(16), dp(8), dp(16), dp(4)) }
+            visibility = View.GONE
             setOnClickListener { showTimerMenu(it) }
         }
         // Dustbin icon (v0.1.252, user: "Auto Clear la Icon Perfect
@@ -1224,16 +1248,23 @@ class FilesActivity : AppCompatActivity() {
             setTextColor(getColor(R.color.hakunaa_text_secondary))
             setPadding(dp(12), dp(8), dp(4), dp(8))
         })
-        cacheBox.addView(timerCard)
+        // Fixed header stack (2026-12-12 overlap fix): title,
+        // Storage used, Auto-clear cache, Files/Cache tabs,
+        // cached count — then the list scrolls below the header
+        // only. Auto-clear sits between Storage and the tabs;
+        // the count sits below the tabs. Both Cache-tab only
+        // (showTab toggles them), same design/text as before.
+        contentBox.addView(timerCard, contentBox.indexOfChild(tabContainer))
         cacheInfo = TextView(this).apply {
             textSize = 13f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
+            visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { setMargins(dp(16), dp(8), dp(16), dp(4)) }
         }
-        cacheBox.addView(cacheInfo)
+        contentBox.addView(cacheInfo, contentBox.indexOfChild(tabContainer) + 1)
         cacheEmpty = TextView(this).apply {
             text = "No cached files — unsaved results from tools will appear here."
             textSize = 14f
