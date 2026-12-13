@@ -120,10 +120,19 @@ object VideoToolsEngine {
     // (one per process) — installing it per runSession meant the
     // LAST starter owned it, so a thumbnail extraction during an
     // encode stole the encode's progress and, when the thumbnail
-    // finished, the encode's progress stayed dead. One callback is
-    // installed once and dispatches to the most recent LIVE run;
-    // when that run finishes, the previous live run (if any) gets
-    // progress again.
+    // finished, the encode's progress stayed dead. The dispatcher
+    // below sends progress to the most recent LIVE run; when that
+    // run finishes, the previous live run (if any) gets progress
+    // again.
+    //
+    // 2026-12-13 (Advanced stuck at 0%): the dispatcher must be
+    // REINSTALLED on every runSession, not once. Other encode
+    // paths install their own global statistics callback, which
+    // replaces this dispatcher; a once-flag then left Engine runs
+    // (Advanced / Convert / Cutter / Crop / Audio) with no
+    // progress callback at all — the encode ran but the dialog
+    // stayed at 0%. Reinstalling the same dispatcher per run is
+    // safe: it still routes to the most recent live Engine run.
     private data class ActiveRun(
         val sessionId: Long,
         val durationMs: Long,
@@ -131,13 +140,8 @@ object VideoToolsEngine {
     )
 
     private val activeRuns = mutableListOf<ActiveRun>()
-    private var statisticsInstalled = false
 
-    private fun installStatisticsCallbackOnce() {
-        synchronized(activeRuns) {
-            if (statisticsInstalled) return
-            statisticsInstalled = true
-        }
+    private fun installStatisticsCallback() {
         FFmpegKitConfig.enableStatisticsCallback { statistics: Statistics ->
             val run = synchronized(activeRuns) { activeRuns.lastOrNull() }
                 ?: return@enableStatisticsCallback
@@ -160,6 +164,9 @@ object VideoToolsEngine {
             when (argv[i]) {
                 "-c:a" -> i += 2
                 "-b:a" -> i += 2
+                // "-ac 1" (mono) with no audio stream left to apply
+                // it to must go too, or FFmpeg can reject the run.
+                "-ac" -> i += 2
                 else -> {
                     out += argv[i]
                     i++
@@ -209,7 +216,7 @@ object VideoToolsEngine {
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit
     ): Long {
-        installStatisticsCallbackOnce()
+        installStatisticsCallback()
         val outputPath = argv.last()
         // V-M2: no probe duration (probe failed, or a single frame)
         // — signal indeterminate (-1) once, so the UI shows
@@ -732,6 +739,11 @@ object VideoToolsEngine {
                 args += "-ac"
                 args += "1"
             }
+        } else if (!opts.audioKeep) {
+            // 2026-12-13 verify: "No audio" must say so explicitly.
+            // Without -an FFmpeg picks a default audio encoder for
+            // the container and the output KEEPS its audio.
+            args += "-an"
         }
         args += outputPath
         return args.toTypedArray()
