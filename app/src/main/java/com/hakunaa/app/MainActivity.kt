@@ -3,9 +3,15 @@ package com.hakunaa.app
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -1597,9 +1603,13 @@ class MainActivity : AppCompatActivity() {
         col.addView(sectionTitle("Support"))
         col.addView(settingsCard(Color.parseColor("#EAF6EE"), listOf(
             ProfileRow(R.drawable.ic_main_help, "#E3EDFD", MainColors.blue,
-                "Help & FAQ", null) { showHelpDialog() },
+                "Help & FAQ", null) {
+                // Full-screen professional Help & FAQ (approved
+                // mockup 2026-12-13), replacing the plain dialog.
+                startActivity(Intent(this, HelpFaqActivity::class.java))
+            },
             ProfileRow(R.drawable.ic_main_add_box, "#E1F3E6", Color.parseColor("#137333"),
-                "Request a Tool", null) { showRequestToolDialog() },
+                "Request a Tool", null) { openRequestToolMail() },
             ProfileRow(R.drawable.ic_main_share, "#E0F3FD", Color.parseColor("#0288D1"),
                 "Share Hakunaa", null) { shareApp() },
             ProfileRow(R.drawable.ic_main_star, "#FFF3D6", MainColors.star,
@@ -1610,7 +1620,11 @@ class MainActivity : AppCompatActivity() {
         col.addView(sectionTitle("About"))
         col.addView(settingsCard(Color.parseColor("#FDEBF4"), listOf(
             ProfileRow(R.drawable.ic_main_shield, "#E3EDFD", MainColors.blue,
-                "Privacy & About", null) { showPrivacyDialog() }
+                "Privacy & About", null) {
+                // Full-screen professional Privacy & About + licenses
+                // (approved mockup 2026-12-13), replacing the dialog.
+                startActivity(Intent(this, PrivacyAboutActivity::class.java))
+            }
         )))
         return pageScroll(col)
     }
@@ -1691,86 +1705,290 @@ class MainActivity : AppCompatActivity() {
      * always dark and unchanged). Activities recreate on change.
      */
     private fun showThemeDialog() {
-        // Professional redesign (2026-12-11): themed rounded card
-        // + lite border + selectable rows, matching the app in
-        // BOTH Light and Dark (was the plain Android list dialog).
-        val options = listOf(
-            Triple("System", "Follow your phone setting", "◐"),
-            Triple("Light", "Bright, clean look", "○"),
-            Triple("Dark", "Easy on the eyes at night", "●")
-        )
-        val current = themeChoice()
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(Color.WHITE, 24f, this@MainActivity, MainColors.border)
-            setPadding(dp(24), dp(24), dp(24), dp(20))
+        // Approved redesign (2026-12-13, theme-picker-pro4):
+        // centre popup, day-night art header, 3 option cards,
+        // close X, no Cancel. Theme logic/persistence unchanged:
+        // tap applies immediately via AppTheme.setChoice.
+        val pick = { light: Int, dark: Int ->
+            com.hakunaa.app.core.AppTheme.pick(light, dark)
         }
-        container.addView(textView("Theme", 19f, MainColors.text, bold = true))
-        container.addView(textView(
-            "Choose how Hakunaa looks", 13f, MainColors.secondary
-        ).apply {
+        fun cardBg(fill: Int, radiusDp: Float, stroke: Int?, strokeDp: Int = 1) =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusDp * resources.displayMetrics.density
+                setColor(fill)
+                if (stroke != null) setStroke(dp(strokeDp), stroke)
+            }
+        fun oval(fill: Int, stroke: Int?, strokeDp: Int = 1) =
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(fill)
+                if (stroke != null) setStroke(dp(strokeDp), stroke)
+            }
+        val surface = pick(Color.WHITE, Color.parseColor("#12161C"))
+        val accent = pick(Color.parseColor("#0B57D0"), Color.parseColor("#2F7CF6"))
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg(surface, 28f, MainColors.border)
+            clipToOutline = true
+        }
+        // Day-night art header + close X
+        val art = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(132)
+            )
+        }
+        art.addView(ThemeArtView(this), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        art.addView(textView("\u2715", 15f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Close"
+            background = oval(Color.argb(140, 10, 18, 38), null)
+            isClickable = true
+            isFocusable = true
+            layoutParams = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END)
+                .apply { topMargin = dp(14); marginEnd = dp(14) }
+            setOnClickListener { dialog.dismiss() }
+        })
+        card.addView(art)
+        card.addView(textView("Theme", 26f, MainColors.text, bold = true).apply {
+            gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(4) }
+            ).apply { topMargin = dp(20) }
         })
-        lateinit var dialog: androidx.appcompat.app.AlertDialog
-        options.forEach { (name, desc, glyph) ->
-            val selected = name == current
+        card.addView(textView(
+            "Choose how Hakunaa looks", 14f, MainColors.secondary
+        ).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4); bottomMargin = dp(18) }
+        })
+
+        data class Opt(
+            val name: String, val desc: String, val icon: Int,
+            val tile: Int, val tint: Int
+        )
+        val options = listOf(
+            Opt("System", "Follow your phone setting", R.drawable.ic_theme_system,
+                pick(Color.parseColor("#E8EDF3"), Color.parseColor("#232B35")),
+                MainColors.text),
+            Opt("Light", "Bright, clean look", R.drawable.ic_theme_light,
+                pick(Color.parseColor("#FFF1C7"), Color.parseColor("#2B2A20")),
+                Color.parseColor("#F5A623")),
+            Opt("Dark", "Easy on the eyes at night", R.drawable.ic_theme_dark,
+                Color.parseColor("#1B2A4A"), Color.parseColor("#F7E8B0"))
+        )
+        val current = themeChoice()
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), 0, dp(20), dp(22))
+        }
+        options.forEach { opt ->
+            val selected = opt.name == current
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = roundedBg(
-                    if (selected) MainColors.activePill else MainColors.searchBg,
-                    16f, this@MainActivity,
-                    if (selected) MainColors.blue else MainColors.border
+                background = cardBg(
+                    if (selected) pick(
+                        Color.parseColor("#E3EEFD"), Color.parseColor("#14263E")
+                    ) else pick(
+                        Color.parseColor("#F7F9FC"), Color.parseColor("#171C22")
+                    ),
+                    18f,
+                    if (selected) accent else MainColors.border,
+                    if (selected) 2 else 1
                 )
-                setPadding(dp(16), dp(14), dp(16), dp(14))
+                setPadding(dp(14), dp(12), dp(16), dp(12))
                 isClickable = true
                 isFocusable = true
+                contentDescription = opt.name
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(12) }
+                ).apply { bottomMargin = dp(12) }
                 setOnClickListener {
-                    themeValue?.text = name
+                    themeValue?.text = opt.name
                     dialog.dismiss()
-                    com.hakunaa.app.core.AppTheme.setChoice(this@MainActivity, name)
+                    com.hakunaa.app.core.AppTheme.setChoice(this@MainActivity, opt.name)
                 }
             }
-            row.addView(textView(glyph, 18f, MainColors.blue, bold = true).apply {
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            val tile = FrameLayout(this).apply {
+                background = cardBg(opt.tile, 14f, null)
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            }
+            tile.addView(iconView(opt.icon, opt.tint, 26).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
             })
+            row.addView(tile)
             val texts = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-                ).apply { marginStart = dp(10) }
+                ).apply { marginStart = dp(14) }
             }
-            texts.addView(textView(name, 16f, MainColors.text, bold = true))
-            texts.addView(textView(desc, 12f, MainColors.secondary))
+            texts.addView(textView(opt.name, 17f, MainColors.text, bold = true))
+            texts.addView(textView(opt.desc, 13f, MainColors.secondary).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(2) }
+            })
             row.addView(texts)
-            if (selected) row.addView(
-                textView("✓", 18f, MainColors.blue, bold = true)
-            )
-            container.addView(row)
+            row.addView(textView(
+                if (selected) "\u2713" else "", 15f, Color.WHITE, bold = true
+            ).apply {
+                gravity = Gravity.CENTER
+                background = if (selected) oval(accent, null)
+                    else oval(Color.TRANSPARENT, MainColors.secondary, 2)
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            })
+            body.addView(row)
         }
-        container.addView(textView("Cancel", 15f, MainColors.text, bold = true).apply {
+        val note = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = roundedBg(MainColors.searchBg, 14f, this@MainActivity, MainColors.border)
-            isClickable = true
-            isFocusable = true
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
-            ).apply { topMargin = dp(20) }
-            setOnClickListener { dialog.dismiss() }
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
+        note.addView(textView("\u2713", 11f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = oval(Color.parseColor("#12B76A"), null)
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
         })
+        note.addView(textView(
+            "Applies automatically on tap", 14f, MainColors.text, bold = true
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        })
+        body.addView(note)
+        body.addView(textView(
+            "No need to restart the app", 13f, MainColors.secondary
+        ).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        })
+        card.addView(body)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(card)
+        }
         dialog = com.hakunaa.app.core.AppTheme.platformAlertBuilder(this)
-            .setView(container).create()
+            .setView(scroll).create()
         dialog.show()
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val widthDp = minOf(340, resources.configuration.screenWidthDp - 48)
-            setLayout(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT)
+            val cfg = resources.configuration
+            val widthDp = minOf(360, cfg.screenWidthDp - 32)
+            val height = if (cfg.screenHeightDp < 660) dp(cfg.screenHeightDp - 48)
+                else ViewGroup.LayoutParams.WRAP_CONTENT
+            setLayout(dp(widthDp), height)
+            setGravity(Gravity.CENTER)
+        }
+    }
+
+    /** Day-night header art for the Theme picker (canvas-drawn,
+     *  no image asset): sun + clouds left, moon + stars right,
+     *  hill silhouette along the bottom, rounded top corners. */
+    private inner class ThemeArtView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val r = dp(28).toFloat()
+            canvas.save()
+            canvas.clipPath(Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, r)
+                quadTo(0f, 0f, r, 0f)
+                lineTo(w - r, 0f)
+                quadTo(w, 0f, w, r)
+                lineTo(w, h)
+                close()
+            })
+            paint.shader = LinearGradient(
+                0f, 0f, w, 0f,
+                intArrayOf(
+                    Color.parseColor("#F9A95C"), Color.parseColor("#C9D6E8"),
+                    Color.parseColor("#7FA8D9"), Color.parseColor("#2C4E86"),
+                    Color.parseColor("#16294D")
+                ),
+                floatArrayOf(0f, 0.28f, 0.55f, 0.8f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+            // Stars (right half, deterministic scatter)
+            paint.color = Color.WHITE
+            var seed = 42L
+            fun rnd(): Float {
+                seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
+                return seed / 2147483647f
+            }
+            repeat(70) {
+                paint.alpha = 90 + (rnd() * 165).toInt()
+                canvas.drawCircle(
+                    w * (0.42f + rnd() * 0.56f), h * rnd() * 0.72f,
+                    1f + rnd() * 2.2f, paint
+                )
+            }
+            paint.alpha = 255
+            // Sun + rays (left)
+            val sunX = w * 0.17f
+            val sunY = h * 0.44f
+            val sunR = h * 0.19f
+            paint.color = Color.parseColor("#FFB020")
+            paint.strokeWidth = dp(3).toFloat()
+            paint.strokeCap = Paint.Cap.ROUND
+            for (i in 0 until 12) {
+                val a = Math.toRadians(i * 30.0)
+                canvas.drawLine(
+                    sunX + (sunR + dp(5)) * kotlin.math.cos(a).toFloat(),
+                    sunY + (sunR + dp(5)) * kotlin.math.sin(a).toFloat(),
+                    sunX + (sunR + dp(12)) * kotlin.math.cos(a).toFloat(),
+                    sunY + (sunR + dp(12)) * kotlin.math.sin(a).toFloat(),
+                    paint
+                )
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = Color.parseColor("#FFD873")
+            canvas.drawCircle(sunX, sunY, sunR, paint)
+            // Clouds
+            paint.color = Color.WHITE
+            canvas.drawOval(RectF(w * 0.24f, h * 0.66f, w * 0.42f, h * 0.86f), paint)
+            canvas.drawOval(RectF(w * 0.31f, h * 0.56f, w * 0.45f, h * 0.82f), paint)
+            canvas.drawOval(RectF(w * 0.40f, h * 0.70f, w * 0.54f, h * 0.88f), paint)
+            // Moon crescent (right)
+            val moonX = w * 0.86f
+            val moonY = h * 0.42f
+            val moonR = h * 0.27f
+            paint.color = Color.parseColor("#F7E8B0")
+            canvas.drawCircle(moonX, moonY, moonR, paint)
+            paint.color = Color.parseColor("#1D3560")
+            canvas.drawCircle(moonX + moonR * 0.55f, moonY - moonR * 0.18f, moonR * 0.92f, paint)
+            // Hills silhouette
+            paint.color = Color.parseColor("#14213D")
+            canvas.drawPath(Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, h * 0.86f)
+                lineTo(w * 0.28f, h * 0.76f)
+                lineTo(w * 0.52f, h * 0.84f)
+                lineTo(w * 0.76f, h * 0.74f)
+                lineTo(w, h * 0.82f)
+                lineTo(w, h)
+                close()
+            }, paint)
+            canvas.restore()
         }
     }
 
@@ -1881,50 +2099,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showHelpDialog() {
-        com.hakunaa.app.core.AppTheme.platformAlertBuilder(this)
-            .setTitle("Help & FAQ")
-            .setMessage(
-                "• Everything runs 100% on your device. Files are never uploaded.\n\n" +
-                    "• PDF, Image and Video tools compress and convert files; " +
-                    "WhatsApp Optimize shrinks files so WhatsApp accepts them.\n\n" +
-                    "• Scanner turns photos of pages into a PDF.\n\n" +
-                    "• Results are kept in the cache for a short time " +
-                    "(see Cache auto-clear) — save the ones you want to keep.\n\n" +
-                    "• Pin tools you use often from the Favorites tab."
-            )
-            .setPositiveButton("OK", null)
-            .show()
-    }
-
-    private fun showRequestToolDialog() {
-        val input = EditText(this).apply {
-            hint = "Which tool do you want?"
-            textSize = 15f
-            setPadding(dp(20), dp(16), dp(20), dp(16))
+    /**
+     * Request a Tool: opens the mail app compose directly, pre-filled
+     * but fully editable before sending. Body carries ONLY the app
+     * version, phone model and Android version.
+     */
+    private fun openRequestToolMail() {
+        val model = listOf(Build.MANUFACTURER, Build.MODEL)
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .joinToString(" ")
+        val body = "Tool name:\n" +
+            "What it should do:\n\n" +
+            "\u2014\n" +
+            "App version: ${versionName.ifBlank { "-" }}\n" +
+            "Phone: $model\n" +
+            "Android: ${Build.VERSION.RELEASE}"
+        val intent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:")
+            putExtra(Intent.EXTRA_EMAIL, arrayOf("black.ix.dev@gmail.com"))
+            putExtra(Intent.EXTRA_SUBJECT, "Hakunaa Tool Request")
+            putExtra(Intent.EXTRA_TEXT, body)
         }
-        com.hakunaa.app.core.AppTheme.platformAlertBuilder(this)
-            .setTitle("Request a Tool")
-            .setView(input)
-            .setPositiveButton("Send") { _, _ ->
-                val text = input.text?.toString()?.trim().orEmpty()
-                if (text.isEmpty()) {
-                    Toast.makeText(this, "Type the tool name first", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Hakunaa tool request")
-                    putExtra(Intent.EXTRA_TEXT, "Tool request for Hakunaa: $text")
-                }
-                try {
-                    startActivity(Intent.createChooser(send, "Send tool request"))
-                } catch (_: Throwable) {
-                    Toast.makeText(this, "No app found to send with", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "No mail app found on this phone", Toast.LENGTH_SHORT)
+                .show()
+        } catch (_: Throwable) {
+            Toast.makeText(this, "Could not open your mail app", Toast.LENGTH_SHORT)
+                .show()
+        }
     }
 
     private fun shareApp() {
@@ -1959,21 +2164,6 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Play Store is not available", Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    private fun showPrivacyDialog() {
-        com.hakunaa.app.core.AppTheme.platformAlertBuilder(this)
-            .setTitle("Privacy & About")
-            .setMessage(
-                "Hakunaa" +
-                    (if (versionName.isNotBlank()) " v$versionName" else "") +
-                    "\n\nAll tools run 100% on your device. Your files are never " +
-                    "uploaded, no account is needed, and the app does not track you.\n\n" +
-                    "Temporary results stay in the app cache only until they " +
-                    "auto-clear (see Cache auto-clear in Settings)."
-            )
-            .setPositiveButton("OK", null)
-            .show()
     }
 
     companion object {

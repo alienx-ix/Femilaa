@@ -100,6 +100,15 @@
         <activity android:name=".scanner.PagesActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false" />
         <activity android:name=".scanner.PagePreviewActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false" />
         <activity android:name=".scanner.PdfExportActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false" android:screenOrientation="portrait" />
+        <!-- Help & FAQ (2026-12-13): full-screen help from Profile,
+             same app theme Light/Dark (not the Scanner pinned theme). -->
+        <activity android:name=".HelpFaqActivity" android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+        <!-- Privacy & About (2026-12-13): full-screen privacy page +
+             open source licenses from Profile, same app theme. -->
+        <activity android:name=".PrivacyAboutActivity" android:exported="false"
+            android:screenOrientation="portrait" />
         <activity android:name=".CrashReportActivity" android:exported="false" />
         <!-- Installs the crash handler before anything else starts,
              so even an early startup crash leaves a report. -->
