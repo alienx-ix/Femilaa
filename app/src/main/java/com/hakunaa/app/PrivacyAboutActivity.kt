@@ -173,7 +173,8 @@ class PrivacyAboutActivity : AppCompatActivity() {
     private var expandedLicense: String? = null
     private lateinit var licensesCol: LinearLayout
     private lateinit var scrollView: ScrollView
-    private var licensesHeading: View? = null
+    private lateinit var licensesScrollView: ScrollView
+    private var licensesVisible = false
 
     // ------------------------------------------------------------------
     // Colours (mockup pairs, chosen at creation via AppTheme.pick)
@@ -387,7 +388,7 @@ class PrivacyAboutActivity : AppCompatActivity() {
             "Open Source Licenses",
             "Libraries used in Hakunaa",
             chevron = true
-        ) { scrollToLicenses() })
+        ) { showLicenses() })
         linksCard.addView(divider(79))
         linksCard.addView(infoRow(
             R.drawable.ic_privacy_info,
@@ -397,25 +398,6 @@ class PrivacyAboutActivity : AppCompatActivity() {
             version.ifBlank { "-" }
         ))
         col.addView(linksCard)
-
-        // ---- Licenses ----
-        val headingRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = matchWrap(24)
-        }
-        headingRow.addView(sectionLabel("OPEN SOURCE LICENSES", 0).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-            )
-        })
-        headingRow.addView(tv("Tap to view", 13f, secondaryColor))
-        licensesHeading = headingRow
-        col.addView(headingRow)
-
-        licensesCol = cardColumn(12)
-        col.addView(licensesCol)
-        renderLicenses()
 
         col.addView(tv(
             "Made with care · 100% on-device", 13f, secondaryColor
@@ -438,6 +420,8 @@ class PrivacyAboutActivity : AppCompatActivity() {
             addView(col)
         }
         root.addView(scrollView)
+        licensesScrollView = buildLicensesScreen()
+        root.addView(licensesScrollView)
         root.addView(buildMainBottomNav(
             active = MainNavTab.PROFILE,
             onHome = { returnToMainTab("home") },
@@ -537,11 +521,92 @@ class PrivacyAboutActivity : AppCompatActivity() {
     // Licenses list (tap expands summary + links)
     // ------------------------------------------------------------------
 
-    private fun scrollToLicenses() {
-        val target = licensesHeading ?: return
-        scrollView.post {
-            scrollView.smoothScrollTo(0, target.top)
+    /** Licenses live INSIDE the Open Source Licenses menu row:
+     *  tapping it swaps to this dedicated screen (same bottom nav),
+     *  back arrow / system Back returns to Privacy & About. */
+    private fun buildLicensesScreen(): ScrollView {
+        val sidePad = if (resources.configuration.screenWidthDp >= 400) 24 else 20
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(sidePad), dp(10), dp(sidePad), dp(20))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
+        // Header: back + title
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = matchWrap(4)
+        }
+        header.addView(FrameLayout(this).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Back"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(48))
+            setOnClickListener { hideLicenses() }
+            addView(icon(R.drawable.ic_main_chevron, textColor, 24).apply {
+                rotation = 180f
+                layoutParams = FrameLayout.LayoutParams(
+                    dp(24), dp(24), Gravity.CENTER_VERTICAL or Gravity.START
+                )
+            })
+        })
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        titles.addView(tv("Open Source Licenses", 26f, textColor, bold = true))
+        titles.addView(tv("Libraries used in Hakunaa · Tap to view", 14f, secondaryColor))
+        header.addView(titles)
+        col.addView(header)
+
+        licensesCol = cardColumn(20)
+        col.addView(licensesCol)
+        renderLicenses()
+
+        col.addView(tv(
+            "Made with care · 100% on-device", 13f, secondaryColor
+        ).apply {
+            gravity = Gravity.CENTER
+            layoutParams = matchWrap(20)
+        })
+
+        return ScrollView(this).apply {
+            setBackgroundColor(pageBg)
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+            clipChildren = true
+            clipToPadding = true
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+            addView(col)
+        }
+    }
+
+    private fun showLicenses() {
+        licensesVisible = true
+        scrollView.visibility = View.GONE
+        licensesScrollView.visibility = View.VISIBLE
+        licensesScrollView.scrollTo(0, 0)
+    }
+
+    private fun hideLicenses() {
+        licensesVisible = false
+        licensesScrollView.visibility = View.GONE
+        scrollView.visibility = View.VISIBLE
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (licensesVisible) hideLicenses() else super.onBackPressed()
     }
 
     private fun renderLicenses() {

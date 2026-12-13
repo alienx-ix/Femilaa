@@ -1,5 +1,6 @@
 package com.hakunaa.app
 
+import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -14,7 +15,9 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.Window
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -28,8 +31,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.StatusBar
 import com.hakunaa.app.files.FilesActivity
@@ -782,7 +783,14 @@ class HelpFaqActivity : AppCompatActivity() {
 
     private fun showContactSupportSheet() {
         val sheetBg = cardBg
-        val sheet = BottomSheetDialog(this)
+        // Custom bottom Dialog, NOT Material BottomSheetDialog: its
+        // design_bottom_sheet_dialog layout inflates CoordinatorLayout
+        // from XML, and R8 (no keep rule, no direct instantiation in
+        // code) shipped that class abstract -> InflateException crash
+        // on tap (v0.1.318 phone test). Same design/behaviour here:
+        // bottom gravity, slide-up, swipe-down / outside / back close.
+        val sheet = Dialog(this)
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -794,7 +802,7 @@ class HelpFaqActivity : AppCompatActivity() {
                 )
                 setColor(sheetBg)
             }
-            setPadding(dp(24), dp(12), dp(24), dp(28))
+            setPadding(dp(24), dp(4), dp(24), dp(28))
         }
         // Real navigation-bar inset as extra bottom padding, so the
         // options sit above a tall 3-button bar too.
@@ -806,13 +814,46 @@ class HelpFaqActivity : AppCompatActivity() {
             insets
         }
 
-        // Drag handle
-        col.addView(View(this).apply {
-            background = rounded(
-                AppTheme.pick(Color.parseColor("#D5DBE5"), Color.parseColor("#3A4656")),
-                3f
+        // Drag handle in a full-width touch strip: swipe down on it
+        // drags the sheet; release past the threshold dismisses,
+        // otherwise it snaps back (replaces BottomSheetBehavior).
+        col.addView(FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
             )
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(5))
+            addView(View(this@HelpFaqActivity).apply {
+                background = rounded(
+                    AppTheme.pick(Color.parseColor("#D5DBE5"), Color.parseColor("#3A4656")),
+                    3f
+                )
+                layoutParams = FrameLayout.LayoutParams(dp(44), dp(5), Gravity.CENTER)
+            })
+            var downY = 0f
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downY = event.rawY
+                        col.animate().cancel()
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = (event.rawY - downY).coerceAtLeast(0f)
+                        col.translationY = dy
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (col.translationY > dp(90)) {
+                            col.animate().translationY(col.height.toFloat())
+                                .setDuration(200)
+                                .withEndAction { sheet.dismiss() }.start()
+                        } else {
+                            col.animate().translationY(0f).setDuration(200).start()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
         })
 
         // Headset in teal-blue gradient circle + online dot
@@ -899,23 +940,26 @@ class HelpFaqActivity : AppCompatActivity() {
         })
 
         sheet.setContentView(col)
-        sheet.setCanceledOnTouchOutside(true)
-        sheet.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        sheet.setOnShowListener {
-            val bottomSheet = sheet.findViewById<View>(
-                com.google.android.material.R.id.design_bottom_sheet
+        sheet.setCanceledOnTouchOutside(true) // outside tap closes
+        sheet.setCancelable(true) // system Back closes
+        sheet.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            if (bottomSheet != null) {
-                bottomSheet.setBackgroundColor(Color.TRANSPARENT)
-                BottomSheetBehavior.from(bottomSheet).apply {
-                    // Slides up fully; swipe down dismisses.
-                    state = BottomSheetBehavior.STATE_EXPANDED
-                    skipCollapsed = true
-                    isHideable = true
-                }
-            }
+            setDimAmount(0.5f)
         }
+        // Start below the screen, slide up on show.
+        col.translationY = resources.displayMetrics.heightPixels.toFloat()
         sheet.show()
+        col.post {
+            col.animate().translationY(0f).setDuration(300)
+                .setInterpolator(
+                    android.view.animation.DecelerateInterpolator()
+                ).start()
+        }
     }
 
     /** Large option card: [icon inserted at 0] title/subtitle, chevron. */

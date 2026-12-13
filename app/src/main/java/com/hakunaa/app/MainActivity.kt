@@ -1731,14 +1731,13 @@ class MainActivity : AppCompatActivity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBg(surface, 22f, MainColors.border)
-            clipToOutline = true
-        }
+            background = cardBg(surface, 24f, MainColors.border)
+                    }
         // Header: centred title + close X (no top image)
         val header = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(16) }
+            ).apply { topMargin = dp(20) }
         }
         header.addView(textView("Theme", 21f, MainColors.text, bold = true).apply {
             gravity = Gravity.CENTER
@@ -1756,7 +1755,7 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             layoutParams = FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER_VERTICAL or Gravity.END)
-                .apply { marginEnd = dp(14) }
+                .apply { marginEnd = dp(18) }
             setOnClickListener { dialog.dismiss() }
         })
         card.addView(header)
@@ -1766,7 +1765,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(2); bottomMargin = dp(12) }
+            ).apply { topMargin = dp(4); bottomMargin = dp(18) }
         })
 
         data class Opt(
@@ -1786,9 +1785,9 @@ class MainActivity : AppCompatActivity() {
         val current = themeChoice()
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), 0, dp(16), dp(16))
+            setPadding(dp(20), 0, dp(20), dp(20))
         }
-        options.forEach { opt ->
+        options.forEachIndexed { index, opt ->
             val selected = opt.name == current
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1803,13 +1802,13 @@ class MainActivity : AppCompatActivity() {
                     if (selected) accent else MainColors.border,
                     if (selected) 2 else 1
                 )
-                setPadding(dp(12), dp(9), dp(14), dp(9))
+                setPadding(dp(16), dp(14), dp(16), dp(14))
                 isClickable = true
                 isFocusable = true
                 contentDescription = opt.name
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
+                ).apply { if (index < options.lastIndex) bottomMargin = dp(12) }
                 setOnClickListener {
                     themeValue?.text = opt.name
                     dialog.dismiss()
@@ -1818,17 +1817,17 @@ class MainActivity : AppCompatActivity() {
             }
             val tile = FrameLayout(this).apply {
                 background = cardBg(opt.tile, 11f, null)
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
             }
-            tile.addView(iconView(opt.icon, opt.tint, 22).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+            tile.addView(iconView(opt.icon, opt.tint, 24).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
             })
             row.addView(tile)
             val texts = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-                ).apply { marginStart = dp(12) }
+                ).apply { marginStart = dp(14) }
             }
             texts.addView(textView(opt.name, 15.5f, MainColors.text, bold = true))
             texts.addView(textView(opt.desc, 12f, MainColors.secondary).apply {
@@ -1849,18 +1848,26 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(body)
 
-        val scroll = ScrollView(this).apply {
+        // Lag fix: no ScrollView wrapper / clipToOutline /
+        // window animation on normal screens - direct card,
+        // instant lightweight open. Scroll only tiny heights.
+        val cfg = resources.configuration
+        val smallHeight = cfg.screenHeightDp < 660
+        val content: View = if (smallHeight) ScrollView(this).apply {
             isFillViewport = true
             addView(card)
-        }
+        } else card
         dialog = com.hakunaa.app.core.AppTheme.platformAlertBuilder(this)
-            .setView(scroll).create()
+            .setView(content).create()
+        dialog.window?.apply {
+            setWindowAnimations(0)
+            setDimAmount(0.35f)
+        }
         dialog.show()
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val cfg = resources.configuration
-            val widthDp = minOf(330, cfg.screenWidthDp - 40)
-            val height = if (cfg.screenHeightDp < 660) dp(cfg.screenHeightDp - 48)
+            val widthDp = minOf(360, cfg.screenWidthDp - 24)
+            val height = if (smallHeight) dp(cfg.screenHeightDp - 48)
                 else ViewGroup.LayoutParams.WRAP_CONTENT
             setLayout(dp(widthDp), height)
             setGravity(Gravity.CENTER)
