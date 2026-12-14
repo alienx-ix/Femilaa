@@ -462,8 +462,8 @@ class PrivacyAboutActivity : AppCompatActivity() {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             )
         }
-        titles.addView(tv("Privacy & About", 26f, textColor, bold = true))
-        titles.addView(tv("Your files stay on your phone", 14f, secondaryColor))
+        titles.addView(tv("Privacy & About", 24f, textColor, bold = true))
+        titles.addView(tv("Your files stay on your phone", 13f, secondaryColor))
         row.addView(titles)
         return row
     }
@@ -559,8 +559,8 @@ class PrivacyAboutActivity : AppCompatActivity() {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             )
         }
-        titles.addView(tv("Open Source Licenses", 26f, textColor, bold = true))
-        titles.addView(tv("Libraries used in Hakunaa · Tap to view", 14f, secondaryColor))
+        titles.addView(tv("Open Source Licenses", 24f, textColor, bold = true))
+        titles.addView(tv("Libraries used in Hakunaa · Tap to view", 13f, secondaryColor))
         header.addView(titles)
         col.addView(header)
 

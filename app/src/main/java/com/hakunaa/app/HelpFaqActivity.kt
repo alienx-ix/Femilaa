@@ -49,7 +49,8 @@ import com.hakunaa.app.ui.dpF
  * - Search bar filters questions live; the six topic tiles
  *   (PDF / Video / Image / Scanner / WhatsApp / Files, identity
  *   colours) filter by category; default is Popular questions.
- * - Expandable question cards, one open at a time, chevron rotates.
+ * - Expandable question cards, all closed by default, one open
+ *   at a time on tap, chevron rotates.
  * - "Still need help?" card: Contact support (bottom sheet with
  *   Email + Telegram, no Cancel text — swipe down / outside tap
  *   closes) and Request a Tool (mail compose to the support inbox).
@@ -248,7 +249,7 @@ class HelpFaqActivity : AppCompatActivity() {
     private var selectedTopic: String? = null
     private var showAll = false
     private var query = ""
-    private var expandedId: String? = "uploaded"
+    private var expandedId: String? = null
 
     private lateinit var tilesRow: LinearLayout
     private lateinit var headingText: TextView
@@ -370,6 +371,9 @@ class HelpFaqActivity : AppCompatActivity() {
             layoutParams = matchWrap(12)
         }
         col.addView(questionsCol)
+        col.addView(tv(
+            "Tap a question to open its answer", 12.5f, secondaryColor
+        ).apply { layoutParams = matchWrap(12) })
         col.addView(buildStillNeedHelp())
 
         val scroll = ScrollView(this).apply {
@@ -433,8 +437,8 @@ class HelpFaqActivity : AppCompatActivity() {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             )
         }
-        titles.addView(tv("Help & FAQ", 26f, textColor, bold = true))
-        titles.addView(tv("How can we help you today?", 14f, secondaryColor))
+        titles.addView(tv("Help & FAQ", 24f, textColor, bold = true))
+        titles.addView(tv("How can we help you today?", 13f, secondaryColor))
         row.addView(titles)
         return row
     }
@@ -474,6 +478,7 @@ class HelpFaqActivity : AppCompatActivity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
                     query = s?.toString()?.trim()?.lowercase().orEmpty()
+                    expandedId = null
                     searchClear?.visibility =
                         if (query.isEmpty()) View.GONE else View.VISIBLE
                     renderQuestions()
@@ -535,6 +540,7 @@ class HelpFaqActivity : AppCompatActivity() {
                     // Tap again to return to Popular questions.
                     selectedTopic = if (selected) null else topic.name
                     showAll = false
+                    expandedId = null
                     renderTiles()
                     renderQuestions()
                 }
@@ -581,6 +587,7 @@ class HelpFaqActivity : AppCompatActivity() {
             isFocusable = true
             setPadding(dp(8), dp(6), dp(2), dp(6))
             setOnClickListener {
+                expandedId = null
                 when {
                     query.isNotEmpty() || selectedTopic != null -> {
                         // From a filter/search: See all = every question
@@ -629,10 +636,12 @@ class HelpFaqActivity : AppCompatActivity() {
             if (showAll && query.isEmpty() && selectedTopic == null)
                 "Show popular" else "See all"
 
-        // Keep the open question if it is still visible; otherwise
-        // open the first result (mockup shows the first expanded).
+        // Questions are closed by default (Popular, category and
+        // search alike); only a tap opens one. If the open question
+        // is no longer visible, close it instead of auto-opening
+        // another result.
         if (list.none { it.id == expandedId }) {
-            expandedId = list.firstOrNull()?.id
+            expandedId = null
         }
 
         questionsCol.removeAllViews()
@@ -740,7 +749,7 @@ class HelpFaqActivity : AppCompatActivity() {
                     intArrayOf(Color.parseColor("#0B8A7A"), Color.parseColor("#0B57D0"))
             ).apply { cornerRadius = dpF(20f) }
             setPadding(dp(20), dp(20), dp(20), dp(20))
-            layoutParams = matchWrap(20)
+            layoutParams = matchWrap(12)
         }
         card.addView(tv("Still need help?", 19f, Color.WHITE, bold = true))
         card.addView(tv(

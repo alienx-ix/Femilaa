@@ -1,9 +1,15 @@
 package com.hakunaa.app.image
 
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -15,6 +21,7 @@ import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.StatusBar
 import com.hakunaa.app.ui.EXTRA_OPEN_TOOL
+import com.hakunaa.app.ui.EXTRA_SHOW_INTRO
 
 /**
  * Image tools hub (v0.1.111) — box-by-box menu, importance order,
@@ -100,6 +107,10 @@ class ImageCompressActivity : AppCompatActivity() {
         val title: String,
         val subtitle: String,
         val iconKind: ImageIconView.Kind,
+        // Intro popup bullets (menu card tap + Favorites /
+        // Quick pick / search direct routing, PDF/Video pattern).
+        val explain: String = "",
+        val pickLabel: String = "Pick Image",
         val fullWidth: Boolean = false,
         val action: () -> Unit
     )
@@ -119,31 +130,31 @@ class ImageCompressActivity : AppCompatActivity() {
             // Smart Compress FIRST (v0.1.125) — top-left, ahead
             // of Compress. Icons: code-drawn gradient (v0.1.169,
             // user-approved mockup v40) — ImageIconView.Kind.
-            ToolDef("Smart Compress", "Try all levels, pick the best", ImageIconView.Kind.SMART) {
+            ToolDef("Smart Compress", "Try all levels, pick the best", ImageIconView.Kind.SMART, "• Try all levels, pick the best\n• Real sizes before you save\n• Smaller file, same look") {
                 withImage { openTool(ImageToolActivity.MODE_SMART) }
             },
-            ToolDef("Compress", "Reduce file size", ImageIconView.Kind.COMPRESS) {
+            ToolDef("Compress", "Reduce file size", ImageIconView.Kind.COMPRESS, "• Reduce your photo's file size\n• Pick the quality you want\n• Never bigger than the original") {
                 withImage { openTool(ImageToolActivity.MODE_COMPRESS) }
             },
-            ToolDef("Crop", "Remove unwanted parts", ImageIconView.Kind.CROP) {
+            ToolDef("Crop", "Remove unwanted parts", ImageIconView.Kind.CROP, "• Remove unwanted parts\n• Drag the frame to fit\n• Keep only what matters") {
                 withImage { openCrop() }
             },
-            ToolDef("Resize", "Change photo resolution", ImageIconView.Kind.RESIZE) {
+            ToolDef("Resize", "Change photo resolution", ImageIconView.Kind.RESIZE, "• Change photo resolution\n• Set width and height\n• Smaller dimensions, smaller file") {
                 withImage { openTool(ImageToolActivity.MODE_RESIZE) }
             },
-            ToolDef("Social Media Crop", "1:1, 9:16, 4:5", ImageIconView.Kind.SOCIAL) {
+            ToolDef("Social Media Crop", "1:1, 9:16, 4:5", ImageIconView.Kind.SOCIAL, "• Ready sizes for social apps\n• 1:1, 9:16 and 4:5 ratios\n• Fits the frame perfectly") {
                 withImage { openTool(ImageToolActivity.MODE_FIT_SOCIAL) }
             },
-            ToolDef("Convert", "PNG, JPG, WebP", ImageIconView.Kind.CONVERT) {
+            ToolDef("Convert", "PNG, JPG, WebP", ImageIconView.Kind.CONVERT, "• Change photo format\n• PNG, JPG and WebP\n• Pick the format you need") {
                 withImage { openTool(ImageToolActivity.MODE_CONVERT) }
             },
-            ToolDef("Color Correction", "Adjust colors, light & more", ImageIconView.Kind.COLOR) {
+            ToolDef("Color Correction", "Adjust colors, light & more", ImageIconView.Kind.COLOR, "• Adjust colours and light\n• Brightness, contrast and more\n• Preview before you save") {
                 withImage { openEdit() }
             },
-            ToolDef("DP Crop", "Circle & Square", ImageIconView.Kind.DP) {
+            ToolDef("DP Crop", "Circle & Square", ImageIconView.Kind.DP, "• Profile photo crop\n• Circle and square shapes\n• Perfect for WhatsApp DP") {
                 withImage { openTool(ImageToolActivity.MODE_DP) }
             },
-            ToolDef("Image to PDF", "Photo to PDF", ImageIconView.Kind.PDF) {
+            ToolDef("Image to PDF", "Photo to PDF", ImageIconView.Kind.PDF, "• Turn your photos into a PDF\n• Pick the ones you want, reorder them", "Pick Images") {
                 // v0.1.132 (Batch 16): multi-page screen — pick
                 // MULTIPLE images, drag to reorder, then Create
                 // PDF. The old single-image flow is gone.
@@ -152,7 +163,7 @@ class ImageCompressActivity : AppCompatActivity() {
                 launchedTool = true
                 startActivity(Intent(this, ImageToPdfActivity::class.java))
             },
-            ToolDef("Remove Metadata", "Strip location & metadata", ImageIconView.Kind.META) {
+            ToolDef("Remove Metadata", "Strip location & metadata", ImageIconView.Kind.META, "• Strip location and camera info\n• Removes EXIF metadata\n• Photo stays exactly the same") {
                 withImage { openTool(ImageToolActivity.MODE_METADATA) }
             }
         )
@@ -160,14 +171,36 @@ class ImageCompressActivity : AppCompatActivity() {
         buildToolGrid()
 
         // Direct open from Main UI Quick pick / Favorites / search
-        // (navigation routing only): the SAME entry the Smart
-        // Compress card runs — pick a photo, then its tool screen —
-        // with no category menu in between. Skipped on rotation so
-        // a recreated activity never reopens the picker. Back from
-        // the tool lands on this menu, as before.
+        // (navigation routing only): show the tool intro popup
+        // first (icon + bullets + Back / Pick Image, PDF/Video
+        // pattern) — never the picker directly (user 2026-12-14).
+        // Back from the intro finishes this activity, returning to
+        // Main; Pick runs the SAME entry the menu card runs.
+        // Without the intro flag the entry runs straight away, as
+        // before. Skipped on rotation so a recreated activity
+        // never reopens the picker.
         if (savedInstanceState == null) {
-            // Same entries the menu cards run, one per catalogue tool.
-            when (intent.getStringExtra(EXTRA_OPEN_TOOL)) {
+            val openId = intent.getStringExtra(EXTRA_OPEN_TOOL)
+            val introTool = if (
+                intent.getBooleanExtra(EXTRA_SHOW_INTRO, false)
+            ) {
+                val introTitle = mapOf(
+                    "compress_image" to "Smart Compress",
+                    "image_compress" to "Compress",
+                    "image_crop" to "Crop",
+                    "image_resize" to "Resize",
+                    "image_social" to "Social Media Crop",
+                    "image_convert" to "Convert",
+                    "image_color" to "Color Correction",
+                    "image_dp" to "DP Crop",
+                    "image_metadata" to "Remove Metadata",
+                    "image_to_pdf" to "Image to PDF"
+                )[openId]
+                toolDefs.firstOrNull { it.title == introTitle }
+            } else null
+            if (introTool != null) {
+                showToolPopup(introTool, finishOnBack = true)
+            } else when (openId) {
                 "compress_image" -> withImage { openTool(ImageToolActivity.MODE_SMART) }
                 "image_compress" -> withImage { openTool(ImageToolActivity.MODE_COMPRESS) }
                 "image_crop" -> withImage { openCrop() }
@@ -186,6 +219,161 @@ class ImageCompressActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Tool intro popup (PDF/Video pattern): menu card tap and
+    // direct routing open this FIRST — icon in a teal-tinted
+    // circle, short bullets, Back / Pick Image pills. Menu Back
+    // returns to this menu; direct-routing Back returns to Main.
+    // ------------------------------------------------------------------
+
+    /** True while an intro popup is showing — a fast double-tap
+     *  on a menu card must never stack two intro dialogs. */
+    private var introShowing = false
+
+    private fun popupPillButton(
+        text: String, filled: Boolean, onClick: () -> Unit
+    ): TextView {
+        return TextView(this).apply {
+            this.text = text
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                if (filled) {
+                    setColor(AppTheme.bg(getColor(R.color.hakunaa_teal)))
+                } else {
+                    setColor(AppTheme.bg(Color.WHITE))
+                    setStroke(dp(1), AppTheme.border(getColor(R.color.hakunaa_teal)))
+                }
+            }
+            setTextColor(
+                if (filled) Color.WHITE else getColor(R.color.hakunaa_teal_dark)
+            )
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun showToolPopup(tool: ToolDef, finishOnBack: Boolean = false) {
+        if (introShowing) return
+        introShowing = true
+        val dialog = AppTheme.dialog(this)
+        dialog.setOnDismissListener { introShowing = false }
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), 0, dp(20), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 20f * resources.displayMetrics.density
+                setColor(AppTheme.bg(Color.WHITE))
+                setStroke(dp(1), AppTheme.liteBorder())
+            }
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val iconWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(AppTheme.bg(0xFFEFF8F4.toInt()))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(76), dp(76)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        val icon = ImageIconView(this).apply {
+            kind = tool.iconKind
+            // 56dp in the 76dp circle — exact PDF intro measure.
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+        }
+        iconWrap.addView(icon)
+        card.addView(iconWrap)
+        val title = TextView(this).apply {
+            text = tool.title
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_text))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+        }
+        card.addView(title)
+        val explain = TextView(this).apply {
+            text = tool.explain
+            textSize = 14f
+            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            gravity = Gravity.START
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(12)
+            }
+        }
+        card.addView(explain)
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(24) }
+        }
+        val btnBack = popupPillButton("Back", false) {
+            dialog.dismiss()
+            // Direct routing (Favorites / Quick pick / search):
+            // Back returns to Main, not to this category menu.
+            if (finishOnBack) finish()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                marginEnd = dp(8)
+            }
+        }
+        val btnPick = popupPillButton(tool.pickLabel, true) {
+            dialog.dismiss()
+            tool.action()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                marginStart = dp(8)
+            }
+        }
+        btnRow.addView(btnBack)
+        btnRow.addView(btnPick)
+        card.addView(btnRow)
+        outer.addView(card)
+        dialog.setContentView(outer)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        // Force the window to full width (PDF Fix #1 root cause:
+        // a WRAP_CONTENT dialog measures the card collapsed).
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        if (finishOnBack) {
+            // System Back / outside tap on the intro also returns
+            // to Main. Pick dismisses (not cancels), so it never
+            // finishes the activity.
+            dialog.setOnCancelListener { finish() }
+        }
+        dialog.show()
     }
 
     /** dp -> px, same helper as VideoToolsActivity. */
@@ -238,7 +426,10 @@ class ImageCompressActivity : AppCompatActivity() {
         icon.kind = tool.iconKind
         card.findViewById<TextView>(R.id.tvTitle).text = tool.title
         card.findViewById<TextView>(R.id.tvSubtitle).text = tool.subtitle
-        card.setOnClickListener { tool.action() }
+        // Menu card tap shows the intro first (PDF/Video pattern,
+        // user 2026-12-14): Back returns to this menu, Pick runs
+        // the exact same entry the card used to run directly.
+        card.setOnClickListener { showToolPopup(tool) }
         return card
     }
 

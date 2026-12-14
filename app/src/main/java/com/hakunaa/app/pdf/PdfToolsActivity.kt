@@ -51,6 +51,7 @@ import com.hakunaa.app.image.ImageCompressor
 import com.hakunaa.app.image.ImageToPdfActivity
 import com.hakunaa.app.image.SavedDialog
 import com.hakunaa.app.ui.EXTRA_OPEN_TOOL
+import com.hakunaa.app.ui.EXTRA_SHOW_INTRO
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import java.io.File
 import java.io.FileOutputStream
@@ -304,14 +305,42 @@ class PdfToolsActivity : AppCompatActivity() {
         }
 
         // Direct open from Main UI Quick pick / Favorites / search
-        // (navigation routing only): run the SAME entry the menu
-        // card's Pick button runs, so the tool's own picker opens
-        // straight away and its screen follows — no category menu
-        // in between. Skipped on rotation restore (saved state
-        // above already reopened the tool that was open). Back /
-        // Leave from the tool lands on this menu, as before.
+        // (navigation routing only): show the SAME intro popup the
+        // menu card opens first (icon + bullets + Back / Pick PDF)
+        // — never the picker directly (user 2026-12-14). Back from
+        // the intro finishes this activity, returning to Main;
+        // Pick runs the tool's normal entry. Without the intro
+        // flag the tool entry runs straight away, as before.
+        // Skipped on rotation restore (saved state above already
+        // reopened the tool that was open).
         if (savedInstanceState == null) {
-            when (intent.getStringExtra(EXTRA_OPEN_TOOL)) {
+            val openId = intent.getStringExtra(EXTRA_OPEN_TOOL)
+            val introTool = if (
+                intent.getBooleanExtra(EXTRA_SHOW_INTRO, false)
+            ) {
+                val introName = mapOf(
+                    "compress_pdf" to "Smart Compress",
+                    "pdf_lossless" to "Lossless Compress",
+                    "merge_pdf" to "Merge PDF",
+                    "split_pdf" to "Split PDF",
+                    "organize_pdf" to "Organize PDF",
+                    "sign_pdf" to "Sign PDF",
+                    "page_numbers" to "Page Numbers",
+                    "protect_unlock" to "Protect / Unlock",
+                    "repair_pdf" to "Repair PDF",
+                    "pdf_to_jpg" to "PDF to JPG",
+                    "rotate_pdf" to "Rotate PDF",
+                    "image_to_pdf" to "Image to PDF",
+                    "delete_pages" to "Delete Pages",
+                    "watermark_pdf" to "Watermark",
+                    "extract_images" to "Extract Images",
+                    "resize_pages" to "Resize Pages"
+                )[openId]
+                menuTools.firstOrNull { it.name == introName }
+            } else null
+            if (introTool != null) {
+                showToolPopup(introTool, finishOnBack = true)
+            } else when (openId) {
                 "compress_pdf" -> compressSmartPdf()
                 "pdf_lossless" -> compressPdf()
                 "merge_pdf" -> mergePdfs()
@@ -1010,6 +1039,11 @@ class PdfToolsActivity : AppCompatActivity() {
         val action: () -> Unit
     )
 
+    /** Every menu tool, kept so direct routing can show the
+     *  tapped tool's existing intro popup (Favorites / Quick
+     *  pick / search) without duplicating its definition. */
+    private var menuTools: List<Tool> = emptyList()
+
     private fun buildMenu() {
         val area = findViewById<LinearLayout>(R.id.contentArea)
         val featured = listOf(
@@ -1071,6 +1105,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     "• Change every page to a new size\n• A4, Letter, A3, A5, Legal and more") { resizePdf() }
             )
         )
+        menuTools = (featured + grid).flatten()
         for (row in featured) area.addView(buildRow(row, 1.25f))
         for (row in grid) area.addView(buildRow(row, 1f))
     }
@@ -1182,7 +1217,7 @@ class PdfToolsActivity : AppCompatActivity() {
     // picker for that tool) and a Back button (back to the menu).
     // ------------------------------------------------------------------
 
-    private fun showToolPopup(tool: Tool) {
+    private fun showToolPopup(tool: Tool, finishOnBack: Boolean = false) {
         val dialog = com.hakunaa.app.core.AppTheme.dialog(this)
         // v0.1.153, Fix #21: the popup card used to stretch to the
         // screen edges (window MATCH_PARENT + card MATCH_PARENT),
@@ -1276,7 +1311,12 @@ class PdfToolsActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(24) }
         }
-        val btnBack = popupPillButton("Back", false) { dialog.dismiss() }.apply {
+        val btnBack = popupPillButton("Back", false) {
+            dialog.dismiss()
+            // Direct routing (Favorites / Quick pick / search):
+            // Back returns to Main, not to this category menu.
+            if (finishOnBack) finish()
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
                 marginEnd = dp(8)
             }
@@ -1309,6 +1349,12 @@ class PdfToolsActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        if (finishOnBack) {
+            // System Back / outside tap on the intro also returns
+            // to Main. Pick dismisses (not cancels), so it never
+            // finishes the activity.
+            dialog.setOnCancelListener { finish() }
+        }
         dialog.show()
     }
 

@@ -64,6 +64,7 @@ import com.hakunaa.app.core.MediaStoreSaver
 import com.hakunaa.app.core.Presets
 import com.hakunaa.app.core.StatusBar
 import com.hakunaa.app.ui.EXTRA_OPEN_TOOL
+import com.hakunaa.app.ui.EXTRA_SHOW_INTRO
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -340,16 +341,36 @@ class VideoToolsActivity : AppCompatActivity() {
         buildMenu()
 
         // Direct open from Main UI Quick pick / Favorites / search
-        // (navigation routing only): run the SAME entry the Quick
-        // Compress menu card's Pick button runs — defaults reset,
-        // video picker, then the Quick tab of the compress screen —
-        // with no category menu in between. Skipped on rotation so
-        // a recreated activity never reopens the picker. Back /
-        // Leave from the tool lands on this menu, as before.
+        // (navigation routing only): show the SAME intro popup the
+        // menu card opens first (icon + bullets + Back / Pick
+        // Video) — never the picker directly (user 2026-12-14).
+        // Back from the intro finishes this activity, returning to
+        // Main; Pick runs the tool's normal entry (defaults reset
+        // + picker + tool screen). Without the intro flag the
+        // entry runs straight away, as before. Skipped on
+        // rotation so a recreated activity never reopens it.
         if (savedInstanceState == null) {
-            // Same entries the menu cards run (defaults reset +
-            // picker + tool screen), one per catalogue tool.
-            when (intent.getStringExtra(EXTRA_OPEN_TOOL)) {
+            val openId = intent.getStringExtra(EXTRA_OPEN_TOOL)
+            val introTool = if (
+                intent.getBooleanExtra(EXTRA_SHOW_INTRO, false)
+            ) {
+                val introName = mapOf(
+                    "compress_video" to "Quick Compress",
+                    "video_smart" to "Smart Compress",
+                    "video_multi" to "Multi Compress",
+                    "video_advanced" to "Advanced Compress",
+                    "video_convert" to "Convert",
+                    "video_rotate" to "Rotate",
+                    "video_audio" to "Video to Audio",
+                    "video_cutter" to "Video Cutter",
+                    "video_thumb" to "Custom Thumbnail",
+                    "video_crop" to "Video Crop"
+                )[openId]
+                menuTools.firstOrNull { it.name == introName }
+            } else null
+            if (introTool != null) {
+                showToolPopup(introTool, finishOnBack = true)
+            } else when (openId) {
                 "compress_video" -> {
                     resetQuickDefaults()
                     pickVideoThen { showCompressScreen(0) }
@@ -813,6 +834,11 @@ class VideoToolsActivity : AppCompatActivity() {
         cropRect = intArrayOf(0, 0, 0, 0)
     }
 
+    /** Every menu tool, kept so direct routing can show the
+     *  tapped tool's existing intro popup (Favorites / Quick
+     *  pick / search) without duplicating its definition. */
+    private var menuTools: List<Tool> = emptyList()
+
     private fun buildMenu() {
         val area = findViewById<LinearLayout>(R.id.contentArea)
         val tools = listOf(
@@ -885,6 +911,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 pickVideoThen { showCropScreen() }
             }
         )
+        menuTools = tools
         for (r in 0 until 5) {
             val rowTools = tools.subList(r * 2, r * 2 + 2)
             area.addView(buildRow(rowTools))
@@ -977,7 +1004,7 @@ class VideoToolsActivity : AppCompatActivity() {
     // pink-tinted circle, short bullets, Pick Video / Back pills.
     // ------------------------------------------------------------------
 
-    private fun showToolPopup(tool: Tool) {
+    private fun showToolPopup(tool: Tool, finishOnBack: Boolean = false) {
         val dialog = AppTheme.dialog(this)
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1051,7 +1078,12 @@ class VideoToolsActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(24) }
         }
-        val btnBack = popupPillButton("Back", false) { dialog.dismiss() }.apply {
+        val btnBack = popupPillButton("Back", false) {
+            dialog.dismiss()
+            // Direct routing (Favorites / Quick pick / search):
+            // Back returns to Main, not to this category menu.
+            if (finishOnBack) finish()
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
                 marginEnd = dp(8)
             }
@@ -1076,6 +1108,12 @@ class VideoToolsActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        if (finishOnBack) {
+            // System Back / outside tap on the intro also returns
+            // to Main. Pick dismisses (not cancels), so it never
+            // finishes the activity.
+            dialog.setOnCancelListener { finish() }
+        }
         dialog.show()
     }
 

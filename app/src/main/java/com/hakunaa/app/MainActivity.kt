@@ -39,6 +39,7 @@ import com.hakunaa.app.scanner.ScannerActivity
 import com.hakunaa.app.ui.BubbleCard
 import com.hakunaa.app.ui.EXTRA_MAIN_TAB
 import com.hakunaa.app.ui.EXTRA_OPEN_TOOL
+import com.hakunaa.app.ui.EXTRA_SHOW_INTRO
 import com.hakunaa.app.ui.MainBottomNav
 import com.hakunaa.app.ui.MainColors
 import com.hakunaa.app.ui.MainNavTab
@@ -206,14 +207,22 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------
 
     private fun openTool(tool: MainTool) {
-        // Quick-pick / Favorites / search tools open DIRECTLY: the
-        // tool id rides along and the receiving activity routes to
-        // that tool's existing entry instead of its category menu.
-        // Category boxes carry their category id, which no receiver
-        // routes, so they land on their menu exactly as before.
-        // Image to PDF's destination IS its tool screen already.
+        // Quick-pick / Favorites / search tools: the tool id rides
+        // along and the receiving activity shows that tool's
+        // EXISTING intro popup first (icon + bullets + Back /
+        // Pick) — never the picker directly (user 2026-12-14).
+        // Back from the intro returns here; Pick runs the tool's
+        // normal entry. Category boxes carry their category id,
+        // which no receiver routes, so they land on their menu
+        // exactly as before. WhatsApp / Scanner / Files have no
+        // intro popup and open directly as before.
         val intent = Intent(this, tool.destination).apply {
             putExtra(EXTRA_OPEN_TOOL, tool.id)
+            if (tool.direct && tool.category in
+                setOf("PDF tool", "Video tool", "Image tool")
+            ) {
+                putExtra(EXTRA_SHOW_INTRO, true)
+            }
         }
         if (tool.destination == FilesActivity::class.java) {
             // Files is a bottom-nav tab: instant switch, no slide.

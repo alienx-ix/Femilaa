@@ -24,7 +24,6 @@ import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.files.FilesActivity
 import com.hakunaa.app.image.ImageCompressActivity
 import com.hakunaa.app.image.ImageIconView
-import com.hakunaa.app.image.ImageToPdfActivity
 import com.hakunaa.app.pdf.PdfIconView
 import com.hakunaa.app.pdf.PdfToolsActivity
 import com.hakunaa.app.scanner.ScannerActivity
@@ -47,6 +46,17 @@ import com.hakunaa.app.whatsapp.WhatsAppOptimizeActivity
  * destination. Navigation only; no tool behaviour reads this.
  */
 const val EXTRA_OPEN_TOOL = "hakunaa_open_tool"
+
+/**
+ * Boolean extra set with [EXTRA_OPEN_TOOL] when a Favorites /
+ * Quick-pick / search tool is opened: the receiving category
+ * activity shows that tool's EXISTING intro popup first (icon +
+ * bullets + Back / Pick) instead of opening the picker directly.
+ * Back from the intro finishes the category activity, returning
+ * to Main (Favorites/Home); Pick runs the tool's normal entry.
+ * WhatsApp / Scanner / Files carry no intro and open directly.
+ */
+const val EXTRA_SHOW_INTRO = "hakunaa_show_intro"
 
 /**
  * Intent extra naming the Main tab to show ("home" / "favorites" /
@@ -493,7 +503,10 @@ object ToolCatalogue {
             "rotate pdf turn pages orientation flip"),
         MainTool("image_to_pdf", "Image to PDF", ToolIcon.PDF_IMG,
             Color.parseColor("#FFF6DB"), Color.parseColor("#FFF8E1"),
-            ImageToPdfActivity::class.java, "PDF tool",
+            // Routed via the PDF menu activity so its existing
+            // Image to PDF intro popup shows first (Pick then
+            // launches ImageToPdfActivity, blue theme).
+            PdfToolsActivity::class.java, "PDF tool",
             "image to pdf photo to pdf jpg to pdf pictures convert make pdf", 5),
         pdf("delete_pages", "Delete Pages", ToolIcon.PDF_DELETE, 28,
             "delete remove pages pdf erase"),

@@ -1,28 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Telegram logo (Help & FAQ contact sheet): the official
-     paper-plane glyph, white on Telegram blue circle. Drawn as a
-     vector so it stays exact at any size; colours are the logo's
-     own and are NOT tinted in code. -->
+<!-- Telegram logo (Help & FAQ contact sheet): official paper-plane
+     glyph, white on the Telegram blue gradient circle. Plane path is
+     the exact official proportions (nose right-up, folded tail),
+     drawn as a vector so it stays exact at any size; colours are
+     the logo's own and are NOT tinted in code. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="48dp"
     android:height="48dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Blue circle -->
+    <!-- Blue circle, official gradient light top to deep bottom -->
+    <path android:pathData="M12,0a12,12 0,1 0,0.001 0z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="12"
+                android:startY="0"
+                android:endX="12"
+                android:endY="24"
+                android:type="linear">
+                <item
+                    android:offset="0"
+                    android:color="#37AEE2" />
+                <item
+                    android:offset="1"
+                    android:color="#1E96C8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Official paper plane -->
     <path
-        android:fillColor="#2AABEE"
-        android:pathData="M12,0a12,12 0,1 0,0.001 0z" />
-    <!-- Paper plane, slightly nose-up like the official glyph -->
-    <group
-        android:pivotX="12"
-        android:pivotY="12"
-        android:rotation="-6"
-        android:scaleX="0.74"
-        android:scaleY="0.74"
-        android:translateX="3.1"
-        android:translateY="3.1">
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M2.01,21L23,12 2.01,3 2,10l15,2 -15,2z" />
-    </group>
+        android:fillColor="#FFFFFF"
+        android:pathData="M16.906,7.224c0.1,-0.002 0.321,0.023 0.465,0.14a0.506,0.506 0,0 1,0.171 0.325c0.016,0.093 0.036,0.306 0.02,0.472c-0.18,1.898 -0.962,6.502 -1.36,8.627c-0.168,0.9 -0.499,1.201 -0.82,1.23c-0.696,0.065 -1.225,-0.46 -1.9,-0.902c-1.056,-0.693 -1.653,-1.124 -2.678,-1.8c-1.185,-0.78 -0.417,-1.21 0.258,-1.91c0.177,-0.184 3.247,-2.977 3.307,-3.23c0.007,-0.032 0.014,-0.15 -0.056,-0.212s-0.174,-0.041 -0.249,-0.024c-0.106,0.024 -1.793,1.14 -5.061,3.345c-0.48,0.33 -0.913,0.49 -1.302,0.48c-0.428,-0.008 -1.252,-0.241 -1.865,-0.44c-0.752,-0.245 -1.349,-0.374 -1.297,-0.789c0.027,-0.216 0.325,-0.437 0.893,-0.663c3.498,-1.524 5.83,-2.529 6.998,-3.014c3.332,-1.386 4.025,-1.627 4.476,-1.635z" />
 </vector>
