@@ -253,13 +253,13 @@ class ScannerActivity : AppCompatActivity() {
     // current steady hold started, and when the last capture
     // happened (cooldown so it does not fire twice). The hold
     // time before auto-capture is the user's menu setting
-    // (2 / 3 / 5 seconds, default 3) — the countdown bar fills
+    // (2 / 3 / 5 seconds, default 2) — the countdown bar fills
     // over exactly that time.
     private var lastCorners: FloatArray? = null
     private var steadyStartMs = 0L
     private var lastAnalysisMs = 0L
     private var lastCaptureMs = 0L
-    private var autoCaptureDelayMs = 3000L
+    private var autoCaptureDelayMs = 2000L
 
     // The document must sit still this long before the capture
     // ring even starts — otherwise auto capture fires the
@@ -981,7 +981,7 @@ class ScannerActivity : AppCompatActivity() {
             requestCameraPermission.launch(Manifest.permission.CAMERA)
         }
         // Auto-capture hold time from the saved menu setting.
-        autoCaptureDelayMs = prefs().getLong(PREF_AUTO_CAPTURE_DELAY_MS, 3000L)
+        autoCaptureDelayMs = prefs().getLong(PREF_AUTO_CAPTURE_DELAY_MS, 2000L)
         // Saved brightness offset from the on-screen slider.
         exposureIndex = prefs().getInt(PREF_EXPOSURE_INDEX, 0)
         // Saved grid state (the bottom-row setting).

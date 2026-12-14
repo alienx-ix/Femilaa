@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureDefaultFavorites()
         setContentView(R.layout.activity_main)
 
         // Status bar (v0.1.97): keep it visible, no overlap. The root
@@ -713,6 +714,28 @@ class MainActivity : AppCompatActivity() {
     // Favorites
     // ------------------------------------------------------------------
 
+    /**
+     * First install (no favorites pref yet): pin the 8 default
+     * tools (user 2026-12-14) so Favorites is useful immediately.
+     * Anyone who already set favorites — including intentionally
+     * empty (key present with "") — is left exactly as-is; the
+     * initialized flag then stops defaults ever re-seeding after
+     * the user removes pins.
+     */
+    private fun ensureDefaultFavorites() {
+        if (prefs.getBoolean(KEY_FAVORITES_INIT, false)) return
+        if (prefs.contains(KEY_FAVORITES)) {
+            prefs.edit().putBoolean(KEY_FAVORITES_INIT, true).apply()
+            return
+        }
+        val defaults = DEFAULT_FAVORITE_IDS
+            .filter { ToolCatalogue.byId(it) != null }
+        prefs.edit()
+            .putString(KEY_FAVORITES, defaults.joinToString(","))
+            .putBoolean(KEY_FAVORITES_INIT, true)
+            .apply()
+    }
+
     private fun favoriteIds(): MutableList<String> {
         val raw = prefs.getString(KEY_FAVORITES, "") ?: ""
         return raw.split(",").filter { it.isNotBlank() }
@@ -720,7 +743,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveFavoriteIds(ids: List<String>) {
-        prefs.edit().putString(KEY_FAVORITES, ids.joinToString(",")).apply()
+        prefs.edit()
+            .putString(KEY_FAVORITES, ids.joinToString(","))
+            .putBoolean(KEY_FAVORITES_INIT, true)
+            .apply()
     }
 
     private fun buildFavorites(): View {
@@ -2060,6 +2086,17 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val PREFS = "hakunaa_main"
         private const val KEY_FAVORITES = "favorite_tool_ids"
+        private const val KEY_FAVORITES_INIT = "favorite_tool_ids_initialized"
         private const val KEY_THEME = "theme_choice"
+
+        /** Default pinned tools on first install, screenshot order
+         * (user 2026-12-14): PDF Smart Compress, Merge PDF,
+         * Organize PDF, Video Quick Compress, Multi Compress,
+         * Convert Video, Image Smart Compress, Remove Metadata. */
+        private val DEFAULT_FAVORITE_IDS = listOf(
+            "compress_pdf", "merge_pdf", "organize_pdf",
+            "compress_video", "video_multi", "video_convert",
+            "compress_image", "image_metadata"
+        )
     }
 }
