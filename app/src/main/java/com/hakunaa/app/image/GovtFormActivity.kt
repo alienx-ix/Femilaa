@@ -179,18 +179,11 @@ class GovtFormActivity : AppCompatActivity() {
         }.apply { textSize = 14f }
         toggle.addView(photoTab); toggle.addView(signTab)
         col.addView(toggle)
-        // Flexible breathing space (with the spacer below the crop)
-        // so the crop section stays smaller and spacing is balanced
-        // on every screen height — still one screen, no scroll.
-        col.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 0.1f)
-        })
-
         // Crop label.
         val cropHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
         }
         cropHead.addView(TextView(this).apply {
             text = "Adjust crop"
@@ -201,12 +194,9 @@ class GovtFormActivity : AppCompatActivity() {
 
         cropView = GovtCropView(this).apply {
             background = rounded(AppTheme.bg(Color.parseColor("#EFF8F4")), 14, AppTheme.liteBorder())
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 0.8f).apply { topMargin = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) }
         }
         col.addView(cropView)
-        col.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 0.1f)
-        })
 
         // Requirement row 1: Width | Height | px/cm/mm segmented.
         widthInput = numberInput(decimal = true)
@@ -233,8 +223,45 @@ class GovtFormActivity : AppCompatActivity() {
             "Size unit" to sizeSeg, dp(12)
         ))
 
-        // Exact output summary line above Resize (live). Fixed
-        // height; crop flex absorbs it — still no scroll.
+        // Row 3: Format segmented | DPI (optional), equal halves
+        // with labels on the same baseline as the rows above.
+        val fmtSeg = segmentedRow(0)
+        jpgBtn = segment("JPG", 40) { format = GovtFormEngine.OutFormat.JPG; refresh() }
+        pngBtn = segment("PNG", 40) { format = GovtFormEngine.OutFormat.PNG; refresh() }
+        fmtSeg.addView(jpgBtn); fmtSeg.addView(pngBtn)
+        dpiInput = numberInput(decimal = false)
+        val formatRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(12)
+            }
+        }
+        val formatCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        formatCol.addView(label("Format"))
+        fmtSeg.layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply {
+            topMargin = dp(4)
+        }
+        formatCol.addView(fmtSeg)
+        formatRow.addView(formatCol)
+        val dpiCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(10)
+            }
+        }
+        dpiCol.addView(label("DPI (optional)"))
+        dpiInput.layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply {
+            topMargin = dp(4)
+        }
+        dpiCol.addView(dpiInput)
+        formatRow.addView(dpiCol)
+        col.addView(formatRow)
+
+        // Exact output summary line below Format/DPI (live).
+        // Fixed height; crop flex absorbs it — still no scroll.
         exactOutputLine = TextView(this).apply {
             textSize = 13f; setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_teal))
@@ -249,20 +276,29 @@ class GovtFormActivity : AppCompatActivity() {
         }
         col.addView(exactOutputLine)
 
-        // Row 3: Format segmented | DPI | Resize.
-        val fmtSeg = segmentedRow(0)
-        jpgBtn = segment("JPG", 40) { format = GovtFormEngine.OutFormat.JPG; refresh() }
-        pngBtn = segment("PNG", 40) { format = GovtFormEngine.OutFormat.PNG; refresh() }
-        fmtSeg.addView(jpgBtn); fmtSeg.addView(pngBtn)
-        dpiInput = numberInput(decimal = false)
+        // Bottom row: Back + Resize, equal width/height.
+        // Back uses the same backStep() as the header/system
+        // back (unsaved-result confirm included).
+        val bottomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(12)
+            }
+        }
+        bottomRow.addView(pill("Back", filled = false) { backStep() }.apply {
+            textSize = 16f
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                marginEnd = dp(5)
+            }
+        })
         resizeBtn = pill("Resize", filled = true) { startResize() }.apply {
             textSize = 16f
-            layoutParams = LinearLayout.LayoutParams(-1, dp(46))
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                marginStart = dp(5)
+            }
         }
-        col.addView(fieldRow(
-            listOf("Format" to fmtSeg, "DPI (optional)" to dpiInput),
-            null to resizeBtn, dp(12)
-        ))
+        bottomRow.addView(resizeBtn)
+        col.addView(bottomRow)
 
         // ---- Result next screen (hidden until Resize) ----
         resultRoot = LinearLayout(this).apply {
@@ -505,7 +541,7 @@ class GovtFormActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(14)
+                topMargin = dp(12)
             }
         }
         val col1 = LinearLayout(this).apply {
