@@ -38,6 +38,9 @@
             android:screenOrientation="portrait" />
         <activity android:name=".image.ImageCompressActivity" android:exported="false"
             android:screenOrientation="portrait" />
+        <activity android:name=".image.GovtFormActivity" android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".image.ImageToolActivity" android:exported="false"
             android:screenOrientation="portrait" />
         <activity android:name=".image.ImageCropActivity" android:exported="false"

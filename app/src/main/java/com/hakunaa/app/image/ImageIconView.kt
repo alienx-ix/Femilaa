@@ -38,7 +38,7 @@ class ImageIconView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     enum class Kind {
-        SMART, COMPRESS, CROP, RESIZE, SOCIAL, CONVERT, COLOR, DP, PDF, META
+        SMART, GOVT, CROP, RESIZE, SOCIAL, CONVERT, COLOR, DP, PDF, META
     }
 
     var kind: Kind = Kind.SMART
@@ -86,7 +86,7 @@ class ImageIconView @JvmOverloads constructor(
         canvas.scale(s, s)
         when (kind) {
             Kind.SMART -> canvas.smart()
-            Kind.COMPRESS -> canvas.compress()
+            Kind.GOVT -> canvas.govt()
             Kind.CROP -> canvas.crop()
             Kind.RESIZE -> canvas.resize()
             Kind.SOCIAL -> canvas.social()
@@ -173,6 +173,36 @@ class ImageIconView @JvmOverloads constructor(
         }
         fill.color = tintCompress
         drawCircle(50f, 50f, 3f, fill)
+    }
+
+    /** Govt Form Resize (icon4b final): orange tile, cream ID
+     *  card, teal person, grey detail lines, teal check badge. */
+    private fun Canvas.govt() {
+        gradRect(8.3f, 8.3f, 83.3f, compressG)
+        // Cream ID card, horizontal.
+        fill.color = Color.parseColor("#FFF8E1")
+        drawRoundRect(RectF(19f, 28f, 81f, 72f), 7f, 7f, fill)
+        // Teal person: head + shoulders.
+        fill.color = Color.parseColor("#00897B")
+        drawCircle(34f, 43f, 7f, fill)
+        drawRoundRect(RectF(25f, 52f, 43f, 68f), 6f, 6f, fill)
+        // Grey detail lines.
+        stroke.color = Color.parseColor("#546E7A")
+        stroke.strokeWidth = 4.5f
+        drawLine(50f, 41f, 73f, 41f, stroke)
+        drawLine(50f, 51f, 73f, 51f, stroke)
+        drawLine(50f, 61f, 64f, 61f, stroke)
+        // Teal check badge overlapping bottom-right, white ring.
+        fill.color = Color.WHITE
+        drawCircle(76f, 72f, 13f, fill)
+        fill.color = Color.parseColor("#00BFA5")
+        drawCircle(76f, 72f, 11f, fill)
+        stroke.color = Color.WHITE
+        stroke.strokeWidth = 4.5f
+        val check = Path().apply {
+            moveTo(70f, 72f); lineTo(74.5f, 76.5f); lineTo(82f, 67f)
+        }
+        drawPath(check, stroke)
     }
 
     /** Indigo gradient + 4 corner brackets (arms 18, corners at +-26). */

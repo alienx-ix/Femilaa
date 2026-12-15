@@ -422,7 +422,7 @@ enum class ToolIcon {
     PDF_DELETE, PDF_WATERMARK, PDF_EXTRACT, PDF_RESIZE,
     VID_QUICK, VID_SMART, VID_MULTI, VID_ADVANCED, VID_CONVERT, VID_ROTATE,
     VID_AUDIO, VID_CUTTER, VID_THUMB, VID_CROP,
-    IMG_SMART, IMG_COMPRESS, IMG_CROP, IMG_RESIZE, IMG_SOCIAL, IMG_CONVERT,
+    IMG_SMART, IMG_GOVT, IMG_CROP, IMG_RESIZE, IMG_SOCIAL, IMG_CONVERT,
     IMG_COLOR, IMG_DP, IMG_META,
     CAT_PDF, CAT_VIDEO, CAT_IMAGE, CAT_WHATSAPP, SCANNER, FILES
 }
@@ -540,8 +540,8 @@ object ToolCatalogue {
         // ---- Image tools (10, menu order; Image to PDF above) ----
         image("compress_image", "Smart Compress", ToolIcon.IMG_SMART, 4,
             "smart compress image photo picture shrink reduce size best levels"),
-        image("image_compress", "Compress", ToolIcon.IMG_COMPRESS, 6,
-            "compress image photo picture shrink reduce size jpg png webp"),
+        image("image_govt_form", "Govt Form Resize", ToolIcon.IMG_GOVT, 6,
+            "govt government form resize photo signature sign exam exact px cm mm kb passport"),
         image("image_crop", "Crop Image", ToolIcon.IMG_CROP, 19,
             "crop image photo cut trim frame"),
         image("image_resize", "Resize Image", ToolIcon.IMG_RESIZE, 25,
@@ -603,7 +603,7 @@ object ToolCatalogue {
      * #FCE4F1) with the BLUE convert icon (VideoIconView CONVERT
      * gradient #42A5F5 -> #1565C0), variant 2. */
     val quickPick: List<MainTool> = listOf(
-        "compress_pdf", "merge_pdf", "compress_image", "compress_video", "video_convert"
+        "compress_pdf", "merge_pdf", "image_govt_form", "compress_image", "compress_video"
     ).mapNotNull { byId(it) }
 }
 
@@ -787,7 +787,7 @@ fun Context.toolIconView(tool: MainTool, sizeDp: Int): View {
         ToolIcon.VID_THUMB -> VideoIconView(this).apply { kind = VideoIconView.Kind.THUMB }
         ToolIcon.VID_CROP -> VideoIconView(this).apply { kind = VideoIconView.Kind.CROP }
         ToolIcon.IMG_SMART -> ImageIconView(this).apply { kind = ImageIconView.Kind.SMART }
-        ToolIcon.IMG_COMPRESS -> ImageIconView(this).apply { kind = ImageIconView.Kind.COMPRESS }
+        ToolIcon.IMG_GOVT -> ImageIconView(this).apply { kind = ImageIconView.Kind.GOVT }
         ToolIcon.IMG_CROP -> ImageIconView(this).apply { kind = ImageIconView.Kind.CROP }
         ToolIcon.IMG_RESIZE -> ImageIconView(this).apply { kind = ImageIconView.Kind.RESIZE }
         ToolIcon.IMG_SOCIAL -> ImageIconView(this).apply { kind = ImageIconView.Kind.SOCIAL }

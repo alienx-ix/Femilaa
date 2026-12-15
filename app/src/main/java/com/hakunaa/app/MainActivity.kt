@@ -738,8 +738,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun favoriteIds(): MutableList<String> {
         val raw = prefs.getString(KEY_FAVORITES, "") ?: ""
-        return raw.split(",").filter { it.isNotBlank() }
+        // Compress was replaced by Govt Form Resize (2026-12-15):
+        // an old pin moves to the new tool, never duplicates.
+        val ids = raw.split(",").filter { it.isNotBlank() }
+            .map { if (it == "image_compress") "image_govt_form" else it }
+            .distinct()
             .filter { ToolCatalogue.byId(it) != null }.toMutableList()
+        if (ids.joinToString(",") != raw) saveFavoriteIds(ids)
+        return ids
     }
 
     private fun saveFavoriteIds(ids: List<String>) {
@@ -2089,12 +2095,13 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_FAVORITES_INIT = "favorite_tool_ids_initialized"
         private const val KEY_THEME = "theme_choice"
 
-        /** Default pinned tools on first install, screenshot order
-         * (user 2026-12-14): PDF Smart Compress, Merge PDF,
-         * Organize PDF, Video Quick Compress, Multi Compress,
-         * Convert Video, Image Smart Compress, Remove Metadata. */
+        /** Default pinned tools on first install
+         * (user 2026-12-14, updated 2026-12-15): PDF Smart Compress,
+         * Govt Form Resize, Organize PDF, Video Quick Compress,
+         * Multi Compress, Convert Video, Image Smart Compress,
+         * Remove Metadata. */
         private val DEFAULT_FAVORITE_IDS = listOf(
-            "compress_pdf", "merge_pdf", "organize_pdf",
+            "compress_pdf", "image_govt_form", "organize_pdf",
             "compress_video", "video_multi", "video_convert",
             "compress_image", "image_metadata"
         )

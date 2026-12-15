@@ -100,6 +100,8 @@ class ImageToolActivity : AppCompatActivity() {
     private var smartFixedCardHeightPx: Int? = null
     /** Lazily computed WebP results for the Better Compress window. */
     private var webpLazyResults: List<ImageCompressor.LevelResult>? = null
+    /** Smart results currently shown are Target-size boxes. */
+    private var smartTargetShown = false
     /** v0.1.146 (Batch 30): the WebP window's overlay root
      *  while it is open (null otherwise). The window is NO
      *  LONGER a Dialog — see showWebpWindow(). */
@@ -390,6 +392,7 @@ class ImageToolActivity : AppCompatActivity() {
             })
         )
         selectedSmartResult?.let { outState.putString("selected_smart", it.file.absolutePath) }
+        outState.putBoolean("smart_target_shown", smartTargetShown)
     }
 
     /** Restore the state saved in onSaveInstanceState. Called
@@ -411,6 +414,7 @@ class ImageToolActivity : AppCompatActivity() {
             return false
         }
         compressMode = saved.getInt("compress_mode", compressMode)
+        smartTargetShown = saved.getBoolean("smart_target_shown", false)
         qualityChoice = saved.getInt("quality_choice", qualityChoice)
         selectedCardTag = saved.getString("selected_card")
         try {
@@ -454,7 +458,7 @@ class ImageToolActivity : AppCompatActivity() {
         showSmartResults(
             rebuilt,
             allowWebp = allowWebp,
-            fixedSizeCards = isTwoBox,
+            fixedSizeCards = isTwoBox || smartTargetShown,
             showBetterButton = mode == MODE_SMART
         )
         return true
@@ -1977,6 +1981,7 @@ class ImageToolActivity : AppCompatActivity() {
                     } else {
                         webpLazyResults = null
                         smartResults = results
+                        smartTargetShown = false
                         step = 1
                         renderStep()
                         // v0.1.270 (C3): Smart used to filter WebP
@@ -2505,7 +2510,8 @@ class ImageToolActivity : AppCompatActivity() {
     }
 
     /** Run the Target-size compress on a background thread. */
-    private fun runTargetCompress(targetBytes: Long) {
+    private fun runTargetCompress(targetBytes: Long, fromSmart: Boolean = false) {
+        val previousSmartResults = smartResults
         val input = inputFile ?: return
         setStatusText("Working…")
         showCompressingProgress()
@@ -2523,7 +2529,7 @@ class ImageToolActivity : AppCompatActivity() {
                 runOnUiThread {
                     nextBtn.isEnabled = true
                     if (result != null && result.exists() && result.length() <= targetBytes) {
-                        step = 2
+                        step = if (fromSmart) 1 else 2
                         renderStep()
                         // Result screen (not a silent save): two
                         // clear boxes (JPEG + WebP) + full-screen
@@ -2556,13 +2562,28 @@ class ImageToolActivity : AppCompatActivity() {
                         // (fixedSizeCards), and NO "Better Compress
                         // with WebP" button — the WebP box is
                         // already shown directly.
+                        if (fromSmart) {
+                            smartResults = shown
+                            smartTargetShown = true
+                            webpLazyResults = null
+                        }
                         showSmartResults(
                             shown, allowWebp = true,
-                            fixedSizeCards = true, showBetterButton = false
+                            fixedSizeCards = true,
+                            showBetterButton = fromSmart
                         )
                     } else {
                         hideCompressingProgress()
                         try { outFile.delete() } catch (_: Throwable) { }
+                        if (fromSmart && previousSmartResults.isNotEmpty()) {
+                            step = 1
+                            renderStep()
+                            showSmartResults(
+                                previousSmartResults, allowWebp = true,
+                                fixedSizeCards = smartTargetShown,
+                                showBetterButton = true
+                            )
+                        }
                         setStatusText("Could not reach that size — try a bigger target")
                     }
                 }
@@ -2570,14 +2591,182 @@ class ImageToolActivity : AppCompatActivity() {
                 runOnUiThread {
                     hideCompressingProgress()
                     nextBtn.isEnabled = true
+                    if (fromSmart && previousSmartResults.isNotEmpty()) {
+                        step = 1
+                        renderStep()
+                        showSmartResults(
+                            previousSmartResults, allowWebp = true,
+                            fixedSizeCards = smartTargetShown,
+                            showBetterButton = true
+                        )
+                    }
                     setStatusText("Failed — try another image")
                 }
             }
         }.start()
     }
 
+
+    /** Smart results "Target size": same target input +
+     *  validation + runTargetCompress as Compress > Target size,
+     *  in a popup so Smart results stay behind it. */
+    private fun showSmartTargetPopup() {
+        val input = inputFile ?: return
+        val density = resources.displayMetrics.density
+        var unitIsMb = false
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding((24 * density).toInt(), 0, (24 * density).toInt(), 0)
+            setBackgroundColor(Color.argb(140, 0, 0, 0))
+            setOnClickListener { dialog.dismiss() }
+        }
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = 20f * density
+            cardElevation = 8f * density
+            strokeWidth = (1 * density).toInt().coerceAtLeast(1)
+            strokeColor = com.hakunaa.app.core.AppTheme.liteBorder()
+            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            isClickable = true
+        }
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * density).toInt(), (24 * density).toInt(),
+                (24 * density).toInt(), (20 * density).toInt())
+        }
+        inner.addView(TextView(this).apply {
+            text = "Target size"
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_text))
+        })
+        inner.addView(TextView(this).apply {
+            text = "Original is ${FileUtils.formatSize(inputSize)}. Enter a smaller size."
+            textSize = 14f
+            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setPadding(0, (8 * density).toInt(), 0, (16 * density).toInt())
+        })
+        val et = android.widget.EditText(this).apply {
+            hint = "Enter size (e.g. 500)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            background = searchPillBackground()
+            setTextColor(getColor(R.color.hakunaa_text))
+            setHintTextColor(getColor(R.color.hakunaa_text_secondary))
+            setPadding((16 * density).toInt(), (16 * density).toInt(),
+                (16 * density).toInt(), (16 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        inner.addView(et)
+        val unitRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = searchPillBackground()
+            setPadding((4 * density).toInt(), (4 * density).toInt(),
+                (4 * density).toInt(), (4 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (56 * density).toInt()
+            ).apply { topMargin = (12 * density).toInt() }
+        }
+        fun unitBtn(label: String): TextView = TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            textSize = 15f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        }
+        val kbBtn = unitBtn("KB")
+        val mbBtn = unitBtn("MB")
+        fun paintUnits() {
+            if (unitIsMb) {
+                mbBtn.setBackgroundResource(R.drawable.bg_teal_button)
+                mbBtn.setTextColor(getColor(android.R.color.white))
+                kbBtn.background = null
+                kbBtn.setTextColor(getColor(R.color.hakunaa_text_secondary))
+            } else {
+                kbBtn.setBackgroundResource(R.drawable.bg_teal_button)
+                kbBtn.setTextColor(getColor(android.R.color.white))
+                mbBtn.background = null
+                mbBtn.setTextColor(getColor(R.color.hakunaa_text_secondary))
+            }
+        }
+        kbBtn.setOnClickListener { unitIsMb = false; paintUnits() }
+        mbBtn.setOnClickListener { unitIsMb = true; paintUnits() }
+        paintUnits()
+        unitRow.addView(kbBtn)
+        unitRow.addView(mbBtn)
+        inner.addView(unitRow)
+        val error = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#D32F2F"))
+            visibility = View.GONE
+            setPadding(0, (10 * density).toInt(), 0, 0)
+        }
+        inner.addView(error)
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, (20 * density).toInt(), 0, 0)
+        }
+        val cancelBtn = android.widget.Button(this).apply {
+            text = "Cancel"
+            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setBackgroundResource(android.R.color.transparent)
+            setPadding((16 * density).toInt(), 0, (16 * density).toInt(), 0)
+        }
+        cancelBtn.setOnClickListener { dialog.dismiss() }
+        val goBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = "Compress"
+            setTextColor(getColor(android.R.color.white))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            cornerRadius = (12 * density).toInt()
+            setPadding((20 * density).toInt(), 0, (20 * density).toInt(), 0)
+        }
+        goBtn.setOnClickListener {
+            val value = et.text.toString().trim().toDoubleOrNull()
+            val targetBytes = value?.let {
+                (it * if (unitIsMb) 1024 * 1024 else 1024).toLong()
+            }
+            if (targetBytes == null || targetBytes <= 0) {
+                et.background = searchPillBackground(error = true)
+                error.text = "Enter a size first (e.g. 500 KB or 2 MB)"
+                error.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            if (targetBytes >= inputSize) {
+                et.background = searchPillBackground(error = true)
+                error.text = "Target must be smaller than the original (${FileUtils.formatSize(inputSize)})"
+                error.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            setStatusText("Checking…")
+            Thread {
+                val minBytes = ImageCompressor.minPossibleSize(input)
+                runOnUiThread {
+                    if (!isAlive()) return@runOnUiThread
+                    if (targetBytes < minBytes) {
+                        showTooLowWarning(targetBytes, minBytes, fromSmart = true)
+                    } else {
+                        runTargetCompress(targetBytes, fromSmart = true)
+                    }
+                }
+            }.start()
+        }
+        buttons.addView(cancelBtn)
+        buttons.addView(goBtn)
+        inner.addView(buttons)
+        card.addView(inner)
+        outer.addView(card)
+        dialog.setContentView(outer)
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog.show()
+    }
+
     /** Target too low: warn FIRST — the photo will look poor. */
-    private fun showTooLowWarning(targetBytes: Long, minBytes: Long) {
+    private fun showTooLowWarning(targetBytes: Long, minBytes: Long, fromSmart: Boolean = false) {
         // C-4 (2026-12-06): called from a worker thread's
         // runOnUiThread — the user may have left by then.
         if (!isAlive()) return
@@ -2585,7 +2774,7 @@ class ImageToolActivity : AppCompatActivity() {
         com.hakunaa.app.core.AppTheme.alertBuilder(this)
             .setTitle("Very low target?")
             .setMessage("The smallest this photo can be is ${com.hakunaa.app.core.FileUtils.formatSize(minBytes)}. A ${com.hakunaa.app.core.FileUtils.formatSize(targetBytes)} target will look very poor. Continue anyway?")
-            .setPositiveButton("Continue anyway") { _, _ -> runTargetCompress(targetBytes) }
+            .setPositiveButton("Continue anyway") { _, _ -> runTargetCompress(targetBytes, fromSmart) }
             .setNegativeButton("Change target", null)
             .show()
     }
@@ -4299,23 +4488,47 @@ class ImageToolActivity : AppCompatActivity() {
         val bar = findViewById<LinearLayout>(R.id.betterCompressBar)
         bar.removeAllViews()
         if (showMore) {
-            val moreBtn = com.google.android.material.button.MaterialButton(this).apply {
-                text = "Better Compress with WebP"
-                setTextColor(getColor(R.color.hakunaa_teal))
-                backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
-                strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
-                strokeWidth = (2 * density).toInt()
-                cornerRadius = (12 * density).toInt()
-                // Fixed 56dp like Save selected (v0.1.125): all
-                // bottom buttons are the same height, perfectly
-                // aligned with the same 8dp gaps.
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    (56 * density).toInt()
-                )
+            fun outlineBtn(label: String): com.google.android.material.button.MaterialButton =
+                com.google.android.material.button.MaterialButton(this).apply {
+                    text = label
+                    setTextColor(getColor(R.color.hakunaa_teal))
+                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
+                    strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                    strokeWidth = (2 * density).toInt()
+                    cornerRadius = (12 * density).toInt()
+                }
+            if (mode == MODE_SMART) {
+                // Smart only: split row — Better WebP | Target size.
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (56 * density).toInt()
+                    )
+                }
+                val webpBtn = outlineBtn("Compress with WebP").apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                        .apply { marginEnd = (4 * density).toInt() }
+                }
+                webpBtn.setOnClickListener { showWebpWindow() }
+                val targetBtn = outlineBtn("Target Size (KB)").apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                        .apply { marginStart = (4 * density).toInt() }
+                }
+                targetBtn.setOnClickListener { showSmartTargetPopup() }
+                row.addView(webpBtn)
+                row.addView(targetBtn)
+                bar.addView(row)
+            } else {
+                val moreBtn = outlineBtn("Better Compress with WebP").apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (56 * density).toInt()
+                    )
+                }
+                moreBtn.setOnClickListener { showWebpWindow() }
+                bar.addView(moreBtn)
             }
-            moreBtn.setOnClickListener { showWebpWindow() }
-            bar.addView(moreBtn)
             bar.visibility = View.VISIBLE
         } else {
             bar.visibility = View.GONE

@@ -133,8 +133,11 @@ class ImageCompressActivity : AppCompatActivity() {
             ToolDef("Smart Compress", "Try all levels, pick the best", ImageIconView.Kind.SMART, "• Try all levels, pick the best\n• Real sizes before you save\n• Smaller file, same look") {
                 withImage { openTool(ImageToolActivity.MODE_SMART) }
             },
-            ToolDef("Compress", "Reduce file size", ImageIconView.Kind.COMPRESS, "• Reduce your photo's file size\n• Pick the quality you want\n• Never bigger than the original") {
-                withImage { openTool(ImageToolActivity.MODE_COMPRESS) }
+            ToolDef("Govt Form Resize", "Photo & Sign exact size", ImageIconView.Kind.GOVT, "• Photo & signature for govt forms\n• Exact px, cm or mm size\n• File size in your KB range") {
+                if (launchingTool) return@ToolDef
+                launchingTool = true
+                launchedTool = true
+                startActivity(Intent(this, GovtFormActivity::class.java))
             },
             ToolDef("Crop", "Remove unwanted parts", ImageIconView.Kind.CROP, "• Remove unwanted parts\n• Drag the frame to fit\n• Keep only what matters") {
                 withImage { openCrop() }
@@ -186,7 +189,7 @@ class ImageCompressActivity : AppCompatActivity() {
             ) {
                 val introTitle = mapOf(
                     "compress_image" to "Smart Compress",
-                    "image_compress" to "Compress",
+                    "image_govt_form" to "Govt Form Resize",
                     "image_crop" to "Crop",
                     "image_resize" to "Resize",
                     "image_social" to "Social Media Crop",
@@ -202,7 +205,13 @@ class ImageCompressActivity : AppCompatActivity() {
                 showToolPopup(introTool, finishOnBack = true)
             } else when (openId) {
                 "compress_image" -> withImage { openTool(ImageToolActivity.MODE_SMART) }
-                "image_compress" -> withImage { openTool(ImageToolActivity.MODE_COMPRESS) }
+                "image_govt_form" -> {
+                    if (!launchingTool) {
+                        launchingTool = true
+                        launchedTool = true
+                        startActivity(Intent(this, GovtFormActivity::class.java))
+                    }
+                }
                 "image_crop" -> withImage { openCrop() }
                 "image_resize" -> withImage { openTool(ImageToolActivity.MODE_RESIZE) }
                 "image_social" -> withImage { openTool(ImageToolActivity.MODE_FIT_SOCIAL) }
