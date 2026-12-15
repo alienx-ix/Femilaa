@@ -71,6 +71,13 @@ class ImageCompressActivity : AppCompatActivity() {
                 action?.invoke()
             } else {
                 pendingAction = null
+                // Direct Govt routing (Favorites/Quick/search):
+                // cancelling its one pick returns to Main, not
+                // this menu. Menu pick cancel stays on the menu.
+                if (govtDirectReturn) {
+                    govtDirectReturn = false
+                    finish()
+                }
             }
         }
 
@@ -92,6 +99,9 @@ class ImageCompressActivity : AppCompatActivity() {
 
     /** The tool tapped while no image was picked yet — runs after the pick. */
     private var pendingAction: (() -> Unit)? = null
+
+    /** Direct-routed Govt pick in flight — cancel returns to Main. */
+    private var govtDirectReturn = false
 
     /** Run [action] with an image: now if one is picked, else ask first. */
     private fun withImage(action: () -> Unit) {
@@ -134,10 +144,10 @@ class ImageCompressActivity : AppCompatActivity() {
                 withImage { openTool(ImageToolActivity.MODE_SMART) }
             },
             ToolDef("Govt Form Resize", "Photo & Sign exact size", ImageIconView.Kind.GOVT, "• Photo & signature for govt forms\n• Exact px, cm or mm size\n• File size in your KB range") {
-                if (launchingTool) return@ToolDef
-                launchingTool = true
-                launchedTool = true
-                startActivity(Intent(this, GovtFormActivity::class.java))
+                // Intro Pick Image is THE pick (like every other
+                // tool): picker first, Govt opens with the image
+                // already loaded — no second Pick inside.
+                withImage { openGovt() }
             },
             ToolDef("Crop", "Remove unwanted parts", ImageIconView.Kind.CROP, "• Remove unwanted parts\n• Drag the frame to fit\n• Keep only what matters") {
                 withImage { openCrop() }
@@ -205,13 +215,7 @@ class ImageCompressActivity : AppCompatActivity() {
                 showToolPopup(introTool, finishOnBack = true)
             } else when (openId) {
                 "compress_image" -> withImage { openTool(ImageToolActivity.MODE_SMART) }
-                "image_govt_form" -> {
-                    if (!launchingTool) {
-                        launchingTool = true
-                        launchedTool = true
-                        startActivity(Intent(this, GovtFormActivity::class.java))
-                    }
-                }
+                "image_govt_form" -> withImage { openGovt() }
                 "image_crop" -> withImage { openCrop() }
                 "image_resize" -> withImage { openTool(ImageToolActivity.MODE_RESIZE) }
                 "image_social" -> withImage { openTool(ImageToolActivity.MODE_FIT_SOCIAL) }
@@ -358,6 +362,9 @@ class ImageCompressActivity : AppCompatActivity() {
         }
         val btnPick = popupPillButton(tool.pickLabel, true) {
             dialog.dismiss()
+            if (finishOnBack && tool.title == "Govt Form Resize") {
+                govtDirectReturn = true
+            }
             tool.action()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
@@ -458,6 +465,17 @@ class ImageCompressActivity : AppCompatActivity() {
         val intent = Intent(this, ImageToolActivity::class.java)
         intent.putExtra(ImageToolActivity.EXTRA_MODE, mode)
         intent.putExtra(ImageToolActivity.EXTRA_IMAGE_URI, inputUri.toString())
+        startActivity(intent)
+    }
+
+    private fun openGovt() {
+        if (!requireImage()) return
+        if (launchingTool) return
+        launchingTool = true
+        launchedTool = true
+        govtDirectReturn = false
+        val intent = Intent(this, GovtFormActivity::class.java)
+        intent.putExtra(GovtFormActivity.EXTRA_IMAGE_URI, inputUri.toString())
         startActivity(intent)
     }
 

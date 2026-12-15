@@ -19,7 +19,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -47,6 +46,10 @@ import kotlin.concurrent.thread
  * pattern as every other tool.
  */
 class GovtFormActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_IMAGE_URI = "extra_image_uri"
+    }
 
     private var mode = GovtFormEngine.Mode.PHOTO
     private var unit = GovtFormEngine.Unit.PX
@@ -82,6 +85,7 @@ class GovtFormActivity : AppCompatActivity() {
     private lateinit var jpgBtn: TextView
     private lateinit var pngBtn: TextView
     private lateinit var exactSummary: TextView
+    private lateinit var exactOutputLine: TextView
     private lateinit var resizeBtn: TextView
     private lateinit var resultCard: LinearLayout
     private lateinit var resultThumb: ImageView
@@ -96,6 +100,11 @@ class GovtFormActivity : AppCompatActivity() {
     private lateinit var signStyleRow: LinearLayout
     private lateinit var originalTab: TextView
     private lateinit var cleanTab: TextView
+    private lateinit var kbBtn: TextView
+    private lateinit var mbBtn: TextView
+    private lateinit var editRoot: LinearLayout
+    private lateinit var resultRoot: LinearLayout
+    private var sizeInMb = false
 
     private val pickImage =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -112,6 +121,12 @@ class GovtFormActivity : AppCompatActivity() {
         })
         applyPreset(GovtFormEngine.Mode.PHOTO)
         refresh()
+        // Intro Pick Image already picked (like every other
+        // tool) — open directly with the image loaded in
+        // crop/preview. No second Pick inside the tool.
+        if (savedInstanceState == null) {
+            intent.getStringExtra(EXTRA_IMAGE_URI)?.let { onPicked(Uri.parse(it)) }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -119,16 +134,18 @@ class GovtFormActivity : AppCompatActivity() {
     // ------------------------------------------------------------------
 
     private fun buildScreen(): View {
+        // ONE screen, no scroll: crop/preview flex by weight,
+        // inputs/buttons always visible. Keyboard (adjustResize)
+        // shrinks the flexible crop/preview, never the controls.
         val page = AppTheme.page(Color.parseColor("#F4F8F7"))
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(page)
-            isFillViewport = true
-        }
+        val frame = FrameLayout(this).apply { setBackgroundColor(page) }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(24))
+            setPadding(dp(16), dp(8), dp(16), dp(12))
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
-        scroll.addView(col)
+        editRoot = col
+        frame.addView(col)
 
         // Header: back + title + subtitle.
         val header = LinearLayout(this).apply {
@@ -142,7 +159,7 @@ class GovtFormActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             isClickable = true
             setOnClickListener { backStep() }
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(48))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(44))
         })
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -150,338 +167,263 @@ class GovtFormActivity : AppCompatActivity() {
         }
         titles.addView(TextView(this).apply {
             text = "Govt Form Resize"
-            textSize = 22f
+            textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_text))
         })
         titles.addView(TextView(this).apply {
             text = "Exact size for government forms"
-            textSize = 13f
+            textSize = 12f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
         })
         header.addView(titles)
         col.addView(header)
 
-        // Photo / Signature toggle.
-        val toggle = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = rounded(AppTheme.bg(Color.WHITE), 14, AppTheme.liteBorder())
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(16)
-            }
-        }
-        photoTab = segment("Photo") { applyPreset(GovtFormEngine.Mode.PHOTO); refresh() }
-        signTab = segment("Signature") {
+        // Photo / Signature segmented.
+        val toggle = segmentedRow(dp(8))
+        photoTab = segment("Photo", 42) { applyPreset(GovtFormEngine.Mode.PHOTO); refresh() }
+        signTab = segment("Signature", 42) {
             applyPreset(GovtFormEngine.Mode.SIGNATURE); refresh()
         }
-        toggle.addView(photoTab)
-        toggle.addView(signTab)
+        toggle.addView(photoTab); toggle.addView(signTab)
         col.addView(toggle)
 
-        // Signature style toggle (Signature mode only):
-        // Original natural is the default; Clean White optional.
-        signStyleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = rounded(AppTheme.bg(Color.WHITE), 14, AppTheme.liteBorder())
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(10)
-            }
-            visibility = View.GONE
-        }
-        originalTab = segment("Original") { cleanWhite = false; refresh() }
-        cleanTab = segment("Clean White") { cleanWhite = true; refresh() }
-        signStyleRow.addView(originalTab)
-        signStyleRow.addView(cleanTab)
+        // Signature style: Original default / Clean White.
+        signStyleRow = segmentedRow(dp(6)).apply { visibility = View.GONE }
+        originalTab = segment("Original", 36) { cleanWhite = false; refresh() }
+        cleanTab = segment("Clean White", 36) { cleanWhite = true; refresh() }
+        signStyleRow.addView(originalTab); signStyleRow.addView(cleanTab)
         col.addView(signStyleRow)
 
-        // Pick card.
+        // Compact image row (no Pick card — intro already picked).
         pickCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(AppTheme.bg(Color.WHITE), 16, AppTheme.liteBorder())
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(14)
-            }
-            isClickable = true
-            setOnClickListener { if (!busy) pickImage.launch("image/*") }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
         }
         thumb = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(AppTheme.bg(Color.parseColor("#DFF3F1")), 12, 0)
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
+            background = rounded(AppTheme.bg(Color.parseColor("#DFF3F1")), 10, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
         }
         pickCard.addView(thumb)
         val pickTexts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                marginStart = dp(14)
-            }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) }
         }
         pickTitle = TextView(this).apply {
-            textSize = 16f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
-            maxLines = 1
+            textSize = 14f; setTypeface(null, Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_text)); maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         pickSub = TextView(this).apply {
-            textSize = 13f
+            textSize = 11f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
         }
-        pickTexts.addView(pickTitle)
-        pickTexts.addView(pickSub)
+        pickTexts.addView(pickTitle); pickTexts.addView(pickSub)
         pickCard.addView(pickTexts)
-        pickBtn = pill("Pick", filled = false) {
+        pickBtn = pill("Change image", filled = false) {
             if (!busy) pickImage.launch("image/*")
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(84), dp(40))
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(dp(116), dp(36))
         }
         pickCard.addView(pickBtn)
         col.addView(pickCard)
 
-        // Crop adjust (main): frame keeps the exact target ratio;
-        // drag to move, pinch / corner to zoom. Live preview
-        // below shows exactly what the output will contain.
-        col.addView(TextView(this).apply {
-            text = "Adjust crop"
-            textSize = 17f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(20)
-            }
-        })
-        col.addView(TextView(this).apply {
-            text = "Drag to move • pinch to zoom • frame = exact form ratio"
-            textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(4)
-            }
-        })
-        cropView = GovtCropView(this).apply {
-            background = rounded(AppTheme.bg(Color.parseColor("#EFF8F4")), 16, AppTheme.liteBorder())
-            layoutParams = LinearLayout.LayoutParams(-1, dp(320)).apply {
-                topMargin = dp(12)
-            }
-            onCropChanged = { updateLivePreview() }
-        }
-        col.addView(cropView)
-        livePreview = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            background = rounded(AppTheme.bg(Color.WHITE), 16, AppTheme.liteBorder())
-            layoutParams = LinearLayout.LayoutParams(-1, dp(220)).apply {
-                topMargin = dp(14)
-            }
-        }
-        col.addView(livePreview)
-        liveInfo = TextView(this).apply {
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(8)
-            }
-        }
-        col.addView(liveInfo)
-
-        // Requirement heading.
-        col.addView(TextView(this).apply {
-            text = "Requirement"
-            textSize = 17f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(20)
-            }
-        })
-
-        widthInput = numberInput(decimal = true)
-        heightInput = numberInput(decimal = true)
-        col.addView(twoFields("Width", widthInput, "Height", heightInput))
-
-        // Unit chips + exact px summary.
-        val unitRow = LinearLayout(this).apply {
+        // Crop label + live info.
+        val cropHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(12)
-            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
         }
-        unitPx = chip("px") { unit = GovtFormEngine.Unit.PX; refresh() }
-        unitCm = chip("cm") { unit = GovtFormEngine.Unit.CM; refresh() }
-        unitMm = chip("mm") { unit = GovtFormEngine.Unit.MM; refresh() }
-        unitRow.addView(unitPx)
-        unitRow.addView(unitCm)
-        unitRow.addView(unitMm)
-        pxSummary = TextView(this).apply {
-            textSize = 14f
+        cropHead.addView(TextView(this).apply {
+            text = "Adjust crop"
+            textSize = 15f; setTypeface(null, Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_text))
+        })
+        liveInfo = TextView(this).apply {
+            textSize = 11f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
             gravity = Gravity.END
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
-        unitRow.addView(pxSummary)
-        col.addView(unitRow)
+        cropHead.addView(liveInfo)
+        col.addView(cropHead)
 
-        minKbInput = numberInput(decimal = false)
-        maxKbInput = numberInput(decimal = false)
-        col.addView(twoFields(
-            "Min size (KB)", minKbInput, "Max size (KB)", maxKbInput
-        ))
-
-        // Format + DPI.
-        val fmtRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(14)
-            }
+        cropView = GovtCropView(this).apply {
+            background = rounded(AppTheme.bg(Color.parseColor("#EFF8F4")), 14, AppTheme.liteBorder())
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1.25f).apply { topMargin = dp(6) }
+            onCropChanged = { updateLivePreview() }
         }
-        val fmtCol = LinearLayout(this).apply {
+        col.addView(cropView)
+
+        // Live preview + exact summary, flexible height.
+        val previewRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 0.85f).apply { topMargin = dp(8) }
+        }
+        livePreview = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = rounded(AppTheme.bg(Color.WHITE), 14, AppTheme.liteBorder())
+            layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
+        }
+        previewRow.addView(livePreview)
+        val summaryCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1.4f)
-        }
-        fmtCol.addView(label("Format"))
-        val fmtToggle = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = rounded(AppTheme.bg(Color.WHITE), 12, AppTheme.liteBorder())
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
-                topMargin = dp(6)
-            }
-        }
-        jpgBtn = segment("JPG") { format = GovtFormEngine.OutFormat.JPG; refresh() }
-        pngBtn = segment("PNG") { format = GovtFormEngine.OutFormat.PNG; refresh() }
-        fmtToggle.addView(jpgBtn)
-        fmtToggle.addView(pngBtn)
-        fmtCol.addView(fmtToggle)
-        fmtRow.addView(fmtCol)
-
-        val dpiCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                marginStart = dp(14)
-            }
-        }
-        dpiCol.addView(label("DPI (optional)"))
-        dpiInput = numberInput(decimal = false).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
-                topMargin = dp(6)
-            }
-        }
-        dpiCol.addView(dpiInput)
-        fmtRow.addView(dpiCol)
-        col.addView(fmtRow)
-
-        // Exact output summary card.
-        val summaryCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(
-                AppTheme.bg(Color.parseColor("#DFF3F1")), 14, 0
-            )
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(18)
-            }
+            background = rounded(AppTheme.bg(Color.parseColor("#DFF3F1")), 14, 0)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(dp(126), -1).apply { marginStart = dp(10) }
         }
-        summaryCard.addView(TextView(this).apply {
-            text = "✓"
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(AppTheme.bg(Color.parseColor("#00897B")))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
-        })
-        val summaryTexts = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                marginStart = dp(12)
-            }
-        }
-        summaryTexts.addView(TextView(this).apply {
-            text = "Exact output"
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
+        summaryCol.addView(TextView(this).apply {
+            text = "✓ Exact output"
+            textSize = 13f; setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_text))
         })
         exactSummary = TextView(this).apply {
-            textSize = 13f
+            textSize = 12f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
         }
-        summaryTexts.addView(exactSummary)
-        summaryCard.addView(summaryTexts)
-        col.addView(summaryCard)
+        summaryCol.addView(exactSummary)
+        pxSummary = TextView(this).apply {
+            textSize = 12f; setTypeface(null, Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_teal))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
+        }
+        summaryCol.addView(pxSummary)
+        previewRow.addView(summaryCol)
+        col.addView(previewRow)
 
-        // Resize button.
-        resizeBtn = pill("Resize", filled = true) { startResize() }.apply {
-            textSize = 17f
-            layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply {
-                topMargin = dp(18)
+        // Requirement row 1: Width | Height | px/cm/mm segmented.
+        widthInput = numberInput(decimal = true)
+        heightInput = numberInput(decimal = true)
+        val unitSeg = segmentedRow(0)
+        unitPx = segment("px", 44) { switchUnit(GovtFormEngine.Unit.PX) }
+        unitCm = segment("cm", 44) { switchUnit(GovtFormEngine.Unit.CM) }
+        unitMm = segment("mm", 44) { switchUnit(GovtFormEngine.Unit.MM) }
+        unitSeg.addView(unitPx); unitSeg.addView(unitCm); unitSeg.addView(unitMm)
+        col.addView(fieldRow(
+            listOf("Width" to widthInput, "Height" to heightInput),
+            "Unit" to unitSeg, dp(10)
+        ))
+
+        // Requirement row 2: Min | Max | KB/MB segmented.
+        minKbInput = numberInput(decimal = true)
+        maxKbInput = numberInput(decimal = true)
+        val sizeSeg = segmentedRow(0)
+        kbBtn = segment("KB", 44) { switchSizeUnit(false) }
+        mbBtn = segment("MB", 44) { switchSizeUnit(true) }
+        sizeSeg.addView(kbBtn); sizeSeg.addView(mbBtn)
+        col.addView(fieldRow(
+            listOf("Min size" to minKbInput, "Max size" to maxKbInput),
+            "Size unit" to sizeSeg, dp(8)
+        ))
+
+        // Exact output summary line above Resize (live). Fixed
+        // height; crop/preview flex absorbs it — still no scroll.
+        exactOutputLine = TextView(this).apply {
+            textSize = 13f; setTypeface(null, Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_teal))
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            background = rounded(AppTheme.bg(Color.parseColor("#DFF3F1")), 12, 0)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(8)
             }
         }
-        col.addView(resizeBtn)
+        col.addView(exactOutputLine)
 
-        // Result card (hidden until a result exists).
+        // Row 3: Format segmented | DPI | Resize.
+        val fmtSeg = segmentedRow(0)
+        jpgBtn = segment("JPG", 44) { format = GovtFormEngine.OutFormat.JPG; refresh() }
+        pngBtn = segment("PNG", 44) { format = GovtFormEngine.OutFormat.PNG; refresh() }
+        fmtSeg.addView(jpgBtn); fmtSeg.addView(pngBtn)
+        dpiInput = numberInput(decimal = false)
+        resizeBtn = pill("Resize", filled = true) { startResize() }.apply {
+            textSize = 16f
+            layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(16) }
+        }
+        col.addView(fieldRow(
+            listOf("Format" to fmtSeg, "DPI" to dpiInput),
+            null to resizeBtn, dp(8)
+        ))
+
+        // ---- Result next screen (hidden until Resize) ----
+        resultRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(12))
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+            visibility = View.GONE
+        }
+        val rHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        rHeader.addView(TextView(this).apply {
+            text = "‹"; textSize = 30f
+            setTextColor(getColor(R.color.hakunaa_text))
+            gravity = Gravity.CENTER; isClickable = true
+            setOnClickListener { backToEdit() }
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(44))
+        })
+        val rTitles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        rTitles.addView(TextView(this).apply {
+            text = "Result"; textSize = 20f; setTypeface(null, Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_text))
+        })
+        rTitles.addView(TextView(this).apply {
+            text = "Exact size ready — Save to keep it"
+            textSize = 12f
+            setTextColor(getColor(R.color.hakunaa_text_secondary))
+        })
+        rHeader.addView(rTitles)
+        resultRoot.addView(rHeader)
+
         resultCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(AppTheme.bg(Color.WHITE), 16, AppTheme.liteBorder())
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(18)
-            }
-            visibility = View.GONE
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) }
         }
-        resultCard.addView(TextView(this).apply {
-            text = "Result"
-            textSize = 17f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
-        })
         resultThumb = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
             background = rounded(AppTheme.bg(Color.parseColor("#EFF8F4")), 12, 0)
-            layoutParams = LinearLayout.LayoutParams(-1, dp(220)).apply {
-                topMargin = dp(12)
-            }
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         }
         resultCard.addView(resultThumb)
         resultInfo = TextView(this).apply {
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
+            textSize = 16f; setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_text))
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(12)
-            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
         }
         resultCard.addView(resultInfo)
         resultNote = TextView(this).apply {
             textSize = 13f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(6)
-            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
         }
         resultCard.addView(resultNote)
+        resultRoot.addView(resultCard)
+
         saveBtn = pill("Save", filled = true) { saveResult() }.apply {
             textSize = 16f
-            layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply {
-                topMargin = dp(14)
-            }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) }
         }
-        resultCard.addView(saveBtn)
-        col.addView(resultCard)
+        resultRoot.addView(saveBtn)
+        resultRoot.addView(pill("Back to edit", filled = false) { backToEdit() }.apply {
+            textSize = 15f
+            layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) }
+        })
+        frame.addView(resultRoot)
 
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -490,7 +432,61 @@ class GovtFormActivity : AppCompatActivity() {
         }
         listOf(widthInput, heightInput, minKbInput, maxKbInput, dpiInput)
             .forEach { it.addTextChangedListener(watcher) }
-        return scroll
+        return frame
+    }
+
+    /** Segmented container: white surface, lite border, clear
+     *  selected pill (teal fill + white text) Light + Dark. */
+    private fun segmentedRow(topMarginPx: Int): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(AppTheme.bg(Color.WHITE), 12, AppTheme.liteBorder())
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = topMarginPx
+            }
+        }
+
+    /** Labelled fields row: two fields + a wider third control. */
+    private fun fieldRow(
+        fields: List<Pair<String, View>>,
+        third: Pair<String?, View>,
+        topMarginPx: Int
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = topMarginPx
+            }
+        }
+        fields.forEachIndexed { i, (labelText, view) ->
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (i > 0) marginStart = dp(10)
+                }
+            }
+            c.addView(label(labelText))
+            view.layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply {
+                topMargin = dp(4)
+            }
+            c.addView(view)
+            row.addView(c)
+        }
+        val c3 = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1.25f).apply {
+                marginStart = dp(10)
+            }
+        }
+        if (third.first != null) {
+            c3.addView(label(third.first!!))
+            third.second.layoutParams =
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
+        }
+        c3.addView(third.second)
+        row.addView(c3)
+        return row
     }
 
     // ------------------------------------------------------------------
@@ -507,14 +503,14 @@ class GovtFormActivity : AppCompatActivity() {
             if (stroke != 0) setStroke(dp(1), stroke)
         }
 
-    private fun segment(text: String, onClick: () -> Unit): TextView =
+    private fun segment(text: String, heightDp: Int = 46, onClick: () -> Unit): TextView =
         TextView(this).apply {
             this.text = text
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             isClickable = true
-            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(heightDp), 1f)
             setOnClickListener { if (!busy) onClick() }
         }
 
@@ -539,7 +535,7 @@ class GovtFormActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             isClickable = true
             background = if (filled) {
-                rounded(AppTheme.bg(Color.parseColor("#00897B")), 14, 0)
+                rounded(AppTheme.bg(getColor(R.color.hakunaa_teal)), 14, 0)
             } else {
                 rounded(
                     AppTheme.bg(Color.WHITE), 12,
@@ -547,14 +543,14 @@ class GovtFormActivity : AppCompatActivity() {
                 )
             }
             setTextColor(
-                if (filled) Color.WHITE else getColor(R.color.hakunaa_teal_dark)
+                if (filled) Color.WHITE else getColor(R.color.hakunaa_teal)
             )
             setOnClickListener { if (!busy) onClick() }
         }
 
     private fun label(text: String): TextView = TextView(this).apply {
         this.text = text
-        textSize = 13f
+        textSize = 11f
         setTypeface(null, Typeface.BOLD)
         setTextColor(getColor(R.color.hakunaa_text_secondary))
     }
@@ -606,6 +602,7 @@ class GovtFormActivity : AppCompatActivity() {
      *  exact requirement. */
     private fun applyPreset(newMode: GovtFormEngine.Mode) {
         mode = newMode
+        sizeInMb = false
         when (newMode) {
             GovtFormEngine.Mode.PHOTO -> {
                 widthInput.setText("300"); heightInput.setText("450")
@@ -633,6 +630,46 @@ class GovtFormActivity : AppCompatActivity() {
         heightInput.text.toString().toDoubleOrNull()
             ?.let { GovtFormEngine.toPx(it, unit, dpi()) }
 
+    /** Switch px/cm/mm converting the typed values live, so
+     *  the exact output px never jumps. */
+    private fun switchUnit(newUnit: GovtFormEngine.Unit) {
+        if (newUnit == unit) return
+        val w = widthPx(); val h = heightPx()
+        unit = newUnit
+        fun fmt(px: Int?): String {
+            if (px == null) return ""
+            return when (newUnit) {
+                GovtFormEngine.Unit.PX -> px.toString()
+                GovtFormEngine.Unit.CM -> trimNum(px * 2.54 / dpi(), 2)
+                GovtFormEngine.Unit.MM -> trimNum(px * 25.4 / dpi(), 1)
+            }
+        }
+        widthInput.setText(fmt(w)); heightInput.setText(fmt(h))
+        refresh()
+    }
+
+    /** Switch KB/MB converting min/max live (1 MB = 1024 KB). */
+    private fun switchSizeUnit(toMb: Boolean) {
+        if (toMb == sizeInMb) return
+        fun conv(input: EditText): String {
+            val v = input.text.toString().toDoubleOrNull() ?: return ""
+            return if (toMb) trimNum(v / 1024.0, 3) else trimNum(v * 1024.0, 0)
+        }
+        val min = conv(minKbInput); val max = conv(maxKbInput)
+        sizeInMb = toMb
+        minKbInput.setText(min); maxKbInput.setText(max)
+        refresh()
+    }
+
+    private fun trimNum(v: Double, decimals: Int): String =
+        String.format("%.${decimals}f", v).trimEnd('0').trimEnd('.')
+
+    private fun minKb(): Int? = minKbInput.text.toString().toDoubleOrNull()
+        ?.let { Math.round(if (sizeInMb) it * 1024 else it).toInt() }
+
+    private fun maxKb(): Int? = maxKbInput.text.toString().toDoubleOrNull()
+        ?.let { Math.round(if (sizeInMb) it * 1024 else it).toInt() }
+
     private fun refresh() {
         styleSegment(photoTab, mode == GovtFormEngine.Mode.PHOTO)
         styleSegment(signTab, mode == GovtFormEngine.Mode.SIGNATURE)
@@ -640,31 +677,32 @@ class GovtFormActivity : AppCompatActivity() {
             if (mode == GovtFormEngine.Mode.SIGNATURE) View.VISIBLE else View.GONE
         styleSegment(originalTab, !cleanWhite)
         styleSegment(cleanTab, cleanWhite)
-        styleChip(unitPx, unit == GovtFormEngine.Unit.PX)
-        styleChip(unitCm, unit == GovtFormEngine.Unit.CM)
-        styleChip(unitMm, unit == GovtFormEngine.Unit.MM)
+        styleSegment(unitPx, unit == GovtFormEngine.Unit.PX)
+        styleSegment(unitCm, unit == GovtFormEngine.Unit.CM)
+        styleSegment(unitMm, unit == GovtFormEngine.Unit.MM)
+        styleSegment(kbBtn, !sizeInMb)
+        styleSegment(mbBtn, sizeInMb)
         styleSegment(jpgBtn, format == GovtFormEngine.OutFormat.JPG)
         styleSegment(pngBtn, format == GovtFormEngine.OutFormat.PNG)
 
         if (inputFile == null) {
             pickTitle.text = if (mode == GovtFormEngine.Mode.PHOTO) {
-                "Pick your photo"
+                "Photo"
             } else {
-                "Pick your signature"
+                "Signature"
             }
-            pickSub.text = "Tap to choose an image"
-            pickBtn.text = "Pick"
+            pickSub.text = "No image loaded"
         } else {
             pickTitle.text = inputName
             pickSub.text = "$inputW × $inputH px • ${FileUtils.formatSize(inputSize)}"
-            pickBtn.text = "Change"
         }
+        pickBtn.text = "Change image"
 
         val w = widthPx()
         val h = heightPx()
         pxSummary.text = if (w != null && h != null) "= $w × $h px" else ""
-        val minKb = minKbInput.text.toString().toIntOrNull()
-        val maxKb = maxKbInput.text.toString().toIntOrNull()
+        val minKb = minKb()
+        val maxKb = maxKb()
         val kbPart = when {
             minKb != null && maxKb != null -> "$minKb–$maxKb KB"
             maxKb != null -> "up to $maxKb KB"
@@ -675,6 +713,11 @@ class GovtFormActivity : AppCompatActivity() {
             "$w × $h px • ${format.name} • $kbPart • ${dpi()} DPI"
         } else {
             "Enter width and height"
+        }
+        exactOutputLine.text = if (w != null && h != null) {
+            "Exact output: $w × $h px • $kbPart • ${format.name}"
+        } else {
+            "Exact output: enter width and height"
         }
         if (w != null && h != null && w > 0 && h > 0) {
             cropView.targetAspect = w.toFloat() / h
@@ -717,7 +760,7 @@ class GovtFormActivity : AppCompatActivity() {
 
     private fun styleSegment(view: TextView, selected: Boolean) {
         view.background = if (selected) {
-            rounded(AppTheme.bg(Color.parseColor("#00897B")), 11, 0)
+            rounded(AppTheme.bg(getColor(R.color.hakunaa_teal)), 11, 0)
         } else {
             ColorDrawable(Color.TRANSPARENT)
         }
@@ -729,7 +772,7 @@ class GovtFormActivity : AppCompatActivity() {
 
     private fun styleChip(view: TextView, selected: Boolean) {
         view.background = if (selected) {
-            rounded(AppTheme.bg(Color.parseColor("#00897B")), 20, 0)
+            rounded(AppTheme.bg(getColor(R.color.hakunaa_teal)), 20, 0)
         } else {
             rounded(AppTheme.bg(Color.WHITE), 20, AppTheme.liteBorder())
         }
@@ -774,7 +817,14 @@ class GovtFormActivity : AppCompatActivity() {
     private fun clearResult() {
         resultFile = null
         resultSaved = false
-        resultCard.visibility = View.GONE
+        if (::resultRoot.isInitialized) resultRoot.visibility = View.GONE
+        if (::editRoot.isInitialized) editRoot.visibility = View.VISIBLE
+    }
+
+    private fun backToEdit() {
+        if (busy) return
+        resultRoot.visibility = View.GONE
+        editRoot.visibility = View.VISIBLE
     }
 
     private fun startResize() {
@@ -805,8 +855,8 @@ class GovtFormActivity : AppCompatActivity() {
             ).show()
             return
         }
-        val minKb = minKbInput.text.toString().toIntOrNull()
-        val maxKb = maxKbInput.text.toString().toIntOrNull()
+        val minKb = minKb()
+        val maxKb = maxKb()
         if ((minKb != null && minKb < 1) || (maxKb != null && maxKb < 1) ||
             (minKb != null && maxKb != null && minKb > maxKb)
         ) {
@@ -871,14 +921,9 @@ class GovtFormActivity : AppCompatActivity() {
         saveBtn.text = "Save"
         saveBtn.isEnabled = true
         saveBtn.alpha = 1f
-        resultCard.visibility = View.VISIBLE
-        resultCard.post {
-            (resultCard.parent as? View)?.let { parent ->
-                (parent.parent as? ScrollView)?.smoothScrollTo(
-                    0, resultCard.top
-                )
-            }
-        }
+        // Result is its own next screen; Back returns to edit.
+        editRoot.visibility = View.GONE
+        resultRoot.visibility = View.VISIBLE
     }
 
     private fun saveResult() {
@@ -927,6 +972,9 @@ class GovtFormActivity : AppCompatActivity() {
             setPadding(dp(20), dp(18), dp(20), dp(18))
         }
         row.addView(ProgressBar(this).apply {
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(
+                getColor(R.color.hakunaa_teal)
+            )
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
         })
         row.addView(TextView(this).apply {
@@ -956,6 +1004,12 @@ class GovtFormActivity : AppCompatActivity() {
      *  otherwise leave straight away. */
     private fun backStep() {
         if (busy) return
+        if (::resultRoot.isInitialized &&
+            resultRoot.visibility == View.VISIBLE
+        ) {
+            backToEdit()
+            return
+        }
         if (resultFile != null && !resultSaved) {
             val dialog = AppTheme.dialog(this)
             val card = LinearLayout(this).apply {
