@@ -68,11 +68,6 @@ class GovtFormActivity : AppCompatActivity() {
     // Views kept for state refresh.
     private lateinit var photoTab: TextView
     private lateinit var signTab: TextView
-    private lateinit var pickCard: LinearLayout
-    private lateinit var thumb: ImageView
-    private lateinit var pickTitle: TextView
-    private lateinit var pickSub: TextView
-    private lateinit var pickBtn: TextView
     private lateinit var widthInput: EditText
     private lateinit var heightInput: EditText
     private lateinit var minKbInput: EditText
@@ -81,10 +76,8 @@ class GovtFormActivity : AppCompatActivity() {
     private lateinit var unitPx: TextView
     private lateinit var unitCm: TextView
     private lateinit var unitMm: TextView
-    private lateinit var pxSummary: TextView
     private lateinit var jpgBtn: TextView
     private lateinit var pngBtn: TextView
-    private lateinit var exactSummary: TextView
     private lateinit var exactOutputLine: TextView
     private lateinit var resizeBtn: TextView
     private lateinit var resultCard: LinearLayout
@@ -93,8 +86,6 @@ class GovtFormActivity : AppCompatActivity() {
     private lateinit var resultNote: TextView
     private lateinit var saveBtn: TextView
     private lateinit var cropView: GovtCropView
-    private lateinit var livePreview: ImageView
-    private lateinit var liveInfo: TextView
     private var previewBmp: Bitmap? = null
     private var cleanWhite = false
     private lateinit var signStyleRow: LinearLayout
@@ -123,7 +114,7 @@ class GovtFormActivity : AppCompatActivity() {
         refresh()
         // Intro Pick Image already picked (like every other
         // tool) — open directly with the image loaded in
-        // crop/preview. No second Pick inside the tool.
+        // crop. No second Pick inside the tool.
         if (savedInstanceState == null) {
             intent.getStringExtra(EXTRA_IMAGE_URI)?.let { onPicked(Uri.parse(it)) }
         }
@@ -134,14 +125,14 @@ class GovtFormActivity : AppCompatActivity() {
     // ------------------------------------------------------------------
 
     private fun buildScreen(): View {
-        // ONE screen, no scroll: crop/preview flex by weight,
+        // ONE screen, no scroll: crop flexes by weight,
         // inputs/buttons always visible. Keyboard (adjustResize)
-        // shrinks the flexible crop/preview, never the controls.
+        // shrinks the flexible crop, never the controls.
         val page = AppTheme.page(Color.parseColor("#F4F8F7"))
         val frame = FrameLayout(this).apply { setBackgroundColor(page) }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(12))
+            setPadding(dp(18), dp(10), dp(18), dp(14))
             layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
         editRoot = col
@@ -167,162 +158,73 @@ class GovtFormActivity : AppCompatActivity() {
         }
         titles.addView(TextView(this).apply {
             text = "Govt Form Resize"
-            textSize = 20f
+            textSize = 24f
             setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_text))
         })
         titles.addView(TextView(this).apply {
             text = "Exact size for government forms"
-            textSize = 12f
+            textSize = 13f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
         })
         header.addView(titles)
         col.addView(header)
 
         // Photo / Signature segmented.
-        val toggle = segmentedRow(dp(8))
-        photoTab = segment("Photo", 42) { applyPreset(GovtFormEngine.Mode.PHOTO); refresh() }
-        signTab = segment("Signature", 42) {
+        val toggle = segmentedRow(dp(12))
+        photoTab = segment("Photo", 44) { applyPreset(GovtFormEngine.Mode.PHOTO); refresh() }
+        signTab = segment("Signature", 44) {
             applyPreset(GovtFormEngine.Mode.SIGNATURE); refresh()
         }
         toggle.addView(photoTab); toggle.addView(signTab)
         col.addView(toggle)
 
-        // Signature style: Original default / Clean White.
-        signStyleRow = segmentedRow(dp(6)).apply { visibility = View.GONE }
-        originalTab = segment("Original", 36) { cleanWhite = false; refresh() }
-        cleanTab = segment("Clean White", 36) { cleanWhite = true; refresh() }
-        signStyleRow.addView(originalTab); signStyleRow.addView(cleanTab)
-        col.addView(signStyleRow)
-
-        // Compact image row (no Pick card — intro already picked).
-        pickCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
-        }
-        thumb = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(AppTheme.bg(Color.parseColor("#DFF3F1")), 10, 0)
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-        }
-        pickCard.addView(thumb)
-        val pickTexts = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) }
-        }
-        pickTitle = TextView(this).apply {
-            textSize = 14f; setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text)); maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        pickSub = TextView(this).apply {
-            textSize = 11f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
-        }
-        pickTexts.addView(pickTitle); pickTexts.addView(pickSub)
-        pickCard.addView(pickTexts)
-        pickBtn = pill("Change image", filled = false) {
-            if (!busy) pickImage.launch("image/*")
-        }.apply {
-            textSize = 13f
-            layoutParams = LinearLayout.LayoutParams(dp(116), dp(36))
-        }
-        pickCard.addView(pickBtn)
-        col.addView(pickCard)
-
-        // Crop label + live info.
+        // Crop label.
         val cropHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
         }
         cropHead.addView(TextView(this).apply {
             text = "Adjust crop"
             textSize = 15f; setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_text))
         })
-        liveInfo = TextView(this).apply {
-            textSize = 11f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
-            gravity = Gravity.END
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        }
-        cropHead.addView(liveInfo)
         col.addView(cropHead)
 
         cropView = GovtCropView(this).apply {
             background = rounded(AppTheme.bg(Color.parseColor("#EFF8F4")), 14, AppTheme.liteBorder())
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 1.25f).apply { topMargin = dp(6) }
-            onCropChanged = { updateLivePreview() }
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) }
         }
         col.addView(cropView)
-
-        // Live preview + exact summary, flexible height.
-        val previewRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 0.85f).apply { topMargin = dp(8) }
-        }
-        livePreview = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            background = rounded(AppTheme.bg(Color.WHITE), 14, AppTheme.liteBorder())
-            layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
-        }
-        previewRow.addView(livePreview)
-        val summaryCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = rounded(AppTheme.bg(Color.parseColor("#DFF3F1")), 14, 0)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            layoutParams = LinearLayout.LayoutParams(dp(126), -1).apply { marginStart = dp(10) }
-        }
-        summaryCol.addView(TextView(this).apply {
-            text = "✓ Exact output"
-            textSize = 13f; setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
-        })
-        exactSummary = TextView(this).apply {
-            textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
-        }
-        summaryCol.addView(exactSummary)
-        pxSummary = TextView(this).apply {
-            textSize = 12f; setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_teal))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
-        }
-        summaryCol.addView(pxSummary)
-        previewRow.addView(summaryCol)
-        col.addView(previewRow)
 
         // Requirement row 1: Width | Height | px/cm/mm segmented.
         widthInput = numberInput(decimal = true)
         heightInput = numberInput(decimal = true)
         val unitSeg = segmentedRow(0)
-        unitPx = segment("px", 44) { switchUnit(GovtFormEngine.Unit.PX) }
-        unitCm = segment("cm", 44) { switchUnit(GovtFormEngine.Unit.CM) }
-        unitMm = segment("mm", 44) { switchUnit(GovtFormEngine.Unit.MM) }
+        unitPx = segment("px", 40) { switchUnit(GovtFormEngine.Unit.PX) }
+        unitCm = segment("cm", 40) { switchUnit(GovtFormEngine.Unit.CM) }
+        unitMm = segment("mm", 40) { switchUnit(GovtFormEngine.Unit.MM) }
         unitSeg.addView(unitPx); unitSeg.addView(unitCm); unitSeg.addView(unitMm)
         col.addView(fieldRow(
             listOf("Width" to widthInput, "Height" to heightInput),
-            "Unit" to unitSeg, dp(10)
+            "Unit" to unitSeg, dp(12)
         ))
 
         // Requirement row 2: Min | Max | KB/MB segmented.
         minKbInput = numberInput(decimal = true)
         maxKbInput = numberInput(decimal = true)
         val sizeSeg = segmentedRow(0)
-        kbBtn = segment("KB", 44) { switchSizeUnit(false) }
-        mbBtn = segment("MB", 44) { switchSizeUnit(true) }
+        kbBtn = segment("KB", 40) { switchSizeUnit(false) }
+        mbBtn = segment("MB", 40) { switchSizeUnit(true) }
         sizeSeg.addView(kbBtn); sizeSeg.addView(mbBtn)
         col.addView(fieldRow(
             listOf("Min size" to minKbInput, "Max size" to maxKbInput),
-            "Size unit" to sizeSeg, dp(8)
+            "Size unit" to sizeSeg, dp(10)
         ))
 
         // Exact output summary line above Resize (live). Fixed
-        // height; crop/preview flex absorbs it — still no scroll.
+        // height; crop flex absorbs it — still no scroll.
         exactOutputLine = TextView(this).apply {
             textSize = 13f; setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_teal))
@@ -330,32 +232,32 @@ class GovtFormActivity : AppCompatActivity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             background = rounded(AppTheme.bg(Color.parseColor("#DFF3F1")), 12, 0)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(8)
+                topMargin = dp(10)
             }
         }
         col.addView(exactOutputLine)
 
         // Row 3: Format segmented | DPI | Resize.
         val fmtSeg = segmentedRow(0)
-        jpgBtn = segment("JPG", 44) { format = GovtFormEngine.OutFormat.JPG; refresh() }
-        pngBtn = segment("PNG", 44) { format = GovtFormEngine.OutFormat.PNG; refresh() }
+        jpgBtn = segment("JPG", 40) { format = GovtFormEngine.OutFormat.JPG; refresh() }
+        pngBtn = segment("PNG", 40) { format = GovtFormEngine.OutFormat.PNG; refresh() }
         fmtSeg.addView(jpgBtn); fmtSeg.addView(pngBtn)
         dpiInput = numberInput(decimal = false)
         resizeBtn = pill("Resize", filled = true) { startResize() }.apply {
             textSize = 16f
-            layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(16) }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) }
         }
         col.addView(fieldRow(
             listOf("Format" to fmtSeg, "DPI" to dpiInput),
-            null to resizeBtn, dp(8)
+            null to resizeBtn, dp(10)
         ))
 
         // ---- Result next screen (hidden until Resize) ----
         resultRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(12))
+            setPadding(dp(18), dp(10), dp(18), dp(14))
             layoutParams = FrameLayout.LayoutParams(-1, -1)
             visibility = View.GONE
         }
@@ -375,12 +277,12 @@ class GovtFormActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         rTitles.addView(TextView(this).apply {
-            text = "Result"; textSize = 20f; setTypeface(null, Typeface.BOLD)
+            text = "Result"; textSize = 24f; setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_text))
         })
         rTitles.addView(TextView(this).apply {
             text = "Exact size ready — Save to keep it"
-            textSize = 12f
+            textSize = 13f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
         })
         rHeader.addView(rTitles)
@@ -390,7 +292,7 @@ class GovtFormActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             background = rounded(AppTheme.bg(Color.WHITE), 16, AppTheme.liteBorder())
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12) }
         }
         resultThumb = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -413,6 +315,18 @@ class GovtFormActivity : AppCompatActivity() {
         }
         resultCard.addView(resultNote)
         resultRoot.addView(resultCard)
+
+        // Signature style lives ONLY on Result (Original default);
+        // switching re-runs the exact resize in place.
+        signStyleRow = segmentedRow(dp(12)).apply { visibility = View.GONE }
+        originalTab = segment("Original", 42) {
+            if (cleanWhite) { cleanWhite = false; refresh(); startResize(fromResult = true) }
+        }
+        cleanTab = segment("Clean White", 42) {
+            if (!cleanWhite) { cleanWhite = true; refresh(); startResize(fromResult = true) }
+        }
+        signStyleRow.addView(originalTab); signStyleRow.addView(cleanTab)
+        resultRoot.addView(signStyleRow)
 
         saveBtn = pill("Save", filled = true) { saveResult() }.apply {
             textSize = 16f
@@ -673,10 +587,12 @@ class GovtFormActivity : AppCompatActivity() {
     private fun refresh() {
         styleSegment(photoTab, mode == GovtFormEngine.Mode.PHOTO)
         styleSegment(signTab, mode == GovtFormEngine.Mode.SIGNATURE)
-        signStyleRow.visibility =
-            if (mode == GovtFormEngine.Mode.SIGNATURE) View.VISIBLE else View.GONE
-        styleSegment(originalTab, !cleanWhite)
-        styleSegment(cleanTab, cleanWhite)
+        if (::signStyleRow.isInitialized) {
+            signStyleRow.visibility =
+                if (mode == GovtFormEngine.Mode.SIGNATURE) View.VISIBLE else View.GONE
+            styleSegment(originalTab, !cleanWhite)
+            styleSegment(cleanTab, cleanWhite)
+        }
         styleSegment(unitPx, unit == GovtFormEngine.Unit.PX)
         styleSegment(unitCm, unit == GovtFormEngine.Unit.CM)
         styleSegment(unitMm, unit == GovtFormEngine.Unit.MM)
@@ -685,22 +601,8 @@ class GovtFormActivity : AppCompatActivity() {
         styleSegment(jpgBtn, format == GovtFormEngine.OutFormat.JPG)
         styleSegment(pngBtn, format == GovtFormEngine.OutFormat.PNG)
 
-        if (inputFile == null) {
-            pickTitle.text = if (mode == GovtFormEngine.Mode.PHOTO) {
-                "Photo"
-            } else {
-                "Signature"
-            }
-            pickSub.text = "No image loaded"
-        } else {
-            pickTitle.text = inputName
-            pickSub.text = "$inputW × $inputH px • ${FileUtils.formatSize(inputSize)}"
-        }
-        pickBtn.text = "Change image"
-
         val w = widthPx()
         val h = heightPx()
-        pxSummary.text = if (w != null && h != null) "= $w × $h px" else ""
         val minKb = minKb()
         val maxKb = maxKb()
         val kbPart = when {
@@ -709,11 +611,6 @@ class GovtFormActivity : AppCompatActivity() {
             minKb != null -> "at least $minKb KB"
             else -> "any size"
         }
-        exactSummary.text = if (w != null && h != null) {
-            "$w × $h px • ${format.name} • $kbPart • ${dpi()} DPI"
-        } else {
-            "Enter width and height"
-        }
         exactOutputLine.text = if (w != null && h != null) {
             "Exact output: $w × $h px • $kbPart • ${format.name}"
         } else {
@@ -721,40 +618,6 @@ class GovtFormActivity : AppCompatActivity() {
         }
         if (w != null && h != null && w > 0 && h > 0) {
             cropView.targetAspect = w.toFloat() / h
-        }
-        updateLivePreview()
-    }
-
-    /** Excellent live preview: the exact cropped region at the
-     *  exact output ratio, updated on every crop / requirement
-     *  change. Signature previews on white, like the output. */
-    private fun updateLivePreview() {
-        val bmp = previewBmp ?: run {
-            liveInfo.text = "Preview appears after you pick an image"
-            return
-        }
-        val w = widthPx(); val h = heightPx()
-        val c = cropView.crop
-        val left = (c.left * bmp.width).toInt().coerceIn(0, bmp.width - 1)
-        val top = (c.top * bmp.height).toInt().coerceIn(0, bmp.height - 1)
-        val cw = ((c.right - c.left) * bmp.width).toInt()
-            .coerceIn(1, bmp.width - left)
-        val ch = ((c.bottom - c.top) * bmp.height).toInt()
-            .coerceIn(1, bmp.height - top)
-        val region = Bitmap.createBitmap(bmp, left, top, cw, ch)
-        val shown = if (mode == GovtFormEngine.Mode.SIGNATURE && cleanWhite) {
-            val canvasBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(canvasBmp)
-            canvas.drawColor(Color.WHITE)
-            canvas.drawBitmap(region, 0f, 0f, null)
-            region.recycle()
-            canvasBmp
-        } else region
-        livePreview.setImageBitmap(shown)
-        liveInfo.text = if (w != null && h != null) {
-            "Preview • exact output $w × $h px • ${format.name}"
-        } else {
-            "Preview"
         }
     }
 
@@ -805,8 +668,6 @@ class GovtFormActivity : AppCompatActivity() {
         )
         inputW = dims.first
         inputH = dims.second
-        val thumbBmp = FileUtils.decodeBitmapWithExif(copy.absolutePath, 256)
-        if (thumbBmp != null) thumb.setImageBitmap(thumbBmp)
         previewBmp = FileUtils.decodeBitmapWithExif(copy.absolutePath, 1024)
         cropView.bitmap = previewBmp
         // A new pick makes any old result stale.
@@ -827,7 +688,7 @@ class GovtFormActivity : AppCompatActivity() {
         editRoot.visibility = View.VISIBLE
     }
 
-    private fun startResize() {
+    private fun startResize(fromResult: Boolean = false) {
         val input = inputFile
         if (input == null) {
             Toast.makeText(
@@ -866,6 +727,7 @@ class GovtFormActivity : AppCompatActivity() {
             ).show()
             return
         }
+        if (!fromResult) cleanWhite = false // Original default
         val c = cropView.crop
         val req = GovtFormEngine.Requirement(
             mode, w, h, minKb, maxKb, format,
