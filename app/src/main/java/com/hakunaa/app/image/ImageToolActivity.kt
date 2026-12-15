@@ -2765,18 +2765,136 @@ class ImageToolActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** Target too low: warn FIRST — the photo will look poor. */
+    /** Target too low: warn FIRST — the photo will look poor.
+     *  Smart Target gets the professional teal custom dialog
+     *  (same card pattern as the Smart Target popup); the
+     *  Compress > Target size warning is unchanged. */
     private fun showTooLowWarning(targetBytes: Long, minBytes: Long, fromSmart: Boolean = false) {
         // C-4 (2026-12-06): called from a worker thread's
         // runOnUiThread — the user may have left by then.
         if (!isAlive()) return
         setStatusText("That size is too low — the photo will look poor.")
-        com.hakunaa.app.core.AppTheme.alertBuilder(this)
-            .setTitle("Very low target?")
-            .setMessage("The smallest this photo can be is ${com.hakunaa.app.core.FileUtils.formatSize(minBytes)}. A ${com.hakunaa.app.core.FileUtils.formatSize(targetBytes)} target will look very poor. Continue anyway?")
-            .setPositiveButton("Continue anyway") { _, _ -> runTargetCompress(targetBytes, fromSmart) }
-            .setNegativeButton("Change target", null)
-            .show()
+        val message = "The smallest this photo can be is " +
+            "${FileUtils.formatSize(minBytes)}. A " +
+            "${FileUtils.formatSize(targetBytes)} target will look " +
+            "very poor. Continue anyway?"
+        if (!fromSmart) {
+            AppTheme.alertBuilder(this)
+                .setTitle("Very low target?")
+                .setMessage(message)
+                .setPositiveButton("Continue anyway") { _, _ ->
+                    runTargetCompress(targetBytes, fromSmart)
+                }
+                .setNegativeButton("Change target", null)
+                .show()
+            return
+        }
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), 0, dp(24), 0)
+            setBackgroundColor(Color.argb(140, 0, 0, 0))
+            setOnClickListener { dialog.dismiss() }
+        }
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = 20f * density
+            cardElevation = 8f * density
+            strokeWidth = dp(1).coerceAtLeast(1)
+            strokeColor = AppTheme.liteBorder()
+            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(24), dp(24), dp(20))
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(this).apply {
+            text = "!"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(getColor(R.color.hakunaa_teal))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        })
+        head.addView(TextView(this).apply {
+            text = "Very low target?"
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_text))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { leftMargin = dp(14) }
+        })
+        inner.addView(head)
+        inner.addView(TextView(this).apply {
+            text = message
+            textSize = 14f
+            setLineSpacing(0f, 1.25f)
+            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setPadding(0, dp(14), 0, 0)
+        })
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(22), 0, 0)
+        }
+        val changeBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = "Change target"
+            textSize = 14f
+            isAllCaps = false
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.hakunaa_teal))
+            backgroundTintList = ColorStateList.valueOf(
+                getColor(R.color.hakunaa_surface))
+            strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            strokeWidth = dp(1).coerceAtLeast(1)
+            cornerRadius = dp(14)
+            insetTop = 0
+            insetBottom = 0
+            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
+        }
+        changeBtn.setOnClickListener { dialog.dismiss() }
+        val continueBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = "Continue anyway"
+            textSize = 14f
+            isAllCaps = false
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            backgroundTintList = ColorStateList.valueOf(
+                getColor(R.color.hakunaa_teal))
+            cornerRadius = dp(14)
+            insetTop = 0
+            insetBottom = 0
+            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
+                .apply { leftMargin = dp(10) }
+        }
+        continueBtn.setOnClickListener {
+            dialog.dismiss()
+            runTargetCompress(targetBytes, fromSmart = true)
+        }
+        buttons.addView(changeBtn)
+        buttons.addView(continueBtn)
+        inner.addView(buttons)
+        card.addView(inner)
+        outer.addView(card)
+        dialog.setContentView(outer)
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog.show()
     }
 
     /** Quality % -> Smart results at the SMALL-file downscale

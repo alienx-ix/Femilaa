@@ -150,7 +150,7 @@ class GovtFormActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             isClickable = true
             setOnClickListener { backStep() }
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(44))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(40))
         })
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -158,13 +158,13 @@ class GovtFormActivity : AppCompatActivity() {
         }
         titles.addView(TextView(this).apply {
             text = "Govt Form Resize"
-            textSize = 24f
+            textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.hakunaa_text))
         })
         titles.addView(TextView(this).apply {
             text = "Exact size for government forms"
-            textSize = 13f
+            textSize = 12f
             setTextColor(getColor(R.color.hakunaa_text_secondary))
         })
         header.addView(titles)
@@ -172,12 +172,19 @@ class GovtFormActivity : AppCompatActivity() {
 
         // Photo / Signature segmented.
         val toggle = segmentedRow(dp(12))
-        photoTab = segment("Photo", 44) { applyPreset(GovtFormEngine.Mode.PHOTO); refresh() }
-        signTab = segment("Signature", 44) {
+        photoTab = segment("Photo", 38) { applyPreset(GovtFormEngine.Mode.PHOTO); refresh() }
+            .apply { textSize = 14f }
+        signTab = segment("Signature", 38) {
             applyPreset(GovtFormEngine.Mode.SIGNATURE); refresh()
-        }
+        }.apply { textSize = 14f }
         toggle.addView(photoTab); toggle.addView(signTab)
         col.addView(toggle)
+        // Flexible breathing space (with the spacer below the crop)
+        // so the crop section stays smaller and spacing is balanced
+        // on every screen height — still one screen, no scroll.
+        col.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 0.1f)
+        })
 
         // Crop label.
         val cropHead = LinearLayout(this).apply {
@@ -194,9 +201,12 @@ class GovtFormActivity : AppCompatActivity() {
 
         cropView = GovtCropView(this).apply {
             background = rounded(AppTheme.bg(Color.parseColor("#EFF8F4")), 14, AppTheme.liteBorder())
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 0.8f).apply { topMargin = dp(8) }
         }
         col.addView(cropView)
+        col.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 0.1f)
+        })
 
         // Requirement row 1: Width | Height | px/cm/mm segmented.
         widthInput = numberInput(decimal = true)
@@ -220,7 +230,7 @@ class GovtFormActivity : AppCompatActivity() {
         sizeSeg.addView(kbBtn); sizeSeg.addView(mbBtn)
         col.addView(fieldRow(
             listOf("Min size" to minKbInput, "Max size" to maxKbInput),
-            "Size unit" to sizeSeg, dp(10)
+            "Size unit" to sizeSeg, dp(12)
         ))
 
         // Exact output summary line above Resize (live). Fixed
@@ -234,7 +244,7 @@ class GovtFormActivity : AppCompatActivity() {
             background = rounded(AppTheme.bg(Color.parseColor("#DFF3F1")), 12, 0)
             setPadding(dp(10), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(10)
+                topMargin = dp(12)
             }
         }
         col.addView(exactOutputLine)
@@ -247,11 +257,11 @@ class GovtFormActivity : AppCompatActivity() {
         dpiInput = numberInput(decimal = false)
         resizeBtn = pill("Resize", filled = true) { startResize() }.apply {
             textSize = 16f
-            layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(46))
         }
         col.addView(fieldRow(
-            listOf("Format" to fmtSeg, "DPI" to dpiInput),
-            null to resizeBtn, dp(10)
+            listOf("Format" to fmtSeg, "DPI (optional)" to dpiInput),
+            null to resizeBtn, dp(12)
         ))
 
         // ---- Result next screen (hidden until Resize) ----
@@ -393,11 +403,11 @@ class GovtFormActivity : AppCompatActivity() {
                 marginStart = dp(10)
             }
         }
-        if (third.first != null) {
-            c3.addView(label(third.first!!))
-            third.second.layoutParams =
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
-        }
+        // Always reserve the same label line (blank for the Resize
+        // button) so every control top aligns on one baseline.
+        c3.addView(label(third.first ?: ""))
+        third.second.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(4) }
         c3.addView(third.second)
         row.addView(c3)
         return row
@@ -467,6 +477,12 @@ class GovtFormActivity : AppCompatActivity() {
         textSize = 11f
         setTypeface(null, Typeface.BOLD)
         setTextColor(getColor(R.color.hakunaa_text_secondary))
+        // Fixed label line: every label shares the same height,
+        // left edge and baseline above its textbox.
+        includeFontPadding = false
+        maxLines = 1
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        layoutParams = LinearLayout.LayoutParams(-1, dp(16))
     }
 
     private fun numberInput(decimal: Boolean): EditText = EditText(this).apply {
