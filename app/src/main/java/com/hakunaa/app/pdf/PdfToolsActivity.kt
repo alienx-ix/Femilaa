@@ -34,6 +34,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -502,6 +505,9 @@ class PdfToolsActivity : AppCompatActivity() {
         // v0.1.198 Fix 3a: Protect/Unlock sets FLAG_SECURE — clear
         // it on EVERY exit (this is the single shared exit path).
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Protect/Unlock sets ADJUST_RESIZE for its password
+        // field; every other screen keeps the default.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED)
         // (P-H3): leaving this screen cancels any job still
         // running for it, so it can never post a result screen
         // afterwards. (P-M6a): the screen's picked inputs stop
@@ -5746,13 +5752,127 @@ class PdfToolsActivity : AppCompatActivity() {
         // sense for it, and the header says so instead of
         // claiming "0 page(s)".
         var mode = if (locked) 1 else 0 // 0 protect, 1 unlock
+        // Analyze first (Alien, 2026-12-16): the file was
+        // already checked before this screen opened, so the
+        // impossible option is never offered as tappable — an
+        // unlocked PDF cannot be unlocked, a locked PDF cannot
+        // be locked again. That card is grey/disabled below and
+        // the bottom action guards the same rule, so no process
+        // can start only to fail at the end.
+        val disabledMode = if (locked) 0 else 1
         // btnAction is the bottom Save button, created after the
         // option cards — declare it up front.
         var btnAction: TextView? = null
+        // Keyboard handling refs (2026-12-16): assigned as the
+        // scroll area / password row are created below; the IME
+        // insets listener drives them so the field + bottom row
+        // are never hidden behind the keyboard.
+        var scrollRef: ScrollView? = null
+        var pwRowRef: LinearLayout? = null
+        var etPasswordRef: EditText? = null
+        var ensurePwVisible: ((Boolean) -> Unit)? = null
         val root = newToolOverlay("Protect / Unlock")
         // v0.1.198 Fix 3a: block screenshots on this screen only
         // (password visible here). Cleared in dismissGenericOverlay.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Dynamic keyboard movement (Alien, 2026-12-16: typing
+        // sometimes hid the password field — it must ALWAYS
+        // stay visible, moving smoothly WITH the keyboard, no
+        // sudden jump). The app is edge-to-edge with
+        // targetSdk 36, so ADJUST_RESIZE alone no longer
+        // shrinks the window: it stays full-height behind the
+        // keyboard. Take the IME inset as bottom padding on
+        // THIS overlay root instead — applied on every IME
+        // animation frame (WindowInsetsAnimationCompat), so
+        // the scroll area shrinks and the pinned Back +
+        // Lock/Unlock row rides up exactly with the keyboard
+        // top edge, always above it. This replaces the
+        // navigation-bar-only listener newToolOverlay
+        // installed, so the nav inset is kept too:
+        // bottom = 16dp + max(nav, ime). On API < 30 the IME
+        // inset reports 0 and ADJUST_RESIZE still resizes the
+        // window itself — both paths land above the keyboard,
+        // never double-padded. dismissGenericOverlay restores
+        // ADJUST_UNSPECIFIED. The design is the original
+        // v0.1.326 screen; nothing visual changes.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        val baseLeft = root.paddingLeft
+        val baseTop = root.paddingTop
+        val baseRight = root.paddingRight
+        fun applyImeInsets(insets: WindowInsetsCompat) {
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            root.setPadding(
+                baseLeft, baseTop, baseRight,
+                dp(16) + maxOf(nav.bottom, ime.bottom)
+            )
+            // Keep the password row inside the shrinking
+            // viewport on the same frame the keyboard moves —
+            // incremental scrollTo per frame IS the smooth
+            // dynamic lift, never a jump.
+            if (ime.bottom > 0) {
+                root.post { ensurePwVisible?.invoke(false) }
+            }
+        }
+        // Defer the final insets while the IME animation runs
+        // and apply the per-frame values from onProgress, so
+        // the padding follows the keyboard exactly. When the
+        // animation ends, apply the settled insets once.
+        var imeAnimDeferred = false
+        var lastInsets: WindowInsetsCompat? = null
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            lastInsets = insets
+            if (!imeAnimDeferred) applyImeInsets(insets)
+            insets
+        }
+        ViewCompat.setWindowInsetsAnimationCallback(
+            root,
+            object : WindowInsetsAnimationCompat.Callback(
+                DISPATCH_MODE_STOP
+            ) {
+                override fun onPrepare(
+                    animation: WindowInsetsAnimationCompat
+                ) {
+                    if (animation.typeMask and
+                        WindowInsetsCompat.Type.ime() != 0
+                    ) {
+                        imeAnimDeferred = true
+                    }
+                }
+
+                override fun onProgress(
+                    insets: WindowInsetsCompat,
+                    runningAnimations: MutableList<WindowInsetsAnimationCompat>
+                ): WindowInsetsCompat {
+                    if (imeAnimDeferred) applyImeInsets(insets)
+                    return insets
+                }
+
+                override fun onEnd(
+                    animation: WindowInsetsAnimationCompat
+                ) {
+                    if (imeAnimDeferred) {
+                        imeAnimDeferred = false
+                        lastInsets?.let { applyImeInsets(it) }
+                    }
+                }
+            }
+        )
+        // API < 30 fallback: no IME insets, ADJUST_RESIZE
+        // shrinks the window instead. Whenever the root gets
+        // shorter while the password field is focused, lift
+        // the row into view. On API 30+ the root height never
+        // changes (padding does) and the insets path above
+        // already handled it, so this is a no-op there.
+        root.addOnLayoutChangeListener { _, _, top, _, bottom,
+            _, oldTop, _, oldBottom ->
+            if (android.os.Build.VERSION.SDK_INT < 30 &&
+                bottom - top < oldBottom - oldTop
+            ) {
+                root.post { ensurePwVisible?.invoke(false) }
+            }
+        }
+        ViewCompat.requestApplyInsets(root)
         root.addView(toolFileLine(if (locked) "${input.name} • Locked PDF" else "${input.name} • $total page(s)"))
         val preview = toolPreviewBox()
         root.addView(preview)
@@ -5767,6 +5887,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body)
         root.addView(scroll)
+        scrollRef = scroll
 
         // v0.1.193: Instructions + specifications box, BELOW the
         // Lock/Unlock cards — it updates with the selected mode.
@@ -5802,7 +5923,7 @@ class PdfToolsActivity : AppCompatActivity() {
             // v0.1.198 Fix 3b: bottom button label follows the
             // mode. Null-safe — runs during setup before btnAction
             // is assigned, and on every card tap after.
-            btnAction?.text = if (mode == 0) "Protect and Lock" else "Unlock"
+            btnAction?.text = if (mode == 0) "Lock PDF" else "Unlock PDF"
             if (mode == 0) {
                 infoTitle.text = "Lock — Instructions"
                 infoLines.text = "• Sets a password on this PDF.\n" +
@@ -5822,10 +5943,17 @@ class PdfToolsActivity : AppCompatActivity() {
         fun paintCards() {
             for (i in cards.indices) {
                 val sel = i == mode
+                val disabled = i == disabledMode
+                // Grey out the impossible option (icon + text
+                // included) and make it non-tappable; the valid
+                // option keeps the original selected styling.
+                cards[i].alpha = if (disabled) 0.45f else 1f
+                cards[i].isClickable = !disabled
+                cards[i].isFocusable = !disabled
                 cards[i].background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(12).toFloat()
-                    if (sel) {
+                    if (sel && !disabled) {
                         setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
                         setStroke(dp(2), getColor(R.color.hakunaa_blue))
                     } else {
@@ -5874,6 +6002,8 @@ class PdfToolsActivity : AppCompatActivity() {
             })
             card.addView(col)
             card.setOnClickListener {
+                // Impossible option for this file: never select.
+                if (index == disabledMode) return@setOnClickListener
                 mode = index
                 paintCards()
                 refreshInfoBox()
@@ -5883,12 +6013,14 @@ class PdfToolsActivity : AppCompatActivity() {
         }
         body.addView(optionCard(
             "Protect PDF",
-            "Lock this PDF with a password. Anyone opening it must type the password.",
+            if (locked) "This PDF is already locked."
+            else "Lock this PDF with a password. Anyone opening it must type the password.",
             PdfIconView.Kind.LOCK, 0
         ))
         body.addView(optionCard(
             "Unlock PDF",
-            "Remove the password from a locked PDF. You must know the current password.",
+            if (locked) "Remove the password from a locked PDF. You must know the current password."
+            else "This PDF has no password to remove.",
             PdfIconView.Kind.UNLOCK, 1
         ))
         paintCards()
@@ -5943,6 +6075,42 @@ class PdfToolsActivity : AppCompatActivity() {
         pwRow.addView(etPassword)
         pwRow.addView(tvShowPw)
         body.addView(pwRow)
+        pwRowRef = pwRow
+        etPasswordRef = etPassword
+        // Lift the password row fully inside the visible
+        // scroll area. Called on every IME animation frame
+        // (smooth=false: small incremental steps that track
+        // the keyboard) and on focus (smooth=true). The status
+        // line below the row guarantees enough scroll room, so
+        // the row can always reach the visible area.
+        ensurePwVisible = { smooth ->
+            val sc = scrollRef
+            val row = pwRowRef
+            if (sc != null && row != null &&
+                etPasswordRef?.isFocused == true && sc.height > 0
+            ) {
+                val viewTop = sc.scrollY
+                val viewBottom = viewTop + sc.height
+                val target = when {
+                    row.bottom + dp(12) > viewBottom ->
+                        row.bottom + dp(12) - sc.height
+                    row.top < viewTop -> (row.top - dp(8)).coerceAtLeast(0)
+                    else -> viewTop
+                }
+                if (target != viewTop) {
+                    if (smooth) sc.smoothScrollTo(0, target)
+                    else sc.scrollTo(0, target)
+                }
+            }
+        }
+        etPassword.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                // Keyboard already open: glide the row up.
+                // Keyboard still rising: the per-frame IME
+                // insets keep lifting it in step.
+                etPassword.post { ensurePwVisible?.invoke(true) }
+            }
+        }
         val status = toolStatusLine("")
         body.addView(status)
 
@@ -5960,10 +6128,22 @@ class PdfToolsActivity : AppCompatActivity() {
         }
         // v0.1.193: bottom row is Back + action. The action runs
         // the protect/unlock and shows the preview/result screen —
-        // it never saves directly. v0.1.198 Fix 3b: label is
-        // "Protect and Lock" in Lock mode, "Unlock" in Unlock mode
-        // (refreshInfoBox keeps it in sync on mode change).
-        btnAction = popupPillButton("Protect and Lock", true) {
+        // it never saves directly. Label is "Lock PDF" in Lock
+        // mode, "Unlock PDF" in Unlock mode. It MUST be created
+        // with the current mode's label: a locked PDF opens in
+        // Unlock mode, and refreshInfoBox() above ran while
+        // btnAction was still null — hardcoding the Lock label
+        // here left Unlock screens showing the Lock name until a
+        // card was tapped (Alien, 2026-12-16). refreshInfoBox()
+        // keeps it in sync on every later mode switch.
+        btnAction = popupPillButton(if (mode == 0) "Lock PDF" else "Unlock PDF", true) {
+            // Defense in depth: the impossible mode is disabled
+            // above, but never start a process that can only fail.
+            if (mode == disabledMode) {
+                status.text = if (locked) "This PDF is already locked"
+                else "This PDF has no password to remove"
+                return@popupPillButton
+            }
             val password = etPassword.text.toString()
             if (password.isEmpty()) {
                 status.text = "Type a password first"
@@ -5980,6 +6160,9 @@ class PdfToolsActivity : AppCompatActivity() {
                 marginStart = dp(8)
             }
         }
+        // Sync once now that btnAction exists, so the label can
+        // never drift from the selected mode on first show.
+        refreshInfoBox()
         bottomRow.addView(btnBack)
         bottomRow.addView(btnAction)
         root.addView(bottomRow)
