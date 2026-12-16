@@ -5873,11 +5873,19 @@ class PdfToolsActivity : AppCompatActivity() {
             }
         }
         ViewCompat.requestApplyInsets(root)
-        root.addView(toolFileLine(if (locked) "${input.name} • Locked PDF" else "${input.name} • $total page(s)"))
-        val preview = toolPreviewBox()
-        root.addView(preview)
-        loadToolPreview(preview, input)
-        root.addView(toolExplain("Lock your PDF with a password, or remove the password from one you already locked."))
+        // Fixed bottom buttons (Alien, 2026-12-16): ONLY the
+        // header and the Back + Lock/Unlock row live outside
+        // the scroll area. Everything else — file line,
+        // preview, explain, cards, info, password, status —
+        // is inside the weight-1 ScrollView, so the content
+        // scrolls and the 2 buttons stay fixed at the bottom
+        // on every screen height. With the keyboard open the
+        // IME bottom padding above lifts that fixed row to sit
+        // directly above the keyboard, always visible; the
+        // scroll area simply gets shorter. (Before, preview +
+        // explain were fixed outside the scroll, so on shorter
+        // screens with the keyboard up the fixed heights could
+        // overflow and push the buttons down/hidden.)
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -5888,6 +5896,11 @@ class PdfToolsActivity : AppCompatActivity() {
         scroll.addView(body)
         root.addView(scroll)
         scrollRef = scroll
+        body.addView(toolFileLine(if (locked) "${input.name} • Locked PDF" else "${input.name} • $total page(s)"))
+        val preview = toolPreviewBox()
+        body.addView(preview)
+        loadToolPreview(preview, input)
+        body.addView(toolExplain("Lock your PDF with a password, or remove the password from one you already locked."))
 
         // v0.1.193: Instructions + specifications box, BELOW the
         // Lock/Unlock cards — it updates with the selected mode.
@@ -5928,13 +5941,13 @@ class PdfToolsActivity : AppCompatActivity() {
                 infoTitle.text = "Lock — Instructions"
                 infoLines.text = "• Sets a password on this PDF.\n" +
                     "• Anyone opening it must type the password.\n" +
-                    "• Use at least 4 characters — letters and numbers work best.\n" +
+                    "• Use at least 4 characters.\n" +
                     "• Keep the password safe — it cannot be recovered."
             } else {
                 infoTitle.text = "Unlock — Instructions"
                 infoLines.text = "• Removes the password from this PDF.\n" +
                     "• You must know the current password.\n" +
-                    "• The unlocked file opens freely, without a password.\n" +
+                    "• Opens freely, no password.\n" +
                     "• If the password is wrong, nothing is changed."
             }
         }
@@ -6114,6 +6127,10 @@ class PdfToolsActivity : AppCompatActivity() {
         val status = toolStatusLine("")
         body.addView(status)
 
+        // Fixed bottom row: direct child of root AFTER the
+        // weight-1 scroll area — never inside the scroll, never
+        // shrunk (fixed 52dp buttons), always at the bottom;
+        // IME padding lifts it above the keyboard.
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
