@@ -4,7 +4,8 @@
          Primary is a deep trustworthy blue; surfaces stay white / light grey. -->
     <!-- Launcher icon background: pink-cream sampled from the icon artwork edge,
          so the feathered foreground blends in with no visible square seam. -->
-    <color name="ic_launcher_background">#FDE7E6</color>
+    <color name="ic_launcher_background">#021C57</color>
+    <color name="ic_icon_background">#021C57</color>
     <color name="hakunaa_primary">#0B57D0</color>
     <color name="hakunaa_primary_dark">#0842A0</color>
     <color name="hakunaa_on_primary">#FFFFFF</color>

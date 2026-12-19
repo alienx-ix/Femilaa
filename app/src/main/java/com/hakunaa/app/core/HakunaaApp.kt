@@ -32,6 +32,7 @@ class HakunaaApp : Application() {
         install(this)
         // Dark Mode: night mode + colour-remap walker (colour only).
         AppTheme.install(this)
+        AppIconManager.install(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
