@@ -35,6 +35,7 @@ object AppIconManager {
     private const val PREFS = "hakunaa_main"
     private const val KEY_CURRENT = "app_icon_current"
     private const val KEY_PENDING = "app_icon_pending"
+    private const val KEY_APPLYING = "app_icon_applying"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -60,33 +61,105 @@ object AppIconManager {
         editor.commit()
     }
 
-    /** Enable [option]'s alias, disable the rest. DONT_KILL_APP so
-     *  applying in the background never kills a running encode. */
-    fun applyNow(context: Context, option: IconOption) {
+    private fun component(context: Context, opt: IconOption) =
+        ComponentName(context.packageName, opt.alias)
+
+    /** Aliases the launcher can currently show. DEFAULT counts as
+     *  enabled only for Prism (manifest android:enabled=true);
+     *  every other alias is manifest-disabled. */
+    private fun enabledOptions(context: Context): List<IconOption> {
         val pm = context.packageManager
-        // Enable the new alias FIRST so a launcher entry always
-        // exists; only then disable the others.
-        val ordered = listOf(option) + options.filter { it.key != option.key }
-        for (opt in ordered) {
-            val state = if (opt.key == option.key)
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            else
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        return options.filter { opt ->
             try {
-                pm.setComponentEnabledSetting(
-                    ComponentName(context.packageName, opt.alias),
-                    state,
-                    PackageManager.DONT_KILL_APP
-                )
+                when (pm.getComponentEnabledSetting(component(context, opt))) {
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+                    PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ->
+                        opt.key == options[0].key
+                    else -> false
+                }
             } catch (_: Throwable) {
-                // A failed toggle must never crash the app; the
-                // stored choice is re-applied on next background.
+                false
             }
         }
+    }
+
+    /** Exactly-one invariant: only [option] enabled, all others
+     *  explicitly disabled. */
+    private fun isExactlyApplied(context: Context, option: IconOption): Boolean {
+        val enabled = enabledOptions(context)
+        return enabled.size == 1 && enabled[0].key == option.key
+    }
+
+    private fun applying(context: Context): IconOption? {
+        val key = prefs(context).getString(KEY_APPLYING, null) ?: return null
+        return options.firstOrNull { it.key == key }
+    }
+
+    /** Target that still needs applying/repair, if any: a pending
+     *  Later choice, an interrupted apply (process death between
+     *  enabling the new alias and disabling the old ones — the
+     *  duplicate-icon bug), or stale multiple-enabled aliases. */
+    private fun repairTarget(context: Context): IconOption? {
+        pending(context)?.let { return it }
+        applying(context)?.let { return it }
+        val enabled = enabledOptions(context)
+        val cur = current(context)
+        return if (enabled.size != 1 || enabled[0].key != cur.key) cur else null
+    }
+
+    /** Enable [option]'s alias, disable ALL others, then VERIFY
+     *  exactly one alias is enabled. DONT_KILL_APP so applying in
+     *  the background never kills a running encode.
+     *
+     *  v0.1.335 cleared pending and stored current even when a
+     *  disable toggle failed or the process died mid-apply, so a
+     *  duplicate launcher icon became permanent with no retry.
+     *  Now the target is journalled (KEY_APPLYING + pending)
+     *  BEFORE any toggle, pending is cleared only after the
+     *  exactly-one state is verified, and any failure keeps the
+     *  journal so the next background/launch repairs it. */
+    fun applyNow(context: Context, option: IconOption): Boolean {
+        // Journal first: if the process dies after enabling the
+        // new alias but before disabling the old ones, the next
+        // launch knows the intended target and repairs the
+        // duplicate instead of leaving two icons.
         prefs(context).edit()
-            .putString(KEY_CURRENT, option.key)
-            .remove(KEY_PENDING)
+            .putString(KEY_APPLYING, option.key)
+            .putString(KEY_PENDING, option.key)
             .commit()
+        val pm = context.packageManager
+        // Enable the new alias FIRST so a launcher entry always
+        // exists; only then disable every other alias.
+        val ordered = listOf(option) + options.filter { it.key != option.key }
+        repeat(3) {
+            for (opt in ordered) {
+                val state = if (opt.key == option.key)
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                try {
+                    pm.setComponentEnabledSetting(
+                        component(context, opt), state,
+                        PackageManager.DONT_KILL_APP
+                    )
+                } catch (_: Throwable) {
+                    // Never crash; verification below decides and
+                    // the journal keeps the repair alive.
+                }
+            }
+            if (isExactlyApplied(context, option)) {
+                prefs(context).edit()
+                    .putString(KEY_CURRENT, option.key)
+                    .remove(KEY_PENDING)
+                    .remove(KEY_APPLYING)
+                    .commit()
+                return true
+            }
+        }
+        // Not verified: pending + applying stay stored, so the
+        // background check / next launch retries until exactly
+        // one alias is enabled.
+        return false
     }
 
     private var startedCount = 0
@@ -109,6 +182,12 @@ object AppIconManager {
     fun install(app: Application) {
         if (installed) return
         installed = true
+        // Stale duplicate / interrupted apply from a previous
+        // process: repair it when safely backgrounded. If this
+        // process is a foreground launch, the activity start
+        // cancels the check and process importance blocks it;
+        // it then runs on the next true exit/background.
+        if (repairTarget(app) != null) scheduleApplyCheck(app)
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityCreated(a: android.app.Activity, b: Bundle?) {
@@ -124,6 +203,14 @@ object AppIconManager {
                 }
                 override fun onActivityPaused(a: android.app.Activity) {
                     if (resumedCount > 0) resumedCount--
+                    // Home / recents / Back-out all pass through
+                    // pause first: start the exit check early so
+                    // the apply lands before a quick recents-swipe
+                    // can kill the process. The importance guard
+                    // still blocks picker/share/permission screens
+                    // and a running encode, and any activity
+                    // resuming cancels the check.
+                    if (resumedCount == 0) scheduleApplyCheck(app)
                 }
                 override fun onActivityStopped(activity: android.app.Activity) {
                     if (startedCount > 0) startedCount--
@@ -140,10 +227,12 @@ object AppIconManager {
                     ) {
                         // Every activity destroyed = truly closed;
                         // apply right away, no waiting.
-                        val pending = pending(app)
-                        if (pending != null) {
+                        val target = repairTarget(app)
+                        if (target != null) {
                             cancelApplyCheck()
-                            applyNow(app, pending)
+                            if (!applyNow(app, target)) {
+                                scheduleApplyCheck(app)
+                            }
                         }
                     }
                 }
@@ -157,21 +246,27 @@ object AppIconManager {
     }
 
     private fun scheduleApplyCheck(app: Application) {
-        if (pending(app) == null) return
+        if (repairTarget(app) == null) return
         cancelApplyCheck()
         val check = object : Runnable {
             override fun run() {
                 // Foreground again (tool screen, dialog host,
                 // returning from picker): never apply now.
                 if (startedCount > 0 || resumedCount > 0) return
-                val pending = pending(app) ?: return
+                val target = repairTarget(app) ?: return
                 if (createdCount == 0 || !processInUse(app)) {
                     applyCheck = null
-                    applyNow(app, pending)
+                    if (!applyNow(app, target)) {
+                        // Unverified (a toggle failed): keep
+                        // retrying while backgrounded; journal
+                        // also repairs on next launch.
+                        handler.postDelayed(this, 1000)
+                        applyCheck = this
+                    }
                 } else {
                     // Still visible behind a picker / share sheet /
                     // permission screen: wait and check again.
-                    handler.postDelayed(this, 400)
+                    handler.postDelayed(this, 100)
                 }
             }
         }
@@ -179,11 +274,14 @@ object AppIconManager {
         // Short grace only: internal screen changes start the
         // next activity before the old one stops, and the
         // process-importance drop after Home needs a moment to
-        // register. 400ms keeps the apply fast (<1s after exit)
-        // while the importance check below still blocks the
-        // picker/share-sheet case; any activity returning
-        // cancels the check outright.
-        handler.postDelayed(check, 400)
+        // register. 150ms + 100ms re-checks land the apply well
+        // under a second after exit — before a quick
+        // recents-swipe can kill the process — while the
+        // importance check still blocks the picker/share-sheet
+        // case; any activity returning cancels the check. If
+        // the process is killed anyway (swipe/force-stop), the
+        // journalled pending choice repairs on next launch.
+        handler.postDelayed(check, 150)
     }
 
     private fun processInUse(app: Application): Boolean {
