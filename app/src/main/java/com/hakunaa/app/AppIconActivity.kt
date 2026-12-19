@@ -25,8 +25,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.hakunaa.app.core.AppIconManager
 import com.hakunaa.app.core.AppTheme
+import com.hakunaa.app.video.VideoIconView
 
-/** App Icon settings (v0.1.331, approved mockup app-icon-settings10):
+/** App Icon settings (v0.1.332, approved mockup app-icon-redesign3):
  *  top current icon (no box), 3x2 grid = 5 icons + Coming Soon,
  *  bottom restart-note box (rotate icon first, centred text).
  *  Tap a new icon -> popup: applies after restart; Later applies
@@ -170,25 +171,15 @@ class AppIconActivity : AppCompatActivity() {
                 isClickable = true; isFocusable = true
                 setOnClickListener { if (!isSel) showPopup(opt) }
             }
-            val iconWrap = FrameLayout(this)
-            iconWrap.addView(ImageView(this).apply {
+            // Icon exact centre of the box (v0.1.332: tick badge
+            // removed — it shifted the icon off-centre).
+            card.addView(ImageView(this).apply {
                 setImageResource(opt.iconRes)
-                layoutParams = FrameLayout.LayoutParams(dp(64), dp(64))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
             })
-            if (isSel) {
-                iconWrap.addView(text("✓", 13f, Color.WHITE, bold = true).apply {
-                    gravity = Gravity.CENTER
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        colors = intArrayOf(
-                            Color.parseColor("#EC4899"), Color.parseColor("#7C3AED")
-                        )
-                        orientation = GradientDrawable.Orientation.TL_BR
-                    }
-                    layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.END)
-                })
-            }
-            card.addView(iconWrap)
             card.addView(text(opt.name, 13f, textMain, bold = true).apply {
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
@@ -282,13 +273,11 @@ class AppIconActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(16) }
         }
-        noteBox.addView(text("↻", 20f, Color.WHITE, bold = true).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(accent)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        // Original Video Tools Rotate icon, first in the box.
+        noteBox.addView(VideoIconView(this).apply {
+            kind = VideoIconView.Kind.ROTATE
+            rotateVioletDisc = true
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
         })
         val noteTexts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

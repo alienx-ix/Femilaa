@@ -39,6 +39,15 @@ class VideoIconView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** v0.1.332 App Icon bottom box: ROTATE glyph only, on the old
+     *  violet disc instead of the slate tile. Default off — Video
+     *  Tools icons unchanged. */
+    var rotateVioletDisc: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -287,7 +296,17 @@ class VideoIconView @JvmOverloads constructor(
      * user-approved "Super, Nice"), in light slate tint. Colour only
      * changed in v0.1.196 (was teal) — glyph untouched. */
     private fun Canvas.rotate() {
-        gradRect(8.3f, 8.3f, 83.3f, rotG)
+        if (rotateVioletDisc) {
+            fill.shader = LinearGradient(
+                8.3f, 8.3f, 91.6f, 91.6f,
+                Color.parseColor("#8B5CF6"), Color.parseColor("#7C3AED"),
+                Shader.TileMode.CLAMP
+            )
+            drawOval(RectF(8.3f, 8.3f, 91.6f, 91.6f), fill)
+            fill.shader = null
+        } else {
+            gradRect(8.3f, 8.3f, 83.3f, rotG)
+        }
         fill.color = tintRot
         // Arrow 0: left arc + top arrowhead (30 pts, traced).
         val arrow0 = Path().apply {

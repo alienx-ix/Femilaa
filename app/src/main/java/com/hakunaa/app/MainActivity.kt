@@ -1634,15 +1634,15 @@ class MainActivity : AppCompatActivity() {
         col.addView(settingsCard(Color.parseColor("#FFF7E0"), listOf(
             ProfileRow(R.drawable.ic_main_theme, "#E3EDFD", MainColors.blue,
                 "Theme", themeValue) { showThemeDialog() },
-            ProfileRow(R.drawable.ic_main_clock, "#FFF3D6", Color.parseColor("#B26A00"),
-                "Cache auto-clear", cacheValue) { showCacheDialog() },
-            ProfileRow(R.drawable.ic_main_bell, "#FCE4F1", Color.parseColor("#C2185B"),
-                "Notifications", notifValue) { openNotificationSettings() },
             ProfileRow(R.drawable.ic_main_app_icon, "#EFE9FD", Color.parseColor("#7C3AED"),
                 "App Icon", textView(
                     com.hakunaa.app.core.AppIconManager.effective(this).name,
                     14f, MainColors.secondary
-                )) { startActivity(Intent(this, AppIconActivity::class.java)) }
+                )) { startActivity(Intent(this, AppIconActivity::class.java)) },
+            ProfileRow(R.drawable.ic_main_bell, "#FCE4F1", Color.parseColor("#C2185B"),
+                "Notifications", notifValue) { openNotificationSettings() },
+            ProfileRow(R.drawable.ic_main_clock, "#FFF3D6", Color.parseColor("#B26A00"),
+                "Cache auto-clear", cacheValue) { showCacheDialog() }
         )))
 
         // Support
