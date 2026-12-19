@@ -17,9 +17,17 @@
         android:layout_height="wrap_content"
         android:background="@color/hakunaa_surface"
         android:elevation="2dp"
-        android:title="Image Tools"
-        android:titleTextColor="@color/hakunaa_text"
-        app:navigationIcon="@drawable/ic_arrow_back" />
+        app:navigationIcon="@drawable/ic_arrow_back">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:text="Image Tools"
+            android:textColor="@color/hakunaa_text"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+    </com.google.android.material.appbar.MaterialToolbar>
 
     <!-- Tool boxes, built in code (importance order). Rows stretch
          to fill the screen — see buildToolGrid().

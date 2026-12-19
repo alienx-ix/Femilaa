@@ -110,6 +110,9 @@ class AppIconActivity : AppCompatActivity() {
         val textSub = pick("#6B6785", "#9AA7B4")
         val border = pick("#E7E3F2", "#2A333F")
         val accent = Color.parseColor("#7C3AED")
+        // Dark: #7C3AED on the dark card/pill was invisible
+        // (v0.1.333 phone test) — light violet text in Dark.
+        val accentText = pick("#7C3AED", "#C4B5FD")
         val selected = AppIconManager.effective(this)
 
         val root = LinearLayout(this).apply {
@@ -180,7 +183,7 @@ class AppIconActivity : AppCompatActivity() {
             selected.key == "prism" -> "Default  ·  Selected"
             else -> "Selected"
         }
-        col.addView(text(pillText, 12f, accent, bold = true).apply {
+        col.addView(text(pillText, 12f, accentText, bold = true).apply {
             gravity = Gravity.CENTER
             background = rounded(pick("#EFE9FD", "#2A2145"), 999f)
             setPadding(dp(14), dp(5), dp(14), dp(5))
@@ -228,7 +231,7 @@ class AppIconActivity : AppCompatActivity() {
             })
             card.addView(
                 text(if (isSel) "Selected" else "Tap to use", 11f,
-                    if (isSel) accent else textSub, bold = isSel).apply {
+                    if (isSel) accentText else textSub, bold = isSel).apply {
                     gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -245,7 +248,8 @@ class AppIconActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 20f * resources.displayMetrics.density
                 setColor(pick("#FBFAFD", "#14181E"))
-                setStroke(dp(1), border, dp(6).toFloat(), dp(4).toFloat())
+                // Dark: dashed border was too faint to see.
+                setStroke(dp(1), pick("#E7E3F2", "#46536A"), dp(6).toFloat(), dp(4).toFloat())
             }
             setPadding(dp(8), dp(14), dp(8), dp(12))
             isClickable = true; isFocusable = true
@@ -257,11 +261,14 @@ class AppIconActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 18f * resources.displayMetrics.density
-                colors = intArrayOf(Color.parseColor("#EDE9FE"), Color.parseColor("#FCE7F3"))
+                colors = if (AppTheme.darkActive)
+                    intArrayOf(Color.parseColor("#2A2145"), Color.parseColor("#3B1F35"))
+                else
+                    intArrayOf(Color.parseColor("#EDE9FE"), Color.parseColor("#FCE7F3"))
                 orientation = GradientDrawable.Orientation.TL_BR
             }
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
-            addView(text("✨", 26f, accent).apply {
+            addView(text("✨", 26f, accentText).apply {
                 gravity = Gravity.CENTER
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,

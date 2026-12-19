@@ -257,6 +257,8 @@ class HelpFaqActivity : AppCompatActivity() {
     private lateinit var questionsCol: LinearLayout
     private var searchClear: View? = null
     private var searchInput: EditText? = null
+    private var searchBar: View? = null
+    private var searchOpen = false
     private val chevrons = mutableMapOf<String, ImageView>()
 
     // ------------------------------------------------------------------
@@ -348,7 +350,7 @@ class HelpFaqActivity : AppCompatActivity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val sidePad = if (resources.configuration.screenWidthDp >= 400) 24 else 20
-            setPadding(dp(sidePad), dp(10), dp(sidePad), dp(24))
+            setPadding(dp(sidePad), dp(6), dp(sidePad), dp(12))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -356,24 +358,24 @@ class HelpFaqActivity : AppCompatActivity() {
         }
         col.addView(buildHeader())
         col.addView(buildSearchBar())
-        col.addView(tv("Browse by topic", 17f, textColor, bold = true).apply {
-            layoutParams = matchWrap(24)
+        col.addView(tv("Browse by topic", 16f, textColor, bold = true).apply {
+            layoutParams = matchWrap(14)
         })
         tilesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = matchWrap(12)
+            layoutParams = matchWrap(10)
         }
         col.addView(tilesRow)
         col.addView(buildHeadingRow())
         questionsCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(cardBg, 20f, borderColor)
-            layoutParams = matchWrap(12)
+            layoutParams = matchWrap(10)
         }
         col.addView(questionsCol)
         col.addView(tv(
             "Tap a question to open its answer", 12.5f, secondaryColor
-        ).apply { layoutParams = matchWrap(12) })
+        ).apply { layoutParams = matchWrap(8) })
         col.addView(buildStillNeedHelp())
 
         val scroll = ScrollView(this).apply {
@@ -410,7 +412,9 @@ class HelpFaqActivity : AppCompatActivity() {
         renderQuestions()
     }
 
-    /** Back arrow + title/subtitle (mockup header). */
+    /** Back tile + small title/subtitle + search icon tile at the
+     *  top-right end (help-redesign mockup). The large search bar
+     *  is gone from the page; tapping the icon expands it. */
     private fun buildHeader(): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -421,13 +425,12 @@ class HelpFaqActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             contentDescription = "Back"
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(48))
+            background = rounded(cardBg, 14f, borderColor)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             setOnClickListener { finish() }
-            addView(icon(R.drawable.ic_main_chevron, textColor, 24).apply {
+            addView(icon(R.drawable.ic_main_chevron, textColor, 20).apply {
                 rotation = 180f
-                layoutParams = FrameLayout.LayoutParams(
-                    dp(24), dp(24), Gravity.CENTER_VERTICAL or Gravity.START
-                )
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
             })
         }
         row.addView(back)
@@ -435,12 +438,44 @@ class HelpFaqActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-            )
+            ).apply { marginStart = dp(12) }
         }
-        titles.addView(tv("Help & FAQ", 24f, textColor, bold = true))
-        titles.addView(tv("How can we help you today?", 13f, secondaryColor))
+        titles.addView(tv("Help & FAQ", 20f, textColor, bold = true))
+        titles.addView(tv("How can we help you today?", 12.5f, secondaryColor))
         row.addView(titles)
+        row.addView(FrameLayout(this).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Search help"
+            background = rounded(cardBg, 14f, borderColor)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            setOnClickListener { toggleSearch() }
+            addView(icon(R.drawable.ic_main_search, textColor, 20).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            })
+        })
         return row
+    }
+
+    /** Search icon tap: expand the search bar (focus + keyboard);
+     *  tap again: collapse it, clear the query, hide keyboard. */
+    private fun toggleSearch() {
+        searchOpen = !searchOpen
+        searchBar?.visibility = if (searchOpen) View.VISIBLE else View.GONE
+        if (searchOpen) {
+            searchInput?.requestFocus()
+            searchInput?.post {
+                try {
+                    val imm = getSystemService(INPUT_METHOD_SERVICE)
+                        as InputMethodManager
+                    imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+                } catch (_: Throwable) {
+                }
+            }
+        } else {
+            if (query.isNotEmpty()) searchInput?.setText("")
+            searchInput?.let { hideKeyboard(it) }
+        }
     }
 
     /** Search bar: filters questions live as the user types. */
@@ -450,9 +485,10 @@ class HelpFaqActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(raisedBg, 16f, borderColor)
             setPadding(dp(16), 0, dp(8), 0)
+            visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)
-            ).apply { topMargin = dp(20) }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)
+            ).apply { topMargin = dp(12) }
         }
         bar.addView(icon(R.drawable.ic_main_search, secondaryColor, 22))
         val input = EditText(this).apply {
@@ -500,6 +536,7 @@ class HelpFaqActivity : AppCompatActivity() {
         }
         searchClear = clear
         bar.addView(clear)
+        searchBar = bar
         return bar
     }
 
@@ -529,11 +566,11 @@ class HelpFaqActivity : AppCompatActivity() {
                     if (selected) identity else borderColor,
                     if (selected) 2 else 1
                 )
-                setPadding(dp(2), dp(10), dp(2), dp(8))
+                setPadding(dp(2), dp(8), dp(2), dp(6))
                 isClickable = true
                 isFocusable = true
                 contentDescription = "${topic.name} questions"
-                layoutParams = LinearLayout.LayoutParams(0, dp(80), 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(74), 1f).apply {
                     if (index > 0) marginStart = dp(8)
                 }
                 setOnClickListener {
@@ -574,9 +611,9 @@ class HelpFaqActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = matchWrap(24)
+            layoutParams = matchWrap(16)
         }
-        headingText = tv("Popular questions", 18f, textColor, bold = true).apply {
+        headingText = tv("Popular questions", 17f, textColor, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             )
@@ -689,7 +726,7 @@ class HelpFaqActivity : AppCompatActivity() {
         val expanded = faq.id == expandedId
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(16))
+            setPadding(dp(18), dp(13), dp(18), dp(13))
             isClickable = true
             isFocusable = true
             contentDescription = faq.question
@@ -748,10 +785,10 @@ class HelpFaqActivity : AppCompatActivity() {
                 else
                     intArrayOf(Color.parseColor("#0B8A7A"), Color.parseColor("#0B57D0"))
             ).apply { cornerRadius = dpF(20f) }
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-            layoutParams = matchWrap(12)
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            layoutParams = matchWrap(10)
         }
-        card.addView(tv("Still need help?", 19f, Color.WHITE, bold = true))
+        card.addView(tv("Still need help?", 18f, Color.WHITE, bold = true))
         card.addView(tv(
             "Our team replies within a day.", 14f,
             Color.argb(217, 255, 255, 255)
@@ -759,7 +796,7 @@ class HelpFaqActivity : AppCompatActivity() {
 
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = matchWrap(16)
+            layoutParams = matchWrap(12)
         }
         buttons.addView(tv("Contact support", 15f,
             Color.parseColor("#0E7C6B"), bold = true).apply {
@@ -767,7 +804,7 @@ class HelpFaqActivity : AppCompatActivity() {
             background = rounded(Color.WHITE, 14f)
             isClickable = true
             isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
             setOnClickListener { showContactSupportSheet() }
         })
         buttons.addView(View(this).apply {
@@ -778,7 +815,7 @@ class HelpFaqActivity : AppCompatActivity() {
             background = rounded(Color.TRANSPARENT, 14f, Color.WHITE)
             isClickable = true
             isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
             setOnClickListener { openRequestToolMail() }
         })
         card.addView(buttons)

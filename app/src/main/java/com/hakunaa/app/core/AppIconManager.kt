@@ -4,7 +4,10 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.app.ActivityManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import com.hakunaa.app.R
 
 /** App Icon picker (v0.1.331): 5 launcher icons via activity-alias.
@@ -84,32 +87,103 @@ object AppIconManager {
     }
 
     private var startedCount = 0
+    private var resumedCount = 0
+    private var createdCount = 0
     private var installed = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var applyCheck: Runnable? = null
 
-    /** Apply a pending Later choice once the app is fully in the
-     *  background (user closed/minimised it). */
+    /** Apply a pending Later choice ONLY when the app is truly
+     *  closed/background. v0.1.333 applied the moment every
+     *  activity stopped — that also happens while USING the app:
+     *  system file picker, share sheet, permission screen, or
+     *  another app's screen on top. Disabling the launcher alias
+     *  then removed the task, so the app force-closed mid-use.
+     *  Now: wait, re-check that nothing is started/resumed, and
+     *  that the process is no longer visible (a picker/share
+     *  sheet keeps it IMPORTANCE_VISIBLE; Home/close drops it to
+     *  cached). Any activity coming back cancels the apply. */
     fun install(app: Application) {
         if (installed) return
         installed = true
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityCreated(a: android.app.Activity, b: Bundle?) {
+                    createdCount++
+                }
                 override fun onActivityStarted(activity: android.app.Activity) {
                     startedCount++
+                    cancelApplyCheck()
+                }
+                override fun onActivityResumed(a: android.app.Activity) {
+                    resumedCount++
+                    cancelApplyCheck()
+                }
+                override fun onActivityPaused(a: android.app.Activity) {
+                    if (resumedCount > 0) resumedCount--
                 }
                 override fun onActivityStopped(activity: android.app.Activity) {
-                    startedCount--
-                    if (startedCount <= 0) {
-                        startedCount = 0
-                        val pending = pending(app)
-                        if (pending != null) applyNow(app, pending)
+                    if (startedCount > 0) startedCount--
+                    if (startedCount == 0 && resumedCount == 0) {
+                        scheduleApplyCheck(app)
                     }
                 }
-                override fun onActivityCreated(a: android.app.Activity, b: Bundle?) {}
-                override fun onActivityResumed(a: android.app.Activity) {}
-                override fun onActivityPaused(a: android.app.Activity) {}
                 override fun onActivitySaveInstanceState(a: android.app.Activity, b: Bundle) {}
-                override fun onActivityDestroyed(a: android.app.Activity) {}
+                override fun onActivityDestroyed(a: android.app.Activity) {
+                    if (createdCount > 0) createdCount--
+                    // Backed right out of the app: truly closed.
+                    if (createdCount == 0 && startedCount == 0 &&
+                        resumedCount == 0
+                    ) {
+                        scheduleApplyCheck(app)
+                    }
+                }
             }
         )
+    }
+
+    private fun cancelApplyCheck() {
+        applyCheck?.let { handler.removeCallbacks(it) }
+        applyCheck = null
+    }
+
+    private fun scheduleApplyCheck(app: Application) {
+        if (pending(app) == null) return
+        cancelApplyCheck()
+        val check = object : Runnable {
+            override fun run() {
+                // Foreground again (tool screen, dialog host,
+                // returning from picker): never apply now.
+                if (startedCount > 0 || resumedCount > 0) return
+                val pending = pending(app) ?: return
+                if (createdCount == 0 || !processInUse(app)) {
+                    applyCheck = null
+                    applyNow(app, pending)
+                } else {
+                    // Still visible behind a picker / share sheet /
+                    // permission screen: wait and check again.
+                    handler.postDelayed(this, 4000)
+                }
+            }
+        }
+        applyCheck = check
+        // Grace period: internal screen changes start the next
+        // activity before the old one stops, and a quick
+        // minimise/reopen must not trigger the change mid-use.
+        handler.postDelayed(check, 2500)
+    }
+
+    private fun processInUse(app: Application): Boolean {
+        return try {
+            val info = ActivityManager.RunningAppProcessInfo()
+            ActivityManager.getMyMemoryState(info)
+            // VISIBLE = picker/share on top; PERCEPTIBLE =
+            // foreground-service work (encode) still running.
+            info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE
+        } catch (_: Throwable) {
+            // Unknown: treat as visible so we never apply mid-use;
+            // the check retries while backgrounded.
+            true
+        }
     }
 }
