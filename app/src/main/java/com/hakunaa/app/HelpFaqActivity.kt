@@ -356,8 +356,20 @@ class HelpFaqActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
+        // Flexible spacers distribute the leftover height over the
+        // full screen (help-redesign2): sections spread evenly and
+        // the "Still need help?" box sits near the Scanner nav.
+        // They collapse to 0 when content is taller than the
+        // viewport (search expanded, answer open, See all), so
+        // scrolling still works exactly as before.
+        fun spacer(weight: Float) = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, weight
+            )
+        }
         col.addView(buildHeader())
         col.addView(buildSearchBar())
+        col.addView(spacer(1f))
         col.addView(tv("Browse by topic", 16f, textColor, bold = true).apply {
             layoutParams = matchWrap(14)
         })
@@ -366,6 +378,7 @@ class HelpFaqActivity : AppCompatActivity() {
             layoutParams = matchWrap(10)
         }
         col.addView(tilesRow)
+        col.addView(spacer(1f))
         col.addView(buildHeadingRow())
         questionsCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -376,6 +389,7 @@ class HelpFaqActivity : AppCompatActivity() {
         col.addView(tv(
             "Tap a question to open its answer", 12.5f, secondaryColor
         ).apply { layoutParams = matchWrap(8) })
+        col.addView(spacer(0.6f))
         col.addView(buildStillNeedHelp())
 
         val scroll = ScrollView(this).apply {

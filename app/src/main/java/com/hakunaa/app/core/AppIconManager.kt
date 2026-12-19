@@ -57,14 +57,17 @@ object AppIconManager {
         val editor = prefs(context).edit()
         if (option.key == current(context).key) editor.remove(KEY_PENDING)
         else editor.putString(KEY_PENDING, option.key)
-        editor.apply()
+        editor.commit()
     }
 
     /** Enable [option]'s alias, disable the rest. DONT_KILL_APP so
      *  applying in the background never kills a running encode. */
     fun applyNow(context: Context, option: IconOption) {
         val pm = context.packageManager
-        for (opt in options) {
+        // Enable the new alias FIRST so a launcher entry always
+        // exists; only then disable the others.
+        val ordered = listOf(option) + options.filter { it.key != option.key }
+        for (opt in ordered) {
             val state = if (opt.key == option.key)
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             else
@@ -83,7 +86,7 @@ object AppIconManager {
         prefs(context).edit()
             .putString(KEY_CURRENT, option.key)
             .remove(KEY_PENDING)
-            .apply()
+            .commit()
     }
 
     private var startedCount = 0
@@ -135,7 +138,13 @@ object AppIconManager {
                     if (createdCount == 0 && startedCount == 0 &&
                         resumedCount == 0
                     ) {
-                        scheduleApplyCheck(app)
+                        // Every activity destroyed = truly closed;
+                        // apply right away, no waiting.
+                        val pending = pending(app)
+                        if (pending != null) {
+                            cancelApplyCheck()
+                            applyNow(app, pending)
+                        }
                     }
                 }
             }
@@ -162,24 +171,32 @@ object AppIconManager {
                 } else {
                     // Still visible behind a picker / share sheet /
                     // permission screen: wait and check again.
-                    handler.postDelayed(this, 4000)
+                    handler.postDelayed(this, 400)
                 }
             }
         }
         applyCheck = check
-        // Grace period: internal screen changes start the next
-        // activity before the old one stops, and a quick
-        // minimise/reopen must not trigger the change mid-use.
-        handler.postDelayed(check, 2500)
+        // Short grace only: internal screen changes start the
+        // next activity before the old one stops, and the
+        // process-importance drop after Home needs a moment to
+        // register. 400ms keeps the apply fast (<1s after exit)
+        // while the importance check below still blocks the
+        // picker/share-sheet case; any activity returning
+        // cancels the check outright.
+        handler.postDelayed(check, 400)
     }
 
     private fun processInUse(app: Application): Boolean {
         return try {
             val info = ActivityManager.RunningAppProcessInfo()
             ActivityManager.getMyMemoryState(info)
-            // VISIBLE = picker/share on top; PERCEPTIBLE =
-            // foreground-service work (encode) still running.
-            info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE
+            // FOREGROUND_SERVICE (encode running) and VISIBLE
+            // (picker/share/permission screen on top, app still
+            // in use) block the apply. PERCEPTIBLE or lower
+            // priority means truly backgrounded (Home/close) —
+            // v0.1.334 also blocked PERCEPTIBLE, so the icon
+            // only changed after a long delay or a reopen.
+            info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
         } catch (_: Throwable) {
             // Unknown: treat as visible so we never apply mid-use;
             // the check retries while backgrounded.
