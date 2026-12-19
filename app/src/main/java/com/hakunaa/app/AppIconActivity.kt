@@ -22,17 +22,52 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
 import com.hakunaa.app.core.AppIconManager
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.video.VideoIconView
 
-/** App Icon settings (v0.1.332, approved mockup app-icon-redesign3):
+/** App Icon settings (v0.1.333, approved mockup app-icon-redesign4):
  *  top current icon (no box), 3x2 grid = 5 icons + Coming Soon,
  *  bottom restart-note box (rotate icon first, centred text).
  *  Tap a new icon -> popup: applies after restart; Later applies
  *  when the app is closed, Restart Now restarts immediately. */
 class AppIconActivity : AppCompatActivity() {
+
+    private var rootView: View? = null
+
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
+    private fun reapplyInsets() {
+        val root = rootView ?: return
+        // This screen never called StatusBar.setup, so on
+        // targetSdk 36 edge-to-edge the window state could be
+        // lost across minimize/reopen. Re-assert it every time.
+        window?.let { w ->
+            WindowCompat.setDecorFitsSystemWindows(w, false)
+            WindowInsetsControllerCompat(w, w.decorView)
+                .isAppearanceLightStatusBars = !AppTheme.darkActive
+        }
+        // Minimize/reopen bug: a freshly rebuilt root can miss the
+        // insets dispatch, leaving content under the status bar.
+        // Force a new dispatch and also apply the decor view's
+        // current insets directly as a fallback.
+        ViewCompat.requestApplyInsets(root)
+        val decorInsets = window?.decorView?.rootWindowInsets
+        if (decorInsets != null) {
+            val bars = WindowInsetsCompat.toWindowInsetsCompat(decorInsets)
+                .getInsets(WindowInsetsCompat.Type.systemBars())
+            if (bars.top > 0) {
+                root.setPadding(dp(20), bars.top + dp(14), dp(20), bars.bottom + dp(18))
+            }
+        }
+        root.post { ViewCompat.requestApplyInsets(root) }
+    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun pick(light: String, dark: String): Int =
@@ -60,6 +95,12 @@ class AppIconActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         buildUi()
+        reapplyInsets()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) reapplyInsets()
     }
 
     private fun buildUi() {
@@ -74,7 +115,7 @@ class AppIconActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(pageBg)
-            setPadding(dp(20), dp(14), dp(20), dp(18))
+            setPadding(dp(20), statusBarHeight() + dp(14), dp(20), dp(18))
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -88,13 +129,13 @@ class AppIconActivity : AppCompatActivity() {
         }
         header.addView(FrameLayout(this).apply {
             background = rounded(cardBg, 14f, border)
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             isClickable = true; isFocusable = true
             setOnClickListener { finish() }
             addView(ImageView(this@AppIconActivity).apply {
                 setImageResource(R.drawable.ic_main_back)
                 setColorFilter(textMain)
-                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
             })
         })
         val titles = LinearLayout(this).apply {
@@ -103,8 +144,7 @@ class AppIconActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(14) }
         }
-        titles.addView(text("App Icon", 24f, textMain, bold = true))
-        titles.addView(text("Choose your home screen icon", 13f, textSub))
+        titles.addView(text("App Icon", 20f, textMain, bold = true))
         header.addView(titles)
         root.addView(header)
 
@@ -121,7 +161,7 @@ class AppIconActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(22) }
+            ).apply { topMargin = dp(18) }
         })
         col.addView(ImageView(this).apply {
             setImageResource(selected.iconRes)
@@ -294,7 +334,9 @@ class AppIconActivity : AppCompatActivity() {
         noteBox.addView(noteTexts)
         root.addView(noteBox)
 
+        rootView = root
         setContentView(root)
+        reapplyInsets()
     }
 
     private fun showPopup(option: AppIconManager.IconOption) {
