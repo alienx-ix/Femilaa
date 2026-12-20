@@ -237,7 +237,8 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    /** Splash Candy Pop fix (v0.1.345): ONE full-screen canvas
+    /** Splash Candy Pop fix (v0.1.345; timing v0.1.346): ONE
+     *  full-screen canvas
      *  view draws the current selected icon, the lowercase
      *  heavy-italic "femilaa" wordmark (all letters one colour)
      *  and the heart/sparkle accents, every position computed
@@ -248,7 +249,7 @@ class MainActivity : AppCompatActivity() {
      *  Attached to the decor view so system-bar padding cannot
      *  shift the centre. Light #F6F7F9 / Dark #0F1216 matched
      *  window + system-splash backgrounds: no white flash.
-     *  Timeline ~1.10s: icon grow/fade, word fade/rise, hold,
+     *  Timeline 1.30s: icon grow/fade, word fade/rise, hold,
      *  smooth crossfade into the already-built Home. Cold
      *  launcher entry only (caller checks savedInstanceState +
      *  ACTION_MAIN); taps consumed; Back exits. */
@@ -277,8 +278,8 @@ class MainActivity : AppCompatActivity() {
         }
         (window.decorView as ViewGroup).addView(overlay)
         splashOverlay = overlay
-        val animator = ValueAnimator.ofFloat(0f, 1100f).apply {
-            duration = 1100
+        val animator = ValueAnimator.ofFloat(0f, 1300f).apply {
+            duration = 1300
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { overlay.setTime(it.animatedValue as Float) }
         }
@@ -296,7 +297,7 @@ class MainActivity : AppCompatActivity() {
             (overlay.parent as? ViewGroup)?.removeView(overlay)
         }
         splashDismiss = dismiss
-        splashHandler.postDelayed(dismiss, 1120)
+        splashHandler.postDelayed(dismiss, 1320)
     }
 
     /** Full-screen Candy Pop splash canvas. Geometry is pure
@@ -356,15 +357,24 @@ class MainActivity : AppCompatActivity() {
             return 1f - (1f - c) * (1f - c) * (1f - c)
         }
 
+        // Fade-out only (v0.1.346): smootherstep starts and
+        // ends at zero velocity, so the crossfade eases in
+        // gently instead of dropping at full speed (ease-out).
+        private fun smooth(t: Float): Float {
+            val c = t.coerceIn(0f, 1f)
+            return c * c * c * (c * (c * 6f - 15f) + 10f)
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            // Timeline: icon 0-560, word 170-690, hold to 820,
-            // crossfade out 820-1100 into Home underneath.
+            // Timeline (v0.1.346, total 1.30s): icon 0-560,
+            // word 170-690, hold to 820, smooth crossfade out
+            // 820-1300 (480ms, smootherstep) into Home beneath.
             val outAlpha = if (timeMs <= 820f) 1f
-                else 1f - ease((timeMs - 820f) / 280f)
+                else 1f - smooth((timeMs - 820f) / 480f)
             bgPaint.color = bg
             bgPaint.alpha = (255 * outAlpha).toInt()
             canvas.drawRect(0f, 0f, w, h, bgPaint)
@@ -557,8 +567,23 @@ class MainActivity : AppCompatActivity() {
         val tall = heightDp >= 780
 
         // Title only (user correction: no version text on Home;
-        // version stays in Profile). 24sp bold = tool-screen scale.
-        col.addView(textView("Femilaa", 24f, MainColors.text, bold = true))
+        // version stays in Profile). v0.1.346: exact splash
+        // Candy Pop wordmark artwork (lowercase heavy-italic
+        // "femilaa" + pink heart/sparkles), Light/Dark variants,
+        // so Home matches the splash font/heart exactly.
+        // 34dp tall x 148dp wide (781x180 artwork ratio) keeps
+        // the old 24sp heading scale and fits a 360dp screen
+        // inside the side padding with room to spare.
+        col.addView(ImageView(this).apply {
+            setImageResource(
+                if (com.hakunaa.app.core.AppTheme.isDark(this@MainActivity))
+                    R.drawable.splash_wordmark_dark
+                else R.drawable.splash_wordmark_light
+            )
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Femilaa"
+            layoutParams = LinearLayout.LayoutParams(dp(148), dp(34))
+        })
 
         col.addView(buildHomeSearchBar())
 
