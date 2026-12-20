@@ -464,7 +464,7 @@ class PrivacyAboutActivity : AppCompatActivity() {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             )
         }
-        titles.addView(tv("Privacy & About", 24f, textColor, bold = true))
+        titles.addView(tv("Privacy & About", 20f, textColor, bold = true))
         titles.addView(tv("Your files stay on your phone", 13f, secondaryColor))
         row.addView(titles)
         return row
@@ -717,14 +717,14 @@ class PrivacyAboutActivity : AppCompatActivity() {
 
     companion object {
         /**
-         * Published privacy policy page. The file lives in the repo
-         * at docs/privacy.html; this URL goes live only after GitHub
-         * Pages is enabled for the repository (not yet published).
+         * Published privacy policy page (GitHub Pages, verified
+         * working 2026-12-20). The file lives in the repo at
+         * docs/privacy.html.
          */
         const val PRIVACY_POLICY_URL =
-            "https://alienx-ix.github.io/Hakunaa/privacy.html"
+            "https://alienx-ix.github.io/Femilaa/privacy.html"
 
         /** Public source repository (GPL corresponding-source offer). */
-        const val FEMILAA_REPO_URL = "https://github.com/alienx-ix/Hakunaa"
+        const val FEMILAA_REPO_URL = "https://github.com/alienx-ix/Femilaa"
     }
 }

@@ -28,6 +28,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -95,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private var themeValue: TextView? = null
     private var cacheValue: TextView? = null
     private var notifValue: TextView? = null
+    private var profileIcon: ImageView? = null
 
     private val prefs get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -192,6 +194,12 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // Notification state can change in system Settings while away.
         notifValue?.text = if (notificationsOn()) "On" else "Off"
+        // App Icon choice can change in the picker while away
+        // (Later pending included): Profile top box shows the
+        // currently selected icon.
+        profileIcon?.setImageResource(
+            com.hakunaa.app.core.AppIconManager.effective(this).iconRes
+        )
     }
 
     @Deprecated("Deprecated in Java")
@@ -1570,7 +1578,7 @@ class MainActivity : AppCompatActivity() {
         val col = pageColumn()
         col.addView(textView("Profile", 24f, MainColors.text, bold = true))
 
-        // App card: H logo, name, real version, on-device pill.
+        // App card: selected app icon, name, real version, on-device pill.
         val appCard = BubbleCard(this, Color.parseColor("#EDF3FE"), heightRatio = 0.34f)
         appCard.isClickable = false
         appCard.layoutParams = LinearLayout.LayoutParams(
@@ -1584,16 +1592,17 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
-        appRow.addView(FrameLayout(this).apply {
-            setBackgroundResource(R.drawable.bg_main_logo)
+        // Selected app icon (App Icon picker choice; Prism Morph
+        // default) in the same 64dp box the H tile occupied.
+        profileIcon = ImageView(this).apply {
+            setImageResource(
+                com.hakunaa.app.core.AppIconManager.effective(this@MainActivity).iconRes
+            )
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Femilaa app icon"
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
-            addView(textView("H", 34f, Color.WHITE, bold = true).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-                )
-            })
-        })
+        }
+        appRow.addView(profileIcon)
         val appTexts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(

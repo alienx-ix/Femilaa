@@ -8,7 +8,7 @@ One Android app — PDF (All PDF Tools) + Image Compression + Video Compression.
 - **App name:** Femilaa (formerly Hakunaa)
 - **Package:** `com.hakunaa.app` — do not change `applicationId` after a Play Store release.
 - **Platform:** Android only, native Kotlin. No web version.
-- **Repo:** `alienx-ix/Hakunaa` — public, created 2026-11-12, default branch `main`
+- **Repo:** `alienx-ix/Femilaa` — public, created 2026-11-12, default branch `main`
 
 ## Quality bar
 
