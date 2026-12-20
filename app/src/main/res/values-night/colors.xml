@@ -5,9 +5,15 @@
          muted poor). Minimal near-neutral card faces, visible
          icon tiles, readable text. Mirrors core/AppTheme.kt.
          Colour only — same names as values/colors.xml. -->
-    <color name="femilaa_primary">#2584D6</color>
+    <!-- Contrast (audit): white on #2584D6 was 3.93:1. No single
+         blue reaches 4.5:1 both under white text and as text on
+         the #171C22 surface, so the primary lightens slightly
+         (same hue) and on-primary becomes near-black, the
+         Material dark pairing: #0F1216 on #2B88D7 = 5.01:1,
+         #2B88D7 on #171C22 = 4.57:1. -->
+    <color name="femilaa_primary">#2B88D7</color>
     <color name="femilaa_primary_dark">#1D6FB8</color>
-    <color name="femilaa_on_primary">#FFFFFF</color>
+    <color name="femilaa_on_primary">#0F1216</color>
     <color name="femilaa_surface">#171C22</color>
     <color name="femilaa_background">#0F1216</color>
     <color name="femilaa_text">#E8ECEF</color>
@@ -43,7 +49,7 @@
     <color name="wa_limits_bg">#1E1E1E</color>
     <color name="wa_limits_stroke">#333333</color>
     <color name="wa_accent">#25D366</color>
-    <color name="wa_accent_filled">#128C7E</color>
+    <color name="wa_accent_filled">#118477</color>
     <color name="wa_chip_bg">#242424</color>
     <color name="wa_tile_video">#242424</color>
     <color name="wa_tile_photo">#242424</color>
@@ -54,7 +60,7 @@
     <color name="wa_cancel">#FF7A6B</color>
     <color name="wa_divider">#2C2C2C</color>
     <color name="wa_progress_track">#2C2C2C</color>
-    <color name="wa_share_filled">#128C7E</color>
+    <color name="wa_share_filled">#118477</color>
     <color name="wa_save_text">#F5F5F5</color>
     <color name="wa_bar_video">#25D366</color>
     <color name="wa_bar_photo">#25D366</color>

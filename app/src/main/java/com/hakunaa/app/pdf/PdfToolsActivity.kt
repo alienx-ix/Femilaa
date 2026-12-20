@@ -401,6 +401,20 @@ class PdfToolsActivity : AppCompatActivity() {
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
     }
 
+    // Contrast (audit): white text on PDF blue #1E88E5 is 3.68:1
+    // in Light (Dark #71A4F4: 2.52:1) — below 4.5:1 for pill
+    // text. Filled pills use a minimally darkened same-hue blue
+    // (white on it: 4.57:1 Light / 4.59:1 Dark); unselected pill
+    // text uses it in Light (on white, 4.57:1) and keeps bright
+    // #71A4F4 in Dark (on the dark surface, 6.79:1).
+    private fun pdfPillFilledColor(): Int = AppTheme.pick(
+        Color.parseColor("#1B78CB"), Color.parseColor("#5276B0")
+    )
+
+    private fun pdfPillTextColor(): Int = AppTheme.pick(
+        Color.parseColor("#1B78CB"), getColor(R.color.femilaa_blue)
+    )
+
     /** Plain TextView pill button for Dialogs (v0.1.151, Fix #1):
      * the proven pattern from the WebP View button — a plain
      * TextView + GradientDrawable, never a MaterialButton (whose
@@ -418,13 +432,13 @@ class PdfToolsActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(12).toFloat()
                 if (filled) {
-                    setColor(getColor(R.color.femilaa_blue))
+                    setColor(pdfPillFilledColor())
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
-                    setStroke(dp(1), getColor(R.color.femilaa_blue))
+                    setStroke(dp(1), pdfPillTextColor())
                 }
             }
-            setTextColor(if (filled) Color.WHITE else getColor(R.color.femilaa_blue))
+            setTextColor(if (filled) Color.WHITE else pdfPillTextColor())
             setOnClickListener { onClick() }
         }
     }
@@ -1422,13 +1436,13 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "View"
             textSize = 13f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.femilaa_blue))
+            setTextColor(pdfPillTextColor())
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 10f * density
                 setColor(getColor(R.color.femilaa_surface))
-                setStroke((1 * density).toInt(), getColor(R.color.femilaa_blue))
+                setStroke((1 * density).toInt(), pdfPillTextColor())
             }
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(40))
             setOnClickListener { onClick() }
@@ -1490,7 +1504,7 @@ class PdfToolsActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(getColor(R.color.femilaa_blue))
+                setColor(pdfPillFilledColor())
             }
             layoutParams = LinearLayout.LayoutParams(
                 (48 * density).toInt(), (48 * density).toInt()
@@ -1549,11 +1563,11 @@ class PdfToolsActivity : AppCompatActivity() {
                 }
                 if (filled) {
                     setTextColor(Color.WHITE)
-                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
+                    backgroundTintList = ColorStateList.valueOf(pdfPillFilledColor())
                 } else {
-                    setTextColor(getColor(R.color.femilaa_blue))
+                    setTextColor(pdfPillTextColor())
                     backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_surface))
-                    strokeColor = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
+                    strokeColor = ColorStateList.valueOf(pdfPillTextColor())
                     strokeWidth = (1 * density).toInt()
                 }
             }
@@ -8348,13 +8362,13 @@ private fun deletePagesPdf() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 if (selected) {
-                    setColor(getColor(R.color.femilaa_blue))
+                    setColor(pdfPillFilledColor())
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
-                    setStroke(dp(1), getColor(R.color.femilaa_blue))
+                    setStroke(dp(1), pdfPillTextColor())
                 }
             }
-            pill.setTextColor(if (selected) Color.WHITE else getColor(R.color.femilaa_blue))
+            pill.setTextColor(if (selected) Color.WHITE else pdfPillTextColor())
         }
     }
 
@@ -9335,7 +9349,7 @@ private fun deletePagesPdf() {
             pill.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(8).toFloat()
-                if (active) setColor(getColor(R.color.femilaa_blue))
+                if (active) setColor(pdfPillFilledColor())
                 else if (tool) {
                     // v0.1.258 (redesign v6, user: "Erasor and Undo
                     // Button differ katanum"): tools are NOT width

@@ -39,9 +39,13 @@ import com.hakunaa.app.ui.dpF
  * - No INTERNET permission, no account, no ads, no analytics —
  *   every tool runs 100% on-device, files are never uploaded.
  * - Permissions are used only for their feature (camera for
- *   Scanner, notifications for compress progress, media access for
- *   the Files tab / files the user picks).
- * - Unsaved results live in the app cache and auto-clear.
+ *   Scanner, notifications for compress progress, and — Android 9
+ *   and older only — storage at save time; there is no media
+ *   access permission, picking uses the system picker).
+ * - Unsaved results live in the app cache and auto-clear. The
+ *   saved signature, scanner drafts and crash reports are
+ *   excluded from Android backup / device transfer; crash reports
+ *   stay in app-private storage, auto-deleted after 7 days.
  * - Support email carries device info ONLY if the user chooses to
  *   send it (see HelpFaqActivity).
  * - Open Source Licenses lists the ACTUAL libraries declared in
@@ -80,15 +84,25 @@ class PrivacyAboutActivity : AppCompatActivity() {
             meta = "GPL v3 · Video engine",
             initial = "F",
             badgeColor = Color.parseColor("#E91E63"),
-            summary = "Video compression and conversion use FFmpegKit " +
-                "(full-GPL build, including the libx264 and libx265 " +
-                "encoders), which is licensed under the GNU General " +
-                "Public License version 3 (GPL v3). The corresponding " +
-                "source code for Femilaa is available in its public " +
-                "repository, and FFmpeg source is available from the " +
-                "FFmpeg project — both linked below.",
+            summary = "Video compression and conversion use the exact " +
+                "binary dev.ffmpegkit-maintained:ffmpeg-kit-full-gpl:" +
+                "8.1.9 (FFmpegKit maintained fork, packaging FFmpeg " +
+                "n8.1.3 with the libx264 and libx265 encoders), " +
+                "licensed under the GNU General Public License " +
+                "version 3 (GPL v3). Corresponding source for the " +
+                "exact binaries in this build: the Femilaa repository " +
+                "(app source and build files), the FFmpegKit fork's " +
+                "8.1.9 release (build scripts and patches), and the " +
+                "FFmpeg project (FFmpeg n8.1.3 source) — all linked " +
+                "below. Written offer: if any link is unavailable, " +
+                "email black.ix.dev@gmail.com and the corresponding " +
+                "source for the exact binaries in this build will be " +
+                "provided; this offer is valid for at least three " +
+                "years from distribution of this build.",
             links = listOf(
                 "Femilaa source code" to FEMILAA_REPO_URL,
+                "FFmpegKit fork 8.1.9 source" to
+                    "https://github.com/ffmpegkit-maintained/ffmpeg/releases/tag/v8.1.9-lts-android",
                 "FFmpeg source code" to "https://ffmpeg.org/download.html",
                 "GPL v3 licence" to "https://www.gnu.org/licenses/gpl-3.0.html"
             )
@@ -352,7 +366,8 @@ class PrivacyAboutActivity : AppCompatActivity() {
             Color.parseColor("#E3EDFD"), Color.parseColor("#1B2A44"),
             Color.parseColor("#0B57D0"), Color.parseColor("#71A4F4"),
             "No upload",
-            "Files are never sent to a server"
+            "Files are never sent to a server. Crash reports stay " +
+                "privately on this phone and auto-delete after 7 days"
         ))
         privacyCard.addView(divider(79))
         privacyCard.addView(infoRow(
@@ -360,7 +375,8 @@ class PrivacyAboutActivity : AppCompatActivity() {
             Color.parseColor("#DFF2EA"), Color.parseColor("#12332A"),
             Color.parseColor("#0E7C6B"), Color.parseColor("#2FBF9B"),
             "No account",
-            "No sign-in, no tracking, no ads"
+            "No sign-in, no tracking, no ads. Your saved signature " +
+                "and scanner drafts are excluded from Android backup"
         ))
         privacyCard.addView(divider(79))
         privacyCard.addView(infoRow(
@@ -368,7 +384,8 @@ class PrivacyAboutActivity : AppCompatActivity() {
             Color.parseColor("#EDE7F6"), Color.parseColor("#2A2140"),
             Color.parseColor("#7B1FA2"), Color.parseColor("#CE93D8"),
             "Permissions",
-            "Camera & notifications only when needed"
+            "Camera & notifications only when needed; storage only " +
+                "on Android 9 and older, when you tap Save"
         ))
         col.addView(privacyCard)
 

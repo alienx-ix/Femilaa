@@ -1,11 +1,19 @@
 package com.hakunaa.app.core
 
+import android.Manifest
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import java.io.File
 
 /**
@@ -14,7 +22,14 @@ import java.io.File
  * Android 10+ (scoped storage): apps cannot write a plain File into
  * Movies/Pictures/Documents. The file must go through MediaStore,
  * which also makes it visible in the Gallery/Files apps at once.
- * Android 7–9: direct File writes still work, so fall back to them.
+ * Android 7–9: direct File writes into the public Femilaa folders,
+ * which need WRITE_EXTERNAL_STORAGE (declared maxSdkVersion=28, so
+ * Android 10+ never sees it). If it is not granted yet, [save]
+ * requests it at save time and returns null — the user grants it
+ * and taps Save again; the finished result stays in the cache.
+ * The returned URI is a FileProvider content:// URI, never
+ * file:// (sharing/viewing a file:// URI throws
+ * FileUriExposedException on Android 7+).
  *
  * Every tool writes its result to a temp file in the app cache first,
  * then calls [save] — the work itself never touches shared storage.
@@ -28,10 +43,9 @@ object MediaStoreSaver {
         // Never use the PDF mime for an .mp3 — MediaStore can reject
         // the mismatch and the file silently never appears.
         AUDIO("Music/Femilaa", "audio/mpeg"),
-        // Crash reports: plain text in Downloads, the most visible
-        // place in the Files app. Never use the PDF mime for a .txt
-        // file — MediaStore can reject the mismatch and the file
-        // silently never appears.
+        // Plain text in Downloads. (Crash reports no longer use
+        // this — they stay in app-private storage, see FemilaaApp.
+        // The kind is kept so existing callers keep compiling.)
         LOG("Download/Femilaa", "text/plain")
     }
 
@@ -53,8 +67,21 @@ object MediaStoreSaver {
             val mime = mimeOverride
                 ?: mimeForExtension(file.name.substringAfterLast(".", "").lowercase())
                 ?: kind.mime
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveViaMediaStore(context, file, kind, displayName, mime)
-            else saveViaFile(file, kind, displayName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                saveViaMediaStore(context, file, kind, displayName, mime)
+            } else if (context.checkSelfPermission(
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                // Android 7-9 without the storage permission the
+                // public-folder write silently failed before.
+                // Ask now (save time only) and fail this attempt;
+                // after granting, tapping Save again succeeds.
+                requestLegacyWritePermission(context)
+                null
+            } else {
+                saveViaFile(context, file, kind, displayName, mime)
+            }
         } catch (_: Throwable) {
             null
         }
@@ -102,7 +129,9 @@ object MediaStoreSaver {
             outStream.use { out ->
                 file.inputStream().use { copied = it.copyTo(out) }
             }
-            if (file.length() > 0 && copied == 0L) {
+            if (copied != file.length()) {
+                // Short copy (e.g. storage filled mid-save): a
+                // truncated file must not be reported as saved.
                 runCatching { resolver.delete(uri, null, null) }
                 return null
             }
@@ -127,7 +156,42 @@ object MediaStoreSaver {
         return uri
     }
 
-    private fun saveViaFile(file: File, kind: Kind, displayName: String): Uri? {
+    /** Last legacy-permission request, so a multi-save loop asks
+     *  (and toasts) once, not once per file. */
+    @Volatile
+    private var lastLegacyPermissionRequestAt = 0L
+
+    private fun requestLegacyWritePermission(context: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastLegacyPermissionRequestAt < 30_000L) return
+        lastLegacyPermissionRequestAt = now
+        // save() runs on background threads; permission dialogs and
+        // toasts belong on the main thread.
+        Handler(Looper.getMainLooper()).post {
+            try {
+                Toast.makeText(
+                    context,
+                    "Allow storage permission to save, then tap Save again",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (_: Throwable) {
+            }
+            try {
+                (context as? Activity)?.requestPermissions(
+                    arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    7101
+                )
+            } catch (_: Throwable) {
+                // Activity finishing etc. — the toast already told
+                // the user; the next Save tap asks again.
+            }
+        }
+    }
+
+    private fun saveViaFile(
+        context: Context, file: File, kind: Kind,
+        displayName: String, mime: String
+    ): Uri? {
         val base = when (kind) {
             Kind.VIDEO -> Environment.DIRECTORY_MOVIES
             Kind.IMAGE -> Environment.DIRECTORY_PICTURES
@@ -141,16 +205,46 @@ object MediaStoreSaver {
         val dest = File(dir, displayName)
         return try {
             file.copyTo(dest, overwrite = true)
-            // v0.1.260 (audit M-W4, same rule as the MediaStore
-            // path): a 0-byte copy of a non-empty source is a
-            // failure, not a save.
-            if (file.length() > 0 && dest.length() == 0L) {
+            // Same rule as the MediaStore path: a short/0-byte copy
+            // of a non-empty source is a failure, not a save, and
+            // the partial file is removed so it cannot be mistaken
+            // for the real result.
+            if (dest.length() != file.length()) {
                 runCatching { dest.delete() }
                 null
             } else {
-                Uri.fromFile(dest)
+                // Make it visible in Gallery/Files at once, like
+                // the MediaStore path does on Android 10+.
+                try {
+                    MediaScannerConnection.scanFile(
+                        context, arrayOf(dest.absolutePath),
+                        arrayOf(mime), null
+                    )
+                } catch (_: Throwable) {
+                }
+                // content:// via FileProvider (file_paths.xml lists
+                // the Femilaa public folders) — a file:// URI here
+                // threw FileUriExposedException when the saved file
+                // was shared or viewed. The fromFile fallback only
+                // runs if the provider cannot map the path, so a
+                // successful save is never reported as failed.
+                try {
+                    FileProvider.getUriForFile(
+                        context, "${context.packageName}.fileprovider", dest
+                    )
+                } catch (_: Throwable) {
+                    Uri.fromFile(dest)
+                }
             }
         } catch (_: Throwable) {
+            // Remove a partial copy, but never a previous complete
+            // save of the same name that this attempt could not
+            // even open (its length still matches the source).
+            runCatching {
+                if (dest.exists() && dest.length() != file.length()) {
+                    dest.delete()
+                }
+            }
             null
         }
     }

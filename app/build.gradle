@@ -18,8 +18,8 @@ android {
         // Latest: targets Android 16 (API 36), the newest stable Android.
         // Runs on newer Android versions too when they release.
         targetSdk = 36
-        versionCode = 338
-        versionName = "0.1.338"
+        versionCode = 339
+        versionName = "0.1.339"
     }
 
     buildTypes {
@@ -49,11 +49,18 @@ android {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.google.android.material:material:1.12.0")
+    // Audit 2026-12-20 library updates. Keep in sync with
+    // Hakunaa-build/resolve.py DIRECT (manual build). Ceilings are
+    // set by the toolchains: manual kotlinc 1.9.24 reads Kotlin
+    // metadata up to 2.0, the Gradle Kotlin plugin 2.0.21 reads
+    // up to 2.1, compileSdk is 36 — so e.g. CameraX 1.6.2/1.7.0
+    // (metadata 2.1/2.2) and core-ktx 1.18+ (metadata 2.1) wait
+    // until both compilers are upgraded together.
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("com.google.android.material:material:1.13.0")
     implementation("androidx.activity:activity-ktx:1.9.0")
-    implementation("androidx.fragment:fragment-ktx:1.8.2")
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.2")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
 
@@ -75,23 +82,35 @@ dependencies {
     // previews, Cutter, Crop and the result screens. v0.1.260
     // (audit H24): these were missing from build.gradle, so the
     // Gradle/AAB build (Play Store) failed — the manual build only
-    // worked because it uses pre-downloaded AARs. Version 1.4.1
+    // worked because it uses pre-downloaded AARs. Version 1.10.1
     // matches the manual build's artifacts.txt. exoplayer is the
     // player, ui is PlayerView, common is MediaItem/Player
     // (declared directly so a transitive change can't break it).
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
-    implementation("androidx.media3:media3-common:1.4.1")
+    implementation("androidx.media3:media3-exoplayer:1.10.1")
+    implementation("androidx.media3:media3-ui:1.10.1")
+    implementation("androidx.media3:media3-common:1.10.1")
 
     // PDF: Apache PDFBox on Android (merge, split, image to PDF).
+    // 2.0.27.0 is still the newest pdfbox-android release on
+    // Maven Central (checked 2026-12-20).
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // BouncyCastle: pdfbox-android's POM pins 1.72 (2022); these
+    // direct declarations force the current release (Gradle and
+    // the manual resolver both keep the highest version).
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.87")
+    implementation("org.bouncycastle:bcutil-jdk15to18:1.87")
 
     // Scanner: CameraX — live camera preview + capture inside the
     // app (a professional scanner shows the document live, not the
     // system camera app). PreviewView + ImageCapture + ImageAnalysis
-    // for real-time document edge detection.
-    implementation("androidx.camera:camera-core:1.3.4")
-    implementation("androidx.camera:camera-camera2:1.3.4")
-    implementation("androidx.camera:camera-lifecycle:1.3.4")
-    implementation("androidx.camera:camera-view:1.3.4")
+    // for real-time document edge detection. 1.5.3: newest release
+    // both compilers accept (see ceiling note above); its native
+    // libs are 16 KB page aligned (LOAD align 0x4000, verified
+    // with readelf) where 1.3.4 was 4 KB only (0x1000) and would
+    // fail on 16 KB devices.
+    implementation("androidx.camera:camera-core:1.5.3")
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
 }

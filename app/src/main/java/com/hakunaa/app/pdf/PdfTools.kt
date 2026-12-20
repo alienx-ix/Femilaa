@@ -240,19 +240,41 @@ object PdfTools {
         return replaced
     }
 
-    /** Identity of an image: dimensions + colour + filter + SHA-256
-     *  of the raw stored bytes. Two identical images hash identically. */
+    /** Identity of an image: every rendering-relevant dictionary
+     *  entry (dimensions, colour space incl. ICC profile bytes,
+     *  Decode array, ImageMask, SMask / Mask transparency, intent,
+     *  interpolation, filter + decode parms) plus SHA-256 of the
+     *  decoded image bytes. Two images merge only when ALL of
+     *  that matches — identical pixels with different transparency
+     *  or colour handling must never share one copy. Null (skip
+     *  dedup) on any failure or external-file stream. */
     private fun imageIdentityKey(stream: COSStream): String? {
         return try {
-            val w = stream.getInt(COSName.WIDTH)
-            val h = stream.getInt(COSName.HEIGHT)
-            val bpc = stream.getInt(COSName.BITS_PER_COMPONENT)
-            val cs = stream.getNameAsString(COSName.COLORSPACE) ?: ""
-            val filter = stream.filters?.toString() ?: ""
-            // (L-6): stream the hash in 8 KB chunks — the old
-            // code loaded the image's full raw bytes with
-            // readBytes() just to hash them. Same bytes in, same
-            // digest out, so dedup behaviour is unchanged.
+            // External-file streams (/F) hold no bytes here; never
+            // guess their identity.
+            if (stream.getDictionaryObject("F") != null) return null
+            val sb = StringBuilder()
+            // Full names and the inline-image abbreviations both
+            // occur in real files (/Width or /W, /ColorSpace or
+            // /CS, ...), so read each entry under either name.
+            val entries = listOf(
+                "Width" to "W", "Height" to "H",
+                "BitsPerComponent" to "BPC", "ColorSpace" to "CS",
+                "Decode" to "D", "ImageMask" to "IM",
+                "SMask" to "SMask", "Mask" to "Mask",
+                "Intent" to "Intent", "Interpolate" to "I",
+                "Filter" to "Filter", "DecodeParms" to "DP",
+                "Alternates" to "Alternates"
+            )
+            for ((full, abbrev) in entries) {
+                val value = stream.getDictionaryObject(full)
+                    ?: stream.getDictionaryObject(abbrev)
+                sb.append(full).append('=')
+                sb.append(cosIdentity(value, 0) ?: return null)
+                sb.append('|')
+            }
+            // Hash the decoded bytes in 8 KB chunks — never load
+            // the image's full bytes just to hash them.
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             var rawSize = 0L
             stream.createInputStream().use { inp ->
@@ -265,7 +287,92 @@ object PdfTools {
                 }
             }
             val hex = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-            "$w|$h|$bpc|$cs|$filter|$rawSize|$hex"
+            sb.append(rawSize).append('|').append(hex)
+            sb.toString()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Canonical text identity of a COS value, recursing into
+     *  arrays, dictionaries and streams (an SMask / Mask / ICC
+     *  profile stream contributes its own dictionary entries and
+     *  a hash of its decoded bytes). Null when too deep or
+     *  unreadable — the caller then skips dedup for that image,
+     *  which is always safe. Dictionary entries that do not
+     *  affect rendering (Length, Metadata, StructParents, OC,
+     *  PieceInfo, ...) are excluded so true duplicates with
+     *  different bookkeeping still merge; every other entry is
+     *  included, so an unrecognised rendering key can only ever
+     *  prevent a merge, never cause a wrong one. */
+    private fun cosIdentity(
+        value: com.tom_roush.pdfbox.cos.COSBase?,
+        depth: Int
+    ): String? {
+        if (value == null) return "-"
+        if (depth > 6) return null
+        return try {
+            when (value) {
+                is com.tom_roush.pdfbox.cos.COSObject ->
+                    cosIdentity(value.getObject(), depth + 1)
+                is COSStream -> {
+                    if (value.getDictionaryObject("F") != null) return null
+                    val sb = StringBuilder("stream{")
+                    val skip = setOf(
+                        "Length", "Length1", "Metadata", "StructParent",
+                        "StructParents", "OC", "PieceInfo", "ID",
+                        "LastModified", "Name"
+                    )
+                    for (name in value.keySet().sortedBy { it.getName() }) {
+                        if (name.getName() in skip) continue
+                        sb.append(name.getName()).append('=')
+                        sb.append(
+                            cosIdentity(value.getDictionaryObject(name), depth + 1)
+                                ?: return null
+                        )
+                        sb.append(';')
+                    }
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    var size = 0L
+                    value.createInputStream().use { inp ->
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n <= 0) break
+                            digest.update(buf, 0, n)
+                            size += n
+                        }
+                    }
+                    val hex = digest.digest()
+                        .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+                    sb.append("bytes=").append(size).append(':').append(hex)
+                    sb.append('}')
+                    sb.toString()
+                }
+                is COSDictionary -> {
+                    val sb = StringBuilder("dict{")
+                    for (name in value.keySet().sortedBy { it.getName() }) {
+                        sb.append(name.getName()).append('=')
+                        sb.append(
+                            cosIdentity(value.getDictionaryObject(name), depth + 1)
+                                ?: return null
+                        )
+                        sb.append(';')
+                    }
+                    sb.append('}')
+                    sb.toString()
+                }
+                is com.tom_roush.pdfbox.cos.COSArray -> {
+                    val sb = StringBuilder("array[")
+                    for (item in value) {
+                        sb.append(cosIdentity(item, depth + 1) ?: return null)
+                        sb.append(';')
+                    }
+                    sb.append(']')
+                    sb.toString()
+                }
+                else -> value.javaClass.simpleName + ":" + value.toString()
+            }
         } catch (_: Throwable) {
             null
         }

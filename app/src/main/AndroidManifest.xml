@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
@@ -7,21 +8,48 @@
          "compress is running" notification actually shows. Without
          it the Multi Compress notification never appeared. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Audit 2026-12-20: Media3 declares ACCESS_NETWORK_STATE for
+         network-type detection, but Femilaa is fully offline and
+         only plays local files (ExoPlayer treats the missing
+         permission as "network type unknown"). Remove it so the
+         app does not carry a permission it never uses. The
+         manual build's manifest merger honours this too
+         (build.py merge_library_manifests). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="remove" />
+    <!-- Same audit: media3-exoplayer 1.10.1 (updated from 1.4.1)
+         newly declares WAKE_LOCK for ExoPlayer wake mode, which
+         Femilaa never enables (no setWakeMode call; local preview
+         playback only). Remove it so the library update does not
+         add a permission the app never uses. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"
+        tools:node="remove" />
+    <!-- Android 7-9 only (maxSdkVersion 28): saving results into
+         the public Pictures/Movies/Documents Femilaa folders needs
+         this on old Android; Android 10+ uses MediaStore and never
+         asks. Requested at save time only (MediaStoreSaver). -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:name="com.hakunaa.app.core.FemilaaApp"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_icon_prism"
         android:roundIcon="@mipmap/ic_icon_prism_round"
         android:extractNativeLibs="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Femilaa">
+        <!-- exported=false: the launcher entry points are the
+             activity-aliases below (app-icon picker); MainActivity
+             itself has no intent-filter and is only opened by
+             explicit in-app intents, which work either way. -->
         <activity
             android:name="com.hakunaa.app.MainActivity"
-            android:exported="true" />
+            android:exported="false" />
         <activity-alias
             android:name="com.femilaa.app.MainActivityPrism"
             android:targetActivity="com.hakunaa.app.MainActivity"
@@ -103,8 +131,6 @@
         <activity android:name="com.hakunaa.app.image.ImageToPdfActivity" android:exported="false"
             android:screenOrientation="portrait" />
         <activity android:name="com.hakunaa.app.image.ImageEditActivity" android:exported="false"
-            android:screenOrientation="portrait" />
-        <activity android:name="com.hakunaa.app.video.VideoCompressActivity" android:exported="false"
             android:screenOrientation="portrait" />
         <activity android:name="com.hakunaa.app.video.VideoToolsActivity" android:exported="false"
             android:screenOrientation="portrait" />

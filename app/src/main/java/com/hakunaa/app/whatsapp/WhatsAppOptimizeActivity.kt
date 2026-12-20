@@ -1,13 +1,16 @@
 package com.hakunaa.app.whatsapp
 
+import android.Manifest
 import android.app.Dialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +30,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -285,6 +289,43 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
     }
     private val pickPdf = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { onPicked(it, Kind.PDF) }
+    }
+
+    // Audit 2026-12-20: POST_NOTIFICATIONS was only ever requested
+    // in Video Tools, so a user whose first encode was WhatsApp
+    // Optimize never saw the "Optimizing…" notification on
+    // Android 13+ (silently suppressed). Same pattern as
+    // VideoToolsActivity.requestCompressNotifPermission: ask at
+    // encode start, ignore the result either way — denying never
+    // blocks or changes the encode, the foreground service still
+    // runs, only its notification stays hidden. On grant, re-start
+    // the service so the notification actually posts (the first
+    // post was dropped while the dialog was up); the guards keep
+    // a stale notification from outliving a finished/cancelled run.
+    private val notifPermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted && optimizing && !cancelRequested &&
+                pickedKind == Kind.VIDEO
+            ) {
+                try {
+                    WhatsAppOptimizeService.start(
+                        this, "Optimizing video for WhatsApp…"
+                    )
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+    private fun requestNotifPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        ) return
+        try {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -814,7 +855,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                     // green is bright there; white on it would
                     // wash out).
                     backgroundTintList = ColorStateList.valueOf(
-                        AppTheme.pick(accent, Color.parseColor("#128C7E"))
+                        AppTheme.pick(accent, Color.parseColor("#118477"))
                     )
                 } else {
                     setTextColor(accent)
@@ -1349,6 +1390,11 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         val out = File(cacheDir, "femilaa_wa_video_${System.currentTimeMillis()}.mp4")
         encodeOutFile = out
         markEncodeOutIfExists()
+        // Audit 2026-12-20: ask for POST_NOTIFICATIONS here (the
+        // only WhatsApp flow with a notification) — no-op once
+        // granted or on Android < 13, deny = encode continues
+        // without the notification, never blocked.
+        requestNotifPermission()
         try {
             WhatsAppOptimizeService.start(this, "Optimizing video for WhatsApp…")
         } catch (_: Throwable) {
@@ -1424,6 +1470,11 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         val args = mutableListOf<String>()
         args += "-y"
         args += "-i"; args += file.absolutePath
+        // Strip source metadata (title / location / dates) and
+        // chapters. Rotation is baked in by FFmpeg autorotate on
+        // decode, so no rotation tag is needed in the output.
+        args += "-map_metadata"; args += "-1"
+        args += "-map_chapters"; args += "-1"
         // First video stream + audio if present (optional map:
         // a silent video encodes fine instead of failing).
         args += "-map"; args += "0:v:0"

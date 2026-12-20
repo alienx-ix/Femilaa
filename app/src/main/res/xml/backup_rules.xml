@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v0.1.260 (audit L-C4): allowBackup is true with no rules, so
-     cache / unsaved files could be backed up to the user's Google
-     account. Exclude the app cache dir (root domain: the cache
-     directory lives under the app's private root). NOTE: Android
-     already excludes getCacheDir() from Auto Backup by default,
-     so this is explicit defence-in-depth, not a behaviour change
-     for cache files — it documents the intent and covers the
-     cache dir even if the platform default ever changes. -->
+<!-- Legacy Auto Backup rules (Android 11 and older; Android 12+
+     uses data_extraction_rules.xml — keep both in sync).
+     Settings and favourites (shared preferences) may be backed up,
+     but private user content must NEVER be backed up:
+       - the saved signature image (archived_signature.png),
+       - scanner / book-scanner drafts (they list the user's
+         scanned page files),
+       - crash reports (files/crash/, kept on-device only),
+       - the cache (unsaved tool results; Android already excludes
+         getCacheDir() by default, this is explicit defence). -->
 <full-backup-content>
+    <exclude domain="file" path="archived_signature.png" />
+    <exclude domain="file" path="scanner_draft.txt" />
+    <exclude domain="file" path="book_draft.txt" />
+    <exclude domain="file" path="crash/" />
     <exclude domain="root" path="cache/" />
 </full-backup-content>

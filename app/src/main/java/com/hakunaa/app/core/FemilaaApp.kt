@@ -20,7 +20,10 @@ import java.util.Locale
  * (which runs before Application.onCreate, so even a crash in another
  * startup component is caught) and once from [onCreate] as a backup.
  * On an unexpected error it:
- *  1. writes the full crash report to Download/Femilaa/, and
+ *  1. writes the full crash report to app-private storage
+ *     (files/crash/, excluded from backup/transfer, auto-deleted
+ *     after 7 days, at most 5 kept — never uploaded, the app has
+ *     no Internet permission), and
  *  2. opens [CrashReportActivity] (a plain screen, no Material) showing
  *     the exact error, so the user can screenshot it and tell us.
  * It deliberately does NOT restart the home screen — the restart loop
@@ -62,6 +65,13 @@ class FemilaaApp : Application() {
             } catch (_: Throwable) {
                 // Font stamping will fail without it, but the app must
                 // still start.
+            }
+            // Housekeeping: drop crash reports older than 7 days /
+            // beyond the newest 5, even if the app never crashes
+            // again. Cheap (one small private folder listing).
+            try {
+                pruneCrashLogs(app)
+            } catch (_: Throwable) {
             }
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
@@ -113,17 +123,36 @@ class FemilaaApp : Application() {
                 appendLine()
                 append(detail)
             }
-            val file = File(app.cacheDir, "crash-log-$stamp.txt").apply {
-                writeText(report)
+            // App-private only: files/crash/crash-log-*.txt. The
+            // old Download/Femilaa copy stayed in shared storage
+            // forever, visible to every app with storage access.
+            // The crash screen (screenshot flow) is unchanged; this
+            // copy exists so the report survives the screen being
+            // dismissed, and pruneCrashLogs caps its lifetime.
+            val dir = File(app.filesDir, "crash").apply { mkdirs() }
+            File(dir, "crash-log-$stamp.txt").writeText(report)
+            pruneCrashLogs(app)
+        }
+
+        /** Keep at most the newest 5 crash reports and none older
+         *  than 7 days. Also removes the old cache-root copies
+         *  written by earlier versions. */
+        private fun pruneCrashLogs(app: Context) {
+            val cutoff = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+            val dir = File(app.filesDir, "crash")
+            val logs = dir.listFiles { f ->
+                f.isFile && f.name.startsWith("crash-log-")
+            }?.sortedByDescending { it.lastModified() } ?: emptyList()
+            logs.forEachIndexed { index, log ->
+                if (index >= 5 || log.lastModified() < cutoff) {
+                    runCatching { log.delete() }
+                }
             }
-            // Visible in the Files app: Download/Femilaa/crash-log-*.txt
-            // (text/plain — the earlier build saved the .txt as
-            // application/pdf and MediaStore silently dropped it).
-            // Fall back to Documents if Downloads fails.
-            val saved = MediaStoreSaver.save(app, file, MediaStoreSaver.Kind.LOG, file.name)
-            if (saved == null) {
-                MediaStoreSaver.save(app, file, MediaStoreSaver.Kind.DOCUMENT, file.name)
-            }
+            // Pre-private-storage versions left crash-log-*.txt in
+            // the cache root; they are not needed any more.
+            app.cacheDir?.listFiles { f ->
+                f.isFile && f.name.startsWith("crash-log-")
+            }?.forEach { runCatching { it.delete() } }
         }
     }
 }

@@ -30,42 +30,42 @@
     <!-- Green accent for WhatsApp Optimize (v0.1.192 redesign) —
          WhatsApp brand green + dark, light card background. -->
     <color name="whatsapp_green">#25D366</color>
-    <color name="whatsapp_green_dark">#128C7E</color>
+    <color name="whatsapp_green_dark">#118477</color>
     <color name="whatsapp_green_bg">#E9F9EF</color>
     <color name="femilaa_warning_bg">#FEF3C7</color>
     <color name="femilaa_warning_text">#92400E</color>
     <color name="image_card_bg">#EFF8F4</color>
     <color name="femilaa_progress_track">#E3EAF2</color>
 
-    <!-- WhatsApp Optimize entire redesign (Light): minimal white cards, neon-lite green borders, identity #128C7E. -->
+    <!-- WhatsApp Optimize entire redesign (Light): minimal white cards, neon-lite green borders, identity #118477 (darkened from #128C7E: white/green 4.14:1 -> 4.57:1). -->
     <color name="wa_page">#F8FAF8</color>
     <color name="wa_card">#FFFFFF</color>
     <color name="wa_card_stroke">#C8E6D5</color>
     <color name="wa_limits_bg">#FFFFFF</color>
     <color name="wa_limits_stroke">#C8E6D5</color>
-    <color name="wa_accent">#128C7E</color>
-    <color name="wa_accent_filled">#128C7E</color>
+    <color name="wa_accent">#118477</color>
+    <color name="wa_accent_filled">#118477</color>
     <color name="wa_chip_bg">#E0F2E7</color>
     <color name="wa_tile_video">#E0F2E7</color>
     <color name="wa_tile_photo">#E0F2E7</color>
     <color name="wa_tile_pdf">#E0F2E7</color>
-    <color name="wa_icon_video">#128C7E</color>
-    <color name="wa_icon_photo">#128C7E</color>
-    <color name="wa_icon_pdf">#128C7E</color>
+    <color name="wa_icon_video">#118477</color>
+    <color name="wa_icon_photo">#118477</color>
+    <color name="wa_icon_pdf">#118477</color>
     <color name="wa_cancel">#D32F2F</color>
     <color name="wa_divider">#B9DCC7</color>
     <color name="wa_progress_track">#E1EDE5</color>
-    <color name="wa_share_filled">#128C7E</color>
-    <color name="wa_save_text">#128C7E</color>
-    <color name="wa_bar_video">#128C7E</color>
-    <color name="wa_bar_photo">#128C7E</color>
-    <color name="wa_bar_pdf">#128C7E</color>
+    <color name="wa_share_filled">#118477</color>
+    <color name="wa_save_text">#118477</color>
+    <color name="wa_bar_video">#118477</color>
+    <color name="wa_bar_photo">#118477</color>
+    <color name="wa_bar_pdf">#118477</color>
     <color name="wa_benefit_video_bg">#E0F2E7</color>
-    <color name="wa_benefit_video_text">#128C7E</color>
+    <color name="wa_benefit_video_text">#118477</color>
     <color name="wa_benefit_photo_bg">#E0F2E7</color>
-    <color name="wa_benefit_photo_text">#128C7E</color>
+    <color name="wa_benefit_photo_text">#118477</color>
     <color name="wa_benefit_pdf_bg">#E0F2E7</color>
-    <color name="wa_benefit_pdf_text">#128C7E</color>
+    <color name="wa_benefit_pdf_text">#118477</color>
     <color name="wa_chevron_bg">#E0F2E7</color>
     <color name="wa_preview_bg">#22313A</color>
     <color name="wa_pick_stroke">#7FC8A0</color>

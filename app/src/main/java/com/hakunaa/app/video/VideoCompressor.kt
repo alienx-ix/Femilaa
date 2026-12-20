@@ -86,6 +86,13 @@ object VideoCompressor {
     ): Array<String> {
         val args = mutableListOf<String>()
         args += "-i"; args += inputPath
+        // Strip source metadata (title / location / dates) and
+        // chapters from the output. Rotation is safe: FFmpeg
+        // autorotates on decode, so re-encodes bake it into the
+        // pixels (verified: 320x240 + rotate -> 240x320, no
+        // rotation tag left to lose).
+        args += "-map_metadata"; args += "-1"
+        args += "-map_chapters"; args += "-1"
         args += "-c:v"; args += "libx264"
         args += "-crf"; args += crf.toString()
         args += "-pix_fmt"; args += "yuv420p"
@@ -131,6 +138,13 @@ object VideoCompressor {
     ): Array<String> {
         val args = mutableListOf<String>()
         args += "-i"; args += inputPath
+        // Strip source metadata (title / location / dates) and
+        // chapters from the output. Rotation is safe: FFmpeg
+        // autorotates on decode, so re-encodes bake it into the
+        // pixels (verified: 320x240 + rotate -> 240x320, no
+        // rotation tag left to lose).
+        args += "-map_metadata"; args += "-1"
+        args += "-map_chapters"; args += "-1"
         args += "-c:v"; args += "libx264"
         args += "-crf"; args += crf.toString()
         args += "-pix_fmt"; args += "yuv420p"
@@ -226,6 +240,13 @@ object VideoCompressor {
     ): Array<String> {
         val args = mutableListOf<String>()
         args += "-i"; args += inputPath
+        // Strip source metadata (title / location / dates) and
+        // chapters from the output. Rotation is safe: FFmpeg
+        // autorotates on decode, so re-encodes bake it into the
+        // pixels (verified: 320x240 + rotate -> 240x320, no
+        // rotation tag left to lose).
+        args += "-map_metadata"; args += "-1"
+        args += "-map_chapters"; args += "-1"
         args += "-c:v"; args += codec.ffmpegName
         // "-preset" ONLY when the caller passes one (v0.1.220:
         // Multi's SPEED option). Empty preset = NO "-preset" flag,
@@ -288,6 +309,13 @@ object VideoCompressor {
     ): Array<String> {
         val args = mutableListOf<String>()
         args += "-i"; args += inputPath
+        // Strip source metadata (title / location / dates) and
+        // chapters from the output. Rotation is safe: FFmpeg
+        // autorotates on decode, so re-encodes bake it into the
+        // pixels (verified: 320x240 + rotate -> 240x320, no
+        // rotation tag left to lose).
+        args += "-map_metadata"; args += "-1"
+        args += "-map_chapters"; args += "-1"
         args += "-c:v"; args += format.videoCodec
         if (format.videoCodec == "libx264") {
             // No "-preset": libx264's default "medium" compresses better
@@ -319,6 +347,9 @@ object VideoCompressor {
     fun buildMp3Command(inputPath: String, outputPath: String): Array<String> {
         return arrayOf(
             "-i", inputPath,
+            // Strip source metadata + chapters (see buildCommand).
+            "-map_metadata", "-1",
+            "-map_chapters", "-1",
             "-vn",
             "-c:a", "libmp3lame",
             "-b:a", "192k",

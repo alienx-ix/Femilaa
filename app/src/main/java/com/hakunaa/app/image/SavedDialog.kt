@@ -3,6 +3,7 @@ package com.hakunaa.app.image
 import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -48,6 +49,25 @@ object SavedDialog {
         // as WhatsAppOptimizeActivity, here on the passed activity.
         if (activity.isDestroyed || activity.isFinishing) return
         val density = activity.resources.displayMetrics.density
+        // Contrast (audit): white text on the raw teal #00BFA5 is
+        // 2.33:1 (Dark #11B7A0: 2.53:1) and on PDF blue #1E88E5
+        // 3.68:1 (Dark #71A4F4: 2.52:1) — below 4.5:1. The filled
+        // check circle / Done button use a minimally darkened
+        // same-hue accent (white on it: 4.56–4.60:1). Outline
+        // Open/Share text uses that darkened accent in Light (on
+        // white) and keeps the bright accent in Dark (on the dark
+        // surface: 6.78:1 teal / 6.79:1 blue).
+        val accent = activity.getColor(accentRes)
+        val filledAccent = if (accentRes == R.color.femilaa_blue) {
+            com.hakunaa.app.core.AppTheme.pick(
+                Color.parseColor("#1B78CB"), Color.parseColor("#5276B0")
+            )
+        } else {
+            com.hakunaa.app.core.AppTheme.pick(
+                Color.parseColor("#008573"), Color.parseColor("#0C8474")
+            )
+        }
+        val outlineAccent = com.hakunaa.app.core.AppTheme.pick(filledAccent, accent)
         val dialog = com.hakunaa.app.core.AppTheme.dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -79,7 +99,7 @@ object SavedDialog {
             setTextColor(activity.getColor(android.R.color.white))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(activity.getColor(accentRes))
+                setColor(filledAccent)
             }
             layoutParams = LinearLayout.LayoutParams(
                 (48 * density).toInt(), (48 * density).toInt()
@@ -173,11 +193,11 @@ object SavedDialog {
                 }
                 if (filled) {
                     setTextColor(activity.getColor(android.R.color.white))
-                    backgroundTintList = ColorStateList.valueOf(activity.getColor(accentRes))
+                    backgroundTintList = ColorStateList.valueOf(filledAccent)
                 } else {
-                    setTextColor(activity.getColor(accentRes))
+                    setTextColor(outlineAccent)
                     backgroundTintList = ColorStateList.valueOf(activity.getColor(R.color.femilaa_surface))
-                    strokeColor = ColorStateList.valueOf(activity.getColor(accentRes))
+                    strokeColor = ColorStateList.valueOf(outlineAccent)
                     strokeWidth = (1 * density).toInt()
                 }
             }

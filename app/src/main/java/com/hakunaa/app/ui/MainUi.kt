@@ -912,12 +912,24 @@ fun Context.buildMainBottomNav(
                 layoutParams = FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER)
             })
         })
-        cell.addView(textView("Scanner", 12f, Color.parseColor("#0277BD"), bold = true).apply {
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(4) }
-        })
+        // Contrast (audit): #0277BD on the Dark nav surface
+        // #171C22 was 3.57:1; the Dark label lightens (same hue)
+        // to #268BC7 = 4.57:1. Light keeps #0277BD (4.80:1).
+        cell.addView(
+            textView(
+                "Scanner", 12f,
+                AppTheme.pick(
+                    Color.parseColor("#0277BD"), Color.parseColor("#268BC7")
+                ),
+                bold = true
+            ).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+        )
         return cell
     }
 

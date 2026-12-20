@@ -23,7 +23,9 @@ class CrashReportActivity : Activity() {
         super.onCreate(savedInstanceState)
         val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "No details captured."
         val text = TextView(this).apply {
-            text = "Femilaa crashed. Please screenshot this screen and send it.\n\n$detail"
+            text = "Femilaa crashed. Please screenshot this screen and send it.\n\n" +
+                "A copy of this report is kept privately inside the app " +
+                "and auto-deleted after 7 days. It is not uploaded.\n\n$detail"
             textSize = 14f
             // Dark: deep-amber page + light text (black-on-yellow
             // identity kept exact in Light; white-on-yellow would

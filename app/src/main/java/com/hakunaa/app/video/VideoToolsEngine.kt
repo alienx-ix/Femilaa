@@ -307,6 +307,14 @@ object VideoToolsEngine {
         val args = mutableListOf<String>()
         args += "-i"
         args += inputPath
+        // Strip source metadata (title / location / dates) and
+        // chapters. Rotation is safe: re-encodes bake it in via
+        // FFmpeg autorotate; stream-copy paths keep the display
+        // matrix, which is not metadata (verified with ffprobe).
+        args += "-map_metadata"
+        args += "-1"
+        args += "-map_chapters"
+        args += "-1"
         if (format.isGif) {
             // GIF: no audio, 12 fps, 480px wide (keeps the file
             // small; resolution choice does not apply to GIF).
@@ -400,6 +408,14 @@ object VideoToolsEngine {
         val args = mutableListOf<String>()
         args += "-i"
         args += inputPath
+        // Strip source metadata (title / location / dates) and
+        // chapters. Rotation is safe: re-encodes bake it in via
+        // FFmpeg autorotate; stream-copy paths keep the display
+        // matrix, which is not metadata (verified with ffprobe).
+        args += "-map_metadata"
+        args += "-1"
+        args += "-map_chapters"
+        args += "-1"
         args += "-vn"
         args += "-c:a"
         args += format.codec
@@ -443,6 +459,10 @@ object VideoToolsEngine {
             "-ss", (startMs / 1000.0).toString(),
             "-to", (endMs / 1000.0).toString(),
             "-i", inputPath,
+            // Strip metadata + chapters; stream copy keeps the
+            // rotation display matrix (not metadata, verified).
+            "-map_metadata", "-1",
+            "-map_chapters", "-1",
             "-c", "copy",
             // v0.1.261 (user phone test 2026-12-04): stream-copy cuts
             // sometimes played with no audio and froze. Root cause:
@@ -496,6 +516,14 @@ object VideoToolsEngine {
         val args = mutableListOf<String>()
         args += "-i"
         args += inputPath
+        // Strip source metadata (title / location / dates) and
+        // chapters. Rotation is safe: re-encodes bake it in via
+        // FFmpeg autorotate; stream-copy paths keep the display
+        // matrix, which is not metadata (verified with ffprobe).
+        args += "-map_metadata"
+        args += "-1"
+        args += "-map_chapters"
+        args += "-1"
         args += "-vf"
         args += "crop=$cropW:$cropH:$x:$y"
         args += "-c:v"
@@ -544,6 +572,8 @@ object VideoToolsEngine {
         return arrayOf(
             "-ss", (timeMs / 1000.0).toString(),
             "-i", inputPath,
+            "-map_metadata", "-1",
+            "-map_chapters", "-1",
             "-frames:v", "1",
             "-q:v", "2",
             outputJpg
@@ -586,6 +616,8 @@ object VideoToolsEngine {
             val pattern = File(outputDir, "thumb_%03d.jpg").absolutePath
             val argv = arrayOf(
                 "-i", inputPath,
+                "-map_metadata", "-1",
+                "-map_chapters", "-1",
                 "-vf", "fps=${"%.4f".format(fps)},scale=160:-1",
                 "-q:v", "5",
                 pattern
@@ -611,6 +643,10 @@ object VideoToolsEngine {
         return arrayOf(
             "-i", inputPath,
             "-i", coverJpg,
+            // Strip metadata + chapters; stream copy keeps the
+            // rotation display matrix (not metadata, verified).
+            "-map_metadata", "-1",
+            "-map_chapters", "-1",
             "-map", "0",
             "-map", "1",
             "-c", "copy",
@@ -686,6 +722,14 @@ object VideoToolsEngine {
         val args = mutableListOf<String>()
         args += "-i"
         args += inputPath
+        // Strip source metadata (title / location / dates) and
+        // chapters. Rotation is safe: re-encodes bake it in via
+        // FFmpeg autorotate; stream-copy paths keep the display
+        // matrix, which is not metadata (verified with ffprobe).
+        args += "-map_metadata"
+        args += "-1"
+        args += "-map_chapters"
+        args += "-1"
         val filter = advancedVideoFilter(opts)
         if (filter.isNotEmpty()) {
             args += "-vf"

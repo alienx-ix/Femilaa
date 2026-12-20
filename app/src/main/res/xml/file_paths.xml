@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Share optimized files straight from the cache (WhatsApp
-         Optimize result screen) without saving them first. -->
+    <!-- Share / view unsaved results straight from the cache
+         (WhatsApp Optimize, PDF preview, Files tab) without saving
+         them first. Tool outputs are written directly in the cache
+         root (femilaa_*, export_*, dl_* ...) and in cache/pdf/, so
+         the cache root is the narrowest path that covers the real
+         usages - narrowing to a subfolder would break share/view
+         for every tool. The provider itself is exported=false and
+         a URI is only granted when the user taps Share/View. -->
     <cache-path name="cache" path="." />
+    <!-- Android 7-9 saves land in the public Femilaa folders;
+         MediaStoreSaver returns a FileProvider URI for them
+         (never a file:// URI, which throws FileUriExposedException
+         when shared/viewed). Only Femilaa's own folders are
+         exposed, nothing else on shared storage. -->
+    <external-path name="saved_pictures" path="Pictures/Femilaa/" />
+    <external-path name="saved_movies" path="Movies/Femilaa/" />
+    <external-path name="saved_documents" path="Documents/Femilaa/" />
+    <external-path name="saved_music" path="Music/Femilaa/" />
+    <external-path name="saved_downloads" path="Download/Femilaa/" />
 </paths>
