@@ -237,7 +237,8 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    /** Splash Candy Pop fix (v0.1.345; timing v0.1.346): ONE
+    /** Splash Candy Pop fix (v0.1.345; timing v0.1.346;
+     *  size/weight/fade v0.1.347): ONE
      *  full-screen canvas
      *  view draws the current selected icon, the lowercase
      *  heavy-italic "femilaa" wordmark (all letters one colour)
@@ -250,7 +251,13 @@ class MainActivity : AppCompatActivity() {
      *  shift the centre. Light #F6F7F9 / Dark #0F1216 matched
      *  window + system-splash backgrounds: no white flash.
      *  Timeline 1.30s: icon grow/fade, word fade/rise, hold,
-     *  smooth crossfade into the already-built Home. Cold
+     *  then the WHOLE splash (background + icon + shadow +
+     *  wordmark) fades as ONE composited layer into the
+     *  already-built Home, so the dark centre icon can never
+     *  linger as a ghost (v0.1.346 faded each element over
+     *  Home separately, which over-weighted the icon).
+     *  Icon/wordmark 12% smaller, wordmark letters lighter
+     *  (same Candy artwork, heart/sparkles unchanged). Cold
      *  launcher entry only (caller checks savedInstanceState +
      *  ACTION_MAIN); taps consumed; Back exits. */
     private fun showSplash(root: FrameLayout) {
@@ -346,6 +353,10 @@ class MainActivity : AppCompatActivity() {
             null
         }
         private val wordPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        // Fade-out layer (v0.1.347): the whole splash is drawn
+        // opaque into this layer and the layer alpha alone
+        // crossfades into Home — one uniform invisible fade.
+        private val layerPaint = Paint()
 
         fun setTime(ms: Float) {
             timeMs = ms
@@ -370,22 +381,34 @@ class MainActivity : AppCompatActivity() {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            // Timeline (v0.1.346, total 1.30s): icon 0-560,
-            // word 170-690, hold to 820, smooth crossfade out
-            // 820-1300 (480ms, smootherstep) into Home beneath.
+            // Timeline (total 1.30s): icon 0-560, word
+            // 170-690, hold to 820, smooth fade-out 820-1300
+            // (480ms, smootherstep) into Home beneath.
             val outAlpha = if (timeMs <= 820f) 1f
                 else 1f - smooth((timeMs - 820f) / 480f)
+            if (outAlpha <= 0f) return // fully invisible
+            // ONE layer for background + icon + shadow + word:
+            // composited opaque first, then faded uniformly.
+            // (Per-element alpha over Home left the dark icon
+            // and its shadow visibly darker than everything
+            // else mid-fade — the v0.1.346 ghost.)
+            layerPaint.alpha = (255f * outAlpha + 0.5f).toInt()
+                .coerceIn(0, 255)
+            val layer = canvas.saveLayer(0f, 0f, w, h, layerPaint)
             bgPaint.color = bg
-            bgPaint.alpha = (255 * outAlpha).toInt()
+            bgPaint.alpha = 255
             canvas.drawRect(0f, 0f, w, h, bgPaint)
 
             val iconT = ease(timeMs / 560f)
             val wordT = ease((timeMs - 170f) / 520f)
-            val grow = 1f + 0.04f * (1f - outAlpha)
+            val grow = 1f + 0.025f * (1f - outAlpha)
 
             // Candy-final proportions (1080-wide approved image):
-            // icon 278, gap 62, wordmark artwork 781x180.
-            val unit = minOf(w / 1080f, px(110f) / 278f)
+            // icon 278, gap 62, wordmark artwork 781x180,
+            // scaled 0.88 (v0.1.347: icon and name a bit
+            // smaller, professional size; on a 360dp screen
+            // icon ~82dp, wordmark ~229dp wide, no clipping).
+            val unit = minOf(w / 1080f, px(110f) / 278f) * 0.88f
             val iconSize = 278f * unit
             val gap = 62f * unit
             val wordW = 781f * unit
@@ -400,7 +423,7 @@ class MainActivity : AppCompatActivity() {
             val s = iconSize * (0.78f + 0.22f * iconT)
             val iconRect = RectF(cx - s / 2f, blockTop + (iconSize - s) / 2f,
                 cx + s / 2f, blockTop + (iconSize + s) / 2f)
-            val iconAlpha = (255 * iconT * outAlpha).toInt()
+            val iconAlpha = (255 * iconT).toInt()
             shadowPaint.alpha = iconAlpha
             canvas.drawRoundRect(iconRect, px(22f) * s / iconSize,
                 px(22f) * s / iconSize, shadowPaint)
@@ -421,7 +444,7 @@ class MainActivity : AppCompatActivity() {
             if (wm != null) {
                 val rise = 14f * unit * (1f - wordT)
                 val top = blockTop + iconSize + gap + rise
-                wordPaint.alpha = (255 * wordT * outAlpha).toInt()
+                wordPaint.alpha = (255 * wordT).toInt()
                 canvas.drawBitmap(
                     wm, null,
                     RectF(cx - wordW / 2f, top, cx + wordW / 2f, top + wordH),
@@ -429,6 +452,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             canvas.restore()
+            canvas.restoreToCount(layer)
         }
     }
 
@@ -567,13 +591,14 @@ class MainActivity : AppCompatActivity() {
         val tall = heightDp >= 780
 
         // Title only (user correction: no version text on Home;
-        // version stays in Profile). v0.1.346: exact splash
-        // Candy Pop wordmark artwork (lowercase heavy-italic
-        // "femilaa" + pink heart/sparkles), Light/Dark variants,
-        // so Home matches the splash font/heart exactly.
-        // 34dp tall x 148dp wide (781x180 artwork ratio) keeps
-        // the old 24sp heading scale and fits a 360dp screen
-        // inside the side padding with room to spare.
+        // version stays in Profile). Exact splash Candy Pop
+        // wordmark artwork (lowercase italic "femilaa" + pink
+        // heart/sparkles), Light/Dark variants, so Home matches
+        // the splash font/heart exactly; v0.1.347 uses the
+        // lighter-weight letters and a slightly smaller
+        // 31dp tall x 134dp wide (781x180 artwork ratio),
+        // fitting a 360dp screen inside the side padding with
+        // room to spare.
         col.addView(ImageView(this).apply {
             setImageResource(
                 if (com.hakunaa.app.core.AppTheme.isDark(this@MainActivity))
@@ -582,7 +607,7 @@ class MainActivity : AppCompatActivity() {
             )
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Femilaa"
-            layoutParams = LinearLayout.LayoutParams(dp(148), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(134), dp(31))
         })
 
         col.addView(buildHomeSearchBar())
