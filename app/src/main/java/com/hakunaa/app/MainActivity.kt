@@ -2,13 +2,16 @@ package com.hakunaa.app
 
 import com.femilaa.app.R
 
+import android.animation.ValueAnimator
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Outline
@@ -102,9 +105,10 @@ class MainActivity : AppCompatActivity() {
     private var cacheValue: TextView? = null
     private var notifValue: TextView? = null
     private var profileIcon: ImageView? = null
-    // Splash v6 Candy Pop (v0.1.343): cold launcher overlay only.
+    // Splash Candy Pop (v0.1.344): cold launcher overlay only.
     private var splashOverlay: View? = null
     private var splashDismiss: Runnable? = null
+    private var splashAnimator: ValueAnimator? = null
     private val splashHandler = Handler(Looper.getMainLooper())
 
     private val prefs get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -174,7 +178,7 @@ class MainActivity : AppCompatActivity() {
         shell.addView(bottomNav.view)
         showTab(tabFromIntent(intent))
 
-        // Splash v6 (v0.1.343): ONLY a fresh launcher entry
+        // Splash (v0.1.344): ONLY a fresh launcher entry
         // (cold start / new process / Restart Now via alias).
         // Warm resume never reaches onCreate; rotation, theme
         // recreate and process-death restore carry a saved
@@ -224,54 +228,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        splashAnimator?.cancel()
+        splashAnimator = null
         splashDismiss?.let { splashHandler.removeCallbacks(it) }
         splashDismiss = null
         splashOverlay = null
         super.onDestroy()
     }
 
-    /** Splash v6 Candy Pop (v0.1.343, approved mockup
-     *  femilaa-candy-final.png): small CURRENT SELECTED app
-     *  icon (Later-pending wins via AppIconManager.effective)
-     *  above lowercase bold-italic "femilaa" — ALL letters one
-     *  colour — with a pink heart top-right of the word, a
-     *  purple sparkle left and a pink sparkle lower-right
-     *  (canvas-drawn, no emoji/asset). No tagline, no bottom
-     *  line. Clean #F6F7F9 in Light, #0F1216 (AppTheme.BG)
-     *  with a light word in Dark; accents identical.
-     *
-     *  No white flash: the window background is set to the
-     *  splash tone before the first frame (AppTheme also does
-     *  this for every activity; pure white there was the
-     *  v0.1.342 flash), the Main root background is
-     *  @color/femilaa_background, the Android 12+ system
-     *  splash background is the same tone (values-v31 /
-     *  values-night-v31) and its default exit animation is
-     *  removed instantly so it cannot fade over a different
-     *  colour. Platform limit: the system splash is drawn
-     *  before the app process starts, so it follows the
-     *  SYSTEM light/dark setting, not the in-app theme
-     *  choice; if those differ, that first tone differs.
-     *
-     *  Timing (identical Light/Dark, alpha/scale only =
-     *  hardware-accelerated, no layout work): icon grow/fade
-     *  560ms ease-out, word fade/rise/grow 170+520ms, brief
-     *  hold to 820ms, then a 280ms decelerate crossfade
-     *  (overlay fades, column scales 1.0 -> 1.04) into Home,
-     *  already built underneath. Total ~1.10s, no cut, no
-     *  lingering. Taps consumed;
-     *  Back exits (see onBackPressed). Cold launcher entry
-     *  only (caller checks savedInstanceState + ACTION_MAIN),
-     *  so warm resume / rotation / theme recreate /
-     *  process-death restore never replay it. */
+    /** Splash Candy Pop fix (v0.1.344): ONE full-screen canvas
+     *  view draws the current selected icon, the lowercase
+     *  heavy-italic "femilaa" wordmark (all letters one colour)
+     *  and the heart/sparkle accents, every position computed
+     *  from the view's own width/height — exact centre on every
+     *  screen. (v0.1.343 used nested wrap-content layouts whose
+     *  MATCH_PARENT accents child expanded to the full screen,
+     *  pushing the icon to the top and the word to the left.)
+     *  Attached to the decor view so system-bar padding cannot
+     *  shift the centre. Light #F6F7F9 / Dark #0F1216 matched
+     *  window + system-splash backgrounds: no white flash.
+     *  Timeline ~1.10s: icon grow/fade, word fade/rise, hold,
+     *  smooth crossfade into the already-built Home. Cold
+     *  launcher entry only (caller checks savedInstanceState +
+     *  ACTION_MAIN); taps consumed; Back exits. */
     private fun showSplash(root: FrameLayout) {
         val dark = com.hakunaa.app.core.AppTheme.isDark(this)
         val bg = if (dark) com.hakunaa.app.core.AppTheme.BG
             else Color.parseColor("#F6F7F9")
-        // Match the window itself to the splash before the
-        // first frame, and kill the Android 12+ system-splash
-        // exit animation (its fade revealed the old white
-        // window background = the starting white flash).
         try {
             window.setBackgroundDrawable(ColorDrawable(bg))
             if (Build.VERSION.SDK_INT >= 31) {
@@ -279,8 +262,10 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Throwable) {
         }
-        val overlay = FrameLayout(this).apply {
-            setBackgroundColor(bg)
+        val overlay = SplashView(
+            this, dark, bg,
+            com.hakunaa.app.core.AppIconManager.effective(this).iconRes
+        ).apply {
             isClickable = true
             isFocusable = true
             contentDescription = "Femilaa"
@@ -289,148 +274,90 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            ).apply { bottomMargin = dp(36) }
-        }
-        // Soft shadow: opaque rounded backing (icon background
-        // colour) carries the elevation; the icon itself is
-        // clipped to the same rounded corners.
-        val iconBox = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(22).toFloat()
-                setColor(Color.parseColor("#021C57"))
-            }
-            elevation = dp(6).toFloat()
-            alpha = 0f
-            scaleX = 0.78f
-            scaleY = 0.78f
-            layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
-        }
-        val icon = ImageView(this).apply {
-            setImageResource(
-                com.hakunaa.app.core.AppIconManager.effective(this@MainActivity).iconRes
-            )
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Femilaa app icon"
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(
-                        0, 0, view.width, view.height, dp(22).toFloat()
-                    )
-                }
-            }
-            clipToOutline = true
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-        iconBox.addView(icon)
-        column.addView(iconBox)
-        // Wordmark box: padding reserves room for the accents
-        // (purple sparkle left, heart + pink sparkle right).
-        val wordBox = FrameLayout(this).apply {
-            alpha = 0f
-            translationY = dp(12).toFloat()
-            scaleX = 0.96f
-            scaleY = 0.96f
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(20) }
-        }
-        val name = TextView(this).apply {
-            text = "femilaa"
-            textSize = 44f
-            typeface = Typeface.create(
-                "sans-serif", Typeface.BOLD_ITALIC
-            )
-            letterSpacing = -0.01f
-            includeFontPadding = false
-            setTextColor(
-                if (dark) Color.parseColor("#E8ECEF")
-                else Color.parseColor("#111827")
-            )
-            gravity = Gravity.CENTER
-            setPadding(dp(30), dp(12), dp(34), dp(6))
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
-        wordBox.addView(name)
-        wordBox.addView(SplashAccentsView(this, dark).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        })
-        column.addView(wordBox)
-        overlay.addView(column)
-        root.addView(overlay)
+        (window.decorView as ViewGroup).addView(overlay)
         splashOverlay = overlay
-        // Start after the first frame is laid out so the grow
-        // is actually seen (Home building above is synchronous).
+        val animator = ValueAnimator.ofFloat(0f, 1100f).apply {
+            duration = 1100
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { overlay.setTime(it.animatedValue as Float) }
+        }
+        splashAnimator = animator
         overlay.post {
-            if (splashOverlay !== overlay || isFinishing || isDestroyed) {
-                return@post
+            if (splashOverlay === overlay && !isFinishing && !isDestroyed) {
+                animator.start()
             }
-            iconBox.animate()
-                .alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(560)
-                .setInterpolator(DecelerateInterpolator(1.6f))
-                .start()
-            wordBox.animate()
-                .alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setStartDelay(170)
-                .setDuration(520)
-                .setInterpolator(DecelerateInterpolator(1.6f))
-                .start()
         }
         val dismiss = Runnable {
             if (splashOverlay !== overlay) return@Runnable
             splashOverlay = null
             splashDismiss = null
-            // Smooth crossfade into Home: overlay fades while
-            // the column gently grows, one decelerate curve.
-            column.animate()
-                .scaleX(1.04f).scaleY(1.04f)
-                .setDuration(280)
-                .setInterpolator(DecelerateInterpolator(1.4f))
-                .start()
-            overlay.animate()
-                .alpha(0f)
-                .setDuration(280)
-                .setInterpolator(DecelerateInterpolator(1.4f))
-                .withEndAction {
-                    (overlay.parent as? ViewGroup)?.removeView(overlay)
-                }
-                .start()
+            splashAnimator = null
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
         }
         splashDismiss = dismiss
-        splashHandler.postDelayed(dismiss, 820)
+        splashHandler.postDelayed(dismiss, 1120)
     }
 
-    /** Candy Pop accents drawn on canvas (no emoji, no new
-     *  asset): purple 4-point sparkle left of the word, pink
-     *  heart top-right, pink sparkle lower-right — mockup
-     *  proportions, same colours in Light and Dark. */
-    private class SplashAccentsView(context: Context, private val dark: Boolean) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
+    /** Full-screen Candy Pop splash canvas. Geometry is pure
+     *  width/height maths: icon centre x = w/2, the whole
+     *  icon+word block centred vertically, word centred under
+     *  the icon, accents placed from the measured word bounds. */
+    private class SplashView(
+        context: Context,
+        private val dark: Boolean,
+        private val bg: Int,
+        iconRes: Int
+    ) : View(context) {
         private val d = resources.displayMetrics.density
         private fun px(v: Float) = v * d
+        private var timeMs = 0f
 
-        private fun sparkle(cx: Float, cy: Float, r: Float, color: Int, c: Canvas) {
-            // 4-point star: tips on the axes, concave waist.
+        private val iconBitmap: Bitmap? = try {
+            val dr = context.getDrawable(iconRes)
+            if (dr == null) null else {
+                val size = px(184f).toInt().coerceAtLeast(1)
+                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                dr.setBounds(0, 0, size, size)
+                dr.draw(Canvas(bmp))
+                bmp
+            }
+        } catch (_: Throwable) {
+            null
+        }
+
+        private val bgPaint = Paint()
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#021C57")
+            setShadowLayer(px(10f), 0f, px(5f), Color.argb(70, 15, 23, 42))
+        }
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val wordPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // Candy Pop wordmark: heavy weight + strong italic
+            // skew, lowercase, tight tracking — the approved
+            // mockup style, not plain bold-italic sans.
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            isFakeBoldText = true
+            textSkewX = -0.20f
+            letterSpacing = -0.02f
+            textSize = px(50f)
+            color = if (dark) Color.parseColor("#E8ECEF")
+                else Color.parseColor("#111827")
+        }
+        private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        fun setTime(ms: Float) {
+            timeMs = ms
+            invalidate()
+        }
+
+        private fun ease(t: Float): Float {
+            val c = t.coerceIn(0f, 1f)
+            return 1f - (1f - c) * (1f - c) * (1f - c)
+        }
+
+        private fun sparkle(cx: Float, cy: Float, r: Float, color: Int, alpha: Int, c: Canvas) {
             val w = r * 0.22f
             val path = Path().apply {
                 moveTo(cx, cy - r)
@@ -440,38 +367,23 @@ class MainActivity : AppCompatActivity() {
                 quadTo(cx - w, cy - w, cx, cy - r)
                 close()
             }
-            paint.color = color
-            c.drawPath(path, paint)
+            accentPaint.color = color
+            accentPaint.alpha = alpha
+            c.drawPath(path, accentPaint)
         }
 
-        private fun heart(cx: Float, cy: Float, s: Float, color: Int, c: Canvas) {
-            // s = half-width; classic two-lobe bezier heart.
+        private fun heart(cx: Float, cy: Float, s: Float, alpha: Int, c: Canvas) {
             val path = Path().apply {
                 moveTo(cx, cy + s * 0.95f)
-                cubicTo(
-                    cx - s * 1.25f, cy + s * 0.1f,
-                    cx - s * 0.95f, cy - s * 0.95f,
-                    cx - s * 0.42f, cy - s * 0.95f
-                )
-                cubicTo(
-                    cx - s * 0.12f, cy - s * 0.95f,
-                    cx, cy - s * 0.62f,
-                    cx, cy - s * 0.42f
-                )
-                cubicTo(
-                    cx, cy - s * 0.62f,
-                    cx + s * 0.12f, cy - s * 0.95f,
-                    cx + s * 0.42f, cy - s * 0.95f
-                )
-                cubicTo(
-                    cx + s * 0.95f, cy - s * 0.95f,
-                    cx + s * 1.25f, cy + s * 0.1f,
-                    cx, cy + s * 0.95f
-                )
+                cubicTo(cx - s * 1.25f, cy + s * 0.1f, cx - s * 0.95f, cy - s * 0.95f, cx - s * 0.42f, cy - s * 0.95f)
+                cubicTo(cx - s * 0.12f, cy - s * 0.95f, cx, cy - s * 0.62f, cx, cy - s * 0.42f)
+                cubicTo(cx, cy - s * 0.62f, cx + s * 0.12f, cy - s * 0.95f, cx + s * 0.42f, cy - s * 0.95f)
+                cubicTo(cx + s * 0.95f, cy - s * 0.95f, cx + s * 1.25f, cy + s * 0.1f, cx, cy + s * 0.95f)
                 close()
             }
-            paint.color = color
-            c.drawPath(path, paint)
+            accentPaint.color = Color.parseColor("#F43F6E")
+            accentPaint.alpha = alpha
+            c.drawPath(path, accentPaint)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -479,17 +391,67 @@ class MainActivity : AppCompatActivity() {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            // Purple sparkle, left, mid-height of the word.
-            // Dark uses a brighter purple so it stays equally
-            // visible on #0F1216 (same hue family as Light).
-            sparkle(
-                px(14f), h * 0.58f, px(9f),
-                Color.parseColor(if (dark) "#A855F7" else "#8B2FE0"), canvas
-            )
-            // Pink heart, top-right above the last letter.
-            heart(w - px(16f), px(13f), px(9.5f), Color.parseColor("#F43F6E"), canvas)
-            // Pink sparkle, lower-right below the heart.
-            sparkle(w - px(13f), h - px(13f), px(7.5f), Color.parseColor("#F472B6"), canvas)
+            // Timeline: icon 0-560, word 170-690, hold to 820,
+            // crossfade out 820-1100 into Home underneath.
+            val outAlpha = if (timeMs <= 820f) 1f
+                else 1f - ease((timeMs - 820f) / 280f)
+            bgPaint.color = bg
+            bgPaint.alpha = (255 * outAlpha).toInt()
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+            val iconT = ease(timeMs / 560f)
+            val wordT = ease((timeMs - 170f) / 520f)
+            val grow = 1f + 0.04f * (1f - outAlpha)
+
+            val iconSize = px(92f)
+            val gap = px(26f)
+            val wordH = px(56f)
+            val blockH = iconSize + gap + wordH
+            val cx = w / 2f
+            val blockTop = h / 2f - blockH / 2f
+
+            canvas.save()
+            canvas.scale(grow, grow, cx, h / 2f)
+            // Icon: exact centre horizontally, grow + fade.
+            val s = iconSize * (0.78f + 0.22f * iconT)
+            val iconRect = RectF(cx - s / 2f, blockTop + (iconSize - s) / 2f,
+                cx + s / 2f, blockTop + (iconSize + s) / 2f)
+            val iconAlpha = (255 * iconT * outAlpha).toInt()
+            shadowPaint.alpha = iconAlpha
+            canvas.drawRoundRect(iconRect, px(22f) * s / iconSize,
+                px(22f) * s / iconSize, shadowPaint)
+            val bmp = iconBitmap
+            if (bmp != null) {
+                iconPaint.alpha = iconAlpha
+                canvas.save()
+                val clip = Path().apply {
+                    addRoundRect(iconRect, px(22f) * s / iconSize,
+                        px(22f) * s / iconSize, Path.Direction.CW)
+                }
+                canvas.clipPath(clip)
+                canvas.drawBitmap(bmp, null, iconRect, iconPaint)
+                canvas.restore()
+            }
+            // Wordmark: centred under icon, fade + gentle rise.
+            val word = "femilaa"
+            val bounds = Rect()
+            wordPaint.getTextBounds(word, 0, word.length, bounds)
+            val textW = wordPaint.measureText(word)
+            val baseline = blockTop + iconSize + gap + wordH * 0.78f +
+                px(12f) * (1f - wordT)
+            val textX = cx - textW / 2f - bounds.left
+            val wordAlpha = (255 * wordT * outAlpha).toInt()
+            wordPaint.alpha = wordAlpha
+            canvas.drawText(word, textX, baseline, wordPaint)
+            // Accents from measured word bounds (mockup spots).
+            val left = cx - textW / 2f
+            val right = cx + textW / 2f
+            sparkle(left - px(24f), baseline - px(18f), px(10f),
+                Color.parseColor(if (dark) "#A855F7" else "#8B2FE0"), wordAlpha, canvas)
+            heart(right + px(24f), baseline - px(44f), px(10f), wordAlpha, canvas)
+            sparkle(right + px(22f), baseline - px(8f), px(8f),
+                Color.parseColor("#F472B6"), wordAlpha, canvas)
+            canvas.restore()
         }
     }
 
@@ -499,6 +461,8 @@ class MainActivity : AppCompatActivity() {
             // Back during the splash exits, as on Home; the
             // pending dismiss must not fire after finish.
             splashOverlay != null -> {
+                splashAnimator?.cancel()
+                splashAnimator = null
                 splashDismiss?.let { splashHandler.removeCallbacks(it) }
                 splashDismiss = null
                 splashOverlay = null
