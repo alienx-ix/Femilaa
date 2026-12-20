@@ -1204,9 +1204,17 @@ class EnhanceActivity : AppCompatActivity() {
             val item = row.getChildAt(i)
             val filter = item.tag as? ImageEnhancer.Filter ?: continue
             val selected = filter == selectedFilter
-            item.findViewById<TextView>(R.id.tvFilterLabel).setTextColor(
-                if (selected) getColor(R.color.scanner_sky_blue) else getColor(R.color.femilaa_text_secondary)
-            )
+            // Filter names sit on a near-opaque dark strip over
+            // the thumbnail (item_filter.xml): white reads clearly
+            // on every filter, bright sky + bold marks the selected
+            // one. (Dark grey / sky on 50% black was barely visible
+            // over light document pages.)
+            item.findViewById<TextView>(R.id.tvFilterLabel).apply {
+                setTextColor(
+                    if (selected) Color.parseColor("#4FC3F7") else Color.WHITE
+                )
+                setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+            }
             item.findViewById<ImageView>(R.id.ivFilterThumb).alpha = if (selected) 1f else 0.6f
             item.findViewById<View>(R.id.filterBorder).visibility =
                 if (selected) View.VISIBLE else View.INVISIBLE

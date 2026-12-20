@@ -19,6 +19,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.hakunaa.app.core.AppIconManager
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.StatusBar
 import com.hakunaa.app.files.FilesActivity
@@ -186,6 +187,7 @@ class PrivacyAboutActivity : AppCompatActivity() {
         )
     )
 
+    private var appIconView: ImageView? = null
     private var expandedLicense: String? = null
     private lateinit var licensesCol: LinearLayout
     private lateinit var scrollView: ScrollView
@@ -456,6 +458,16 @@ class PrivacyAboutActivity : AppCompatActivity() {
         ).view)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // App Icon choice can change in the picker while away
+        // (Later pending included): top card shows the
+        // currently selected icon, same as Profile.
+        appIconView?.setImageResource(
+            AppIconManager.effective(this).iconRes
+        )
+    }
+
     private fun buildHeader(): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -495,24 +507,16 @@ class PrivacyAboutActivity : AppCompatActivity() {
             setPadding(dp(18), dp(18), dp(18), dp(18))
             layoutParams = matchWrap(20)
         }
-        // App logo: blue-teal gradient tile with H (same as Profile).
-        card.addView(FrameLayout(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.parseColor("#0B57D0"),
-                    Color.parseColor("#00BFA5")
-                )
-            ).apply { cornerRadius = dpF(16f) }
+        // Selected app icon (App Icon picker choice; Later
+        // pending wins, same as Profile top box) in the same
+        // 62dp box the old gradient H tile occupied.
+        appIconView = ImageView(this).apply {
+            setImageResource(AppIconManager.effective(this@PrivacyAboutActivity).iconRes)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Femilaa app icon"
             layoutParams = LinearLayout.LayoutParams(dp(62), dp(62))
-            addView(tv("H", 32f, Color.WHITE, bold = true).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-                )
-            })
-        })
+        }
+        card.addView(appIconView)
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(

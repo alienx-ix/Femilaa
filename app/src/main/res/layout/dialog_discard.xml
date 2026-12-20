@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Discard confirmation (v0.1.67, CamScanner-style): a centred white
-     card — "Note" title, message, Cancel (grey) / Discard (teal).
+     card — "Note" title, message, Cancel (grey) / Discard (Scanner sky #03A9F4).
      Used by the export screen when the user presses Cancel or back:
      Single page -> "Are you sure to discard this image?", batch ->
      "Are you sure to discard all N pages?" -->
@@ -61,7 +61,7 @@
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
-            app:backgroundTint="#00BFA5"
+            app:backgroundTint="#03A9F4"
             app:cornerRadius="12dp" />
 
     </LinearLayout>
