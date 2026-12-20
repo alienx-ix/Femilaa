@@ -36,9 +36,17 @@
 # CameraX — PreviewView is referenced from activity_scanner.xml
 # (R8 cannot see XML references, so it removed PreviewView and the
 # scanner crashed on launch with ClassNotFoundException). Keep the
-# whole CameraX package; the preview, capture and lifecycle
-# classes are all needed at runtime.
--keep class androidx.camera.** { *; }
+# preview/capture/lifecycle packages whole (v0.1.341 safe-optimize).
+# androidx.camera.video (VideoCapture/Recorder, 432 classes in
+# v0.1.340) is deliberately NOT rooted: the app never records video
+# (Scanner uses Preview + ImageCapture + ImageAnalysis only), no
+# manifest component names it, and anything the kept packages
+# reference directly is still retained by R8 reachability.
+-keep class androidx.camera.core.** { *; }
+-keep class androidx.camera.camera2.** { *; }
+-keep class androidx.camera.lifecycle.** { *; }
+-keep class androidx.camera.view.** { *; }
+-keep class androidx.camera.featurecombinationquery.** { *; }
 
 # AndroidX Core widgets — Material's dialog layout
 # (m3_alert_dialog) references androidx.core.widget
@@ -77,7 +85,39 @@
 
 # BouncyCastle (PDFBox crypto; only loaded for encrypted PDFs,
 # but keep it so PDF tools never break at runtime).
--keep class org.bouncycastle.** { *; }
+# v0.1.341 safe-optimize: root every BC subpackage EXCEPT the
+# protocol packages PDFBox can never reach — pqc (post-quantum
+# providers, 1427 classes in v0.1.340; PDFBox registers only
+# BouncyCastleProvider and PDF encryption/signatures use
+# AES/RC4/RSA/ECDSA, never PQC), its, est, dvcs, eac, cmc, voms
+# and mozilla. The JCE algorithm packages (jcajce, jce) stay
+# rooted whole because JCE instantiates them by class-name
+# string from the provider mappings. Any excluded class that
+# kept code references directly is still retained by R8
+# reachability; only unreachable roots are dropped.
+-keep class org.bouncycastle.* { *; }
+-keep class org.bouncycastle.asn1.** { *; }
+-keep class org.bouncycastle.cades.** { *; }
+-keep class org.bouncycastle.cbor.** { *; }
+-keep class org.bouncycastle.cert.** { *; }
+-keep class org.bouncycastle.cms.** { *; }
+-keep class org.bouncycastle.crypto.** { *; }
+-keep class org.bouncycastle.i18n.** { *; }
+-keep class org.bouncycastle.iana.** { *; }
+-keep class org.bouncycastle.internal.** { *; }
+-keep class org.bouncycastle.jcajce.** { *; }
+-keep class org.bouncycastle.jce.** { *; }
+-keep class org.bouncycastle.ldap.** { *; }
+-keep class org.bouncycastle.math.** { *; }
+-keep class org.bouncycastle.mime.** { *; }
+-keep class org.bouncycastle.oer.** { *; }
+-keep class org.bouncycastle.openssl.** { *; }
+-keep class org.bouncycastle.operator.** { *; }
+-keep class org.bouncycastle.pkcs.** { *; }
+-keep class org.bouncycastle.pkix.** { *; }
+-keep class org.bouncycastle.tsp.** { *; }
+-keep class org.bouncycastle.util.** { *; }
+-keep class org.bouncycastle.x509.** { *; }
 
 # Native methods must never be renamed/removed.
 -keepclasseswithmembernames class * { native <methods>; }
@@ -85,8 +125,12 @@
 # Kotlin metadata (reflection / serialization).
 -keep class kotlin.Metadata { *; }
 
-# AndroidX Startup (initializers are discovered via the manifest).
--keep class androidx.startup.** { *; }
+# AndroidX Startup is deliberately NOT rooted (v0.1.341): the
+# manual build strips InitializationProvider from the merged
+# manifest (no library registers an Initializer; EmojiCompat was
+# stripped), so no manifest component can instantiate it. Any
+# startup class kept code references directly is still retained
+# by R8 reachability.
 
 # Anything referenced from AndroidManifest.xml.
 -keep public class * extends android.app.Application
