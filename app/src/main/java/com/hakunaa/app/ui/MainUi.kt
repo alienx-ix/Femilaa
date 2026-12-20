@@ -11,6 +11,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.ViewGroup
@@ -19,6 +20,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.files.FilesActivity
@@ -996,13 +1000,64 @@ fun Context.buildMainBottomNav(
         return cell
     }
 
+    // Solid opaque bar (v0.1.349): Light pure white / Dark
+    // surface, never translucent. The bar also OWNS the real
+    // navigation-bar bottom inset: its height grows by exactly
+    // that inset and the inset becomes bottom padding, so the
+    // solid background runs through the system navigation
+    // area (thin gesture bar, tall 3-button bar) while the
+    // icons/labels stay in the top 68dp; hidden navigation
+    // reports inset 0, so the bar is exactly 68dp with no dead
+    // gap and no overlap. Host roots therefore take no bottom
+    // inset padding (StatusBar bottomNavOwnsNavigationInset).
+    val navColor = AppTheme.pick(Color.WHITE, AppTheme.SURFACE)
     val nav = FrameLayout(this).apply {
-        setBackgroundColor(AppTheme.pick(Color.WHITE, AppTheme.SURFACE))
+        setBackgroundColor(navColor)
         clipChildren = false
         clipToPadding = false
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(68)
         )
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(nav) { view, insets ->
+        val bottomInset = insets.getInsets(
+            WindowInsetsCompat.Type.navigationBars() or
+                WindowInsetsCompat.Type.displayCutout()
+        ).bottom
+        view.setPadding(0, 0, 0, bottomInset)
+        val lp = view.layoutParams
+        val wanted = dp(68) + bottomInset
+        if (lp.height != wanted) {
+            lp.height = wanted
+            view.layoutParams = lp
+        }
+        insets
+    }
+    if (nav.isAttachedToWindow) {
+        ViewCompat.requestApplyInsets(nav)
+    } else {
+        nav.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    ViewCompat.requestApplyInsets(v)
+                }
+
+                override fun onViewDetachedFromWindow(v: View) = Unit
+            }
+        )
+    }
+    // System navigation area matches the solid bar: same
+    // colour, no system contrast scrim over it, and system
+    // icons dark on the Light bar / light on the Dark bar.
+    (this as? Activity)?.window?.let { window ->
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = navColor
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowInsetsControllerCompat(window, window.decorView)
+            .isAppearanceLightNavigationBars = !AppTheme.darkActive
     }
     // Hairline top border.
     nav.addView(View(this).apply {

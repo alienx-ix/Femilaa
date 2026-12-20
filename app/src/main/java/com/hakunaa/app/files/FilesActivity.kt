@@ -209,7 +209,7 @@ class FilesActivity : AppCompatActivity() {
         savedInstanceState?.getString("pending_save_as_uri")?.let {
             pendingSaveAsUri = try { Uri.parse(it) } catch (_: Throwable) { null }
         }
-        StatusBar.setup(this, true)
+        StatusBar.setup(this, true, bottomNavOwnsNavigationInset = true)
         // Shell: Files content above, shared bottom navigation
         // below — the SAME bar as Home/Favorites/Profile (one
         // builder in ui/MainUi.kt), Files highlighted. Files used

@@ -55,7 +55,16 @@ object StatusBar {
     fun setup(
         activity: Activity,
         lightBackground: Boolean,
-        applyInsets: Boolean = true
+        applyInsets: Boolean = true,
+        // v0.1.349: screens with the shared bottom navigation
+        // (Main / Files / Help / Privacy) pass true — the nav
+        // bar itself then absorbs the REAL navigation-bar
+        // bottom inset (its solid background extends through
+        // the gesture / 3-button area, 0 when navigation is
+        // hidden), so the root must NOT also pad the bottom
+        // or there would be a dead gap under the nav. Every
+        // other screen keeps the root bottom padding.
+        bottomNavOwnsNavigationInset: Boolean = false
     ) {
         val window = activity.window
         // Edge-to-edge: the content runs behind the system
@@ -78,12 +87,12 @@ object StatusBar {
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
         val root = content.getChildAt(0)
         if (root != null) {
-            applyRootInsets(root)
+            applyRootInsets(root, bottomNavOwnsNavigationInset)
         } else {
             content.post {
                 val lateRoot = content.getChildAt(0)
                 if (lateRoot != null) {
-                    applyRootInsets(lateRoot)
+                    applyRootInsets(lateRoot, bottomNavOwnsNavigationInset)
                 }
             }
         }
@@ -95,13 +104,19 @@ object StatusBar {
      *  added later as siblings of the root still receive
      *  them (see the object doc). No child in the app
      *  consumes insets itself, so nothing double-pads. */
-    private fun applyRootInsets(root: View) {
+    private fun applyRootInsets(
+        root: View,
+        bottomNavOwnsNavigationInset: Boolean
+    ) {
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or
                     WindowInsetsCompat.Type.displayCutout()
             )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            view.setPadding(
+                bars.left, bars.top, bars.right,
+                if (bottomNavOwnsNavigationInset) 0 else bars.bottom
+            )
             insets
         }
         ViewCompat.requestApplyInsets(root)

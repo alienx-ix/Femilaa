@@ -122,7 +122,7 @@ class MainActivity : AppCompatActivity() {
         // Status bar (v0.1.97): keep it visible, no overlap. The root
         // also takes the REAL navigation-bar inset as bottom padding,
         // so the bottom nav sits above a tall 3-button bar too.
-        StatusBar.setup(this, true)
+        StatusBar.setup(this, true, bottomNavOwnsNavigationInset = true)
 
         // Installed version, shown small on Home and in Profile, so a
         // test result can always be tied to the exact build that ran.
@@ -153,8 +153,16 @@ class MainActivity : AppCompatActivity() {
         root.addView(shell)
 
         val content = FrameLayout(this).apply {
-            clipChildren = false
-            clipToPadding = false
+            // Solid bottom nav (v0.1.349): page content CLIPS to
+            // the area above the nav, so a long Profile/Home
+            // scroll can never draw under/behind the nav or into
+            // the system navigation area (the Files overlap fix
+            // of 2026-12-12, now applied to Main too). The raised
+            // Scanner circle is in the nav, a sibling of this
+            // content under the shell, so shell/root keep clip
+            // off and the circle still overlaps the nav top edge.
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
@@ -544,6 +552,10 @@ class MainActivity : AppCompatActivity() {
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
         scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+        // v0.1.349: scrolled rows clip at the viewport edge
+        // (above the bottom nav), never under it.
+        clipChildren = true
+        clipToPadding = true
         layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         )

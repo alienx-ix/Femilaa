@@ -340,7 +340,7 @@ class PrivacyAboutActivity : AppCompatActivity() {
             )
         }
         setContentView(root)
-        StatusBar.setup(this, !AppTheme.darkActive)
+        StatusBar.setup(this, !AppTheme.darkActive, bottomNavOwnsNavigationInset = true)
 
         val version = try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: ""

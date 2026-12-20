@@ -347,7 +347,7 @@ class HelpFaqActivity : AppCompatActivity() {
         setContentView(root)
         // Real system-bar insets on the root (status + navigation,
         // incl. tall 3-button bars); icon colour follows the theme.
-        StatusBar.setup(this, !AppTheme.darkActive)
+        StatusBar.setup(this, !AppTheme.darkActive, bottomNavOwnsNavigationInset = true)
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
