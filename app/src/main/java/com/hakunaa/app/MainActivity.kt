@@ -552,7 +552,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun pageColumn(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(14), dp(20), dp(20))
+        // Bottom 32dp (v0.1.348): clears the raised Scanner circle
+        // (20dp above the nav) so the last row / Favorites hint is
+        // never under it when the page is scrolled to the end or
+        // the content fills a short screen. Top-anchored content
+        // does not move; on tall Favorites the flexible spacer
+        // absorbs the extra 12dp, so the hint stays put there too.
+        setPadding(dp(20), dp(14), dp(20), dp(32))
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
@@ -620,7 +626,7 @@ class MainActivity : AppCompatActivity() {
         }
         col.addView(homeSections)
 
-        homeSections.addView(homeSpacer(minDp = 24, weight = 1f))
+        addHomeSpacer(homeSections, minDp = 24, weight = 1f)
 
         // Quick pick (no "See all" — removed per user; search
         // above covers finding every tool).
@@ -641,7 +647,11 @@ class MainActivity : AppCompatActivity() {
         // size follows the cell width so the row fills its width on
         // wide phones instead of floating small in the middle.
         val cellDp = (widthDp - sidePad * 2 - 8 * 4) / 5
-        val tileDp = cellDp.coerceIn(56, 68)
+        // Tile never wider than its cell (v0.1.348): the old 56dp
+        // floor overflowed the ~50dp cell on a 320dp screen.
+        // Normal widths are untouched (360dp cell 57 -> tile 57,
+        // 411dp cell 66 -> tile 66, exactly as before).
+        val tileDp = cellDp.coerceAtMost(68)
         val quickRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -665,16 +675,23 @@ class MainActivity : AppCompatActivity() {
             val quickLabel = when (tool.id) {
                 "compress_pdf" -> "Compress\nPDF"
                 "merge_pdf" -> "Merge\nPDF"
+                // Forced break like the others (v0.1.348): the raw
+                // 3-word name wrapped to 3 lines at large font and
+                // maxLines=2 hid "Resize". At normal font it already
+                // broke exactly here, so the look is unchanged.
+                "image_govt_form" -> "Govt Form\nResize"
                 "compress_image" -> "Compress\nImage"
                 "compress_video" -> "Compress\nVideo"
                 "video_convert" -> "Convert\nVideo"
                 else -> tool.name
             }
-            cell.addView(textView(quickLabel, 13f, MainColors.text).apply {
+            cell.addView(textView(quickLabel, quickLabelSize(cellDp), MainColors.text).apply {
                 gravity = Gravity.CENTER
                 maxLines = 2
                 setLineSpacing(0f, 1.05f)
-                minHeight = dp(36)
+                // Two full lines at the fitted size, never less
+                // than the original 36dp (normal font: 36dp).
+                minHeight = maxOf(dp(36), lineHeight * 2)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(8) }
@@ -683,7 +700,7 @@ class MainActivity : AppCompatActivity() {
         }
         homeSections.addView(quickRow)
 
-        homeSections.addView(homeSpacer(minDp = 28, weight = 1.15f))
+        addHomeSpacer(homeSections, minDp = 28, weight = 1.15f)
 
         homeSections.addView(textView("Categories", 18f, MainColors.text, bold = true)
             .apply {
@@ -721,7 +738,7 @@ class MainActivity : AppCompatActivity() {
         // Bottom breathing room that also stretches: Categories end
         // a comfortable margin above the nav (clear of the raised
         // Scanner circle) instead of a dead white pool.
-        homeSections.addView(homeSpacer(minDp = 20, weight = 0.85f))
+        addHomeSpacer(homeSections, minDp = 20, weight = 0.85f)
 
         // Dropdown search layers above the Home scroll: a
         // transparent scrim (tap outside closes; Home stays fully
@@ -771,10 +788,54 @@ class MainActivity : AppCompatActivity() {
      * (page scrolls), growing with its [weight] share of any extra
      * viewport height on a tall screen (page fills, no dead zone).
      */
-    private fun homeSpacer(minDp: Int, weight: Float): View = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(minDp), weight
-        )
+    private fun addHomeSpacer(parent: LinearLayout, minDp: Int, weight: Float) {
+        // Fixed minimum + separate flexible part (v0.1.348). A
+        // single weighted view with a base height SHRINKS below
+        // that base when the column is taller than the viewport
+        // (large font / short screen) — that is how the category
+        // row ended up under the raised Scanner button. Split in
+        // two, the minimum always holds and the page scrolls
+        // instead; on a tall screen min + flexible share totals
+        // exactly what the old single spacer measured, so the
+        // normal layout is unchanged.
+        parent.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(minDp)
+            )
+        })
+        parent.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, weight
+            )
+        })
+    }
+
+    /**
+     * Quick-pick label size (v0.1.348): the normal 13sp, stepped
+     * down 0.5sp at a time only until the longest label line
+     * ("Compress" / "Govt Form", measured with the real typeface
+     * at the user's font scale) fits the cell width — at large
+     * font "Compress" broke mid-word ("Compr / ess"). The floor
+     * keeps the effective size near normal instead of breaking
+     * the word; at fontScale 1.0 on 360dp+ it stays 13sp.
+     */
+    private fun quickLabelSize(cellDp: Int): Float {
+        val availPx = (cellDp - 2f) * resources.displayMetrics.density
+        val paint = Paint().apply {
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            letterSpacing = 0f
+        }
+        var size = 13f
+        while (size > 7.5f) {
+            paint.textSize = size * resources.displayMetrics.scaledDensity
+            val widest = maxOf(
+                paint.measureText("Compress"),
+                paint.measureText("Govt Form")
+            )
+            if (widest <= availPx) break
+            size -= 0.5f
+        }
+        return size
     }
 
     private fun categoryCard(tool: MainTool, count: String): BubbleCard {
@@ -782,7 +843,11 @@ class MainActivity : AppCompatActivity() {
         // the old one was too big/prominent in the corner).
         val card = BubbleCard(
             this, tool.bubble, heightRatio = 1f,
-            bubbleFraction = 0.23f, bubbleAlpha = 150
+            bubbleFraction = 0.23f, bubbleAlpha = 150,
+            // Grow past square only when large-font text needs it;
+            // 18dp of the group's 28dp vertical padding may
+            // compress first (normal font stays a perfect square).
+            contentPaddingAllowanceDp = 18
         )
         card.setOnClickListener { openTool(tool) }
         card.addView(chevron())
@@ -1146,10 +1211,19 @@ class MainActivity : AppCompatActivity() {
         favoritesEmpty = buildFavoritesEmpty()
         col.addView(favoritesEmpty)
         // Flexible gap so the hint rests near the bottom on tall
-        // phones instead of floating under the grid.
+        // phones instead of floating under the grid. Fixed 24dp
+        // minimum + separate flexible part (v0.1.348, same reason
+        // as Home): a single weighted view shrank below 24dp on
+        // short / large-font screens and the hint slid under the
+        // raised Scanner button. Tall-screen total is unchanged.
         col.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24), 1f
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
+            )
+        })
+        col.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
         })
         favoritesHint = textView(
@@ -1348,12 +1422,16 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         var size = base
-        while (size > 10f) {
+        // Floor 8.5sp (v0.1.348, was 10): on narrow + large-font
+        // screens even 10sp names overflowed the box and clipped;
+        // the effective size there is still ~13dp. Normal font
+        // never reaches the floor.
+        while (size > 8.5f) {
             paint.textSize = size * resources.displayMetrics.scaledDensity
             if (names.all { fits(it) }) return size
             size -= 0.5f
         }
-        return 10f
+        return 8.5f
     }
 
     /**
@@ -1477,7 +1555,11 @@ class MainActivity : AppCompatActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(2), 0, dp(2), 0)
             setLineSpacing(0f, 1.05f)
-            minHeight = dp(m[6])
+            // Two full lines at the fitted size (v0.1.348): the
+            // fixed dp minimum was shorter than 2 large-font
+            // lines, so 1-line and 2-line cards measured
+            // differently and the second line clipped.
+            minHeight = maxOf(dp(m[6]), lineHeight * 2)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(m[5]) }
@@ -1530,7 +1612,7 @@ class MainActivity : AppCompatActivity() {
         inner.addView(textView("Add\nfavorite", nameSize, MainColors.secondary).apply {
             setPadding(dp(2), 0, dp(2), 0)
             setLineSpacing(0f, 1.05f)
-            minHeight = dp(m[6])
+            minHeight = maxOf(dp(m[6]), lineHeight * 2)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1859,7 +1941,12 @@ class MainActivity : AppCompatActivity() {
         col.addView(textView("Profile", 24f, MainColors.text, bold = true))
 
         // App card: selected app icon, name, real version, on-device pill.
-        val appCard = BubbleCard(this, Color.parseColor("#EDF3FE"), heightRatio = 0.34f)
+        val appCard = BubbleCard(
+            this, Color.parseColor("#EDF3FE"), heightRatio = 0.34f,
+            // Same adaptive grow as Home categories (v0.1.348):
+            // large-font text grows the card instead of clipping.
+            contentPaddingAllowanceDp = 18
+        )
         appCard.isClickable = false
         appCard.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT

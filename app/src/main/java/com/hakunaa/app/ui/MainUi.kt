@@ -186,7 +186,13 @@ open class BubbleCard(
     // Favorites wave gradient: saturated tool colour the bottom
     // wave fades into. Null keeps the corner bubble (Home/Profile
     // exactly as before).
-    private val waveColor: Int? = null
+    private val waveColor: Int? = null,
+    // Adaptive height (v0.1.348): dp of the content child's own
+    // top+bottom padding that may compress before the card must
+    // grow past its ratio height (Home category / Profile app
+    // cards pass 18; Favorites passes 0 — its top padding is the
+    // star-badge clearance and must never compress).
+    private val contentPaddingAllowanceDp: Int = 0
 ) : FrameLayout(context) {
 
     private val radius = context.dpF(20f)
@@ -226,8 +232,42 @@ open class BubbleCard(
         }
         // Height is derived from the measured width — perfect square
         // (or fixed ratio) on 360dp phones and wider alike.
+        // v0.1.348 adaptive: the ratio height is a MINIMUM. At large
+        // system font / narrow width the text inside needs more
+        // height than the ratio gives and was clipped at the card
+        // bottom (category "16 tools", Favorites second name line),
+        // so measure the content at the real card width and grow
+        // the card to fit it. At normal font the content already
+        // fits inside the ratio height, so nothing changes there.
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = (w * heightRatio).toInt()
+        var needed = 0
+        if (w > 0) {
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == View.GONE) continue
+                val lp = child.layoutParams as? MarginLayoutParams
+                val ml = lp?.leftMargin ?: 0
+                val mr = lp?.rightMargin ?: 0
+                val mt = lp?.topMargin ?: 0
+                val mb = lp?.bottomMargin ?: 0
+                val childW = if (lp != null && lp.width >= 0)
+                    MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY)
+                else MeasureSpec.makeMeasureSpec(
+                    (w - paddingLeft - paddingRight - ml - mr).coerceAtLeast(0),
+                    MeasureSpec.AT_MOST
+                )
+                val childH = if (lp != null && lp.height >= 0)
+                    MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+                else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                child.measure(childW, childH)
+                needed = maxOf(
+                    needed,
+                    child.measuredHeight + mt + mb -
+                        context.dp(contentPaddingAllowanceDp)
+                )
+            }
+        }
+        val h = maxOf((w * heightRatio).toInt(), needed)
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
@@ -858,6 +898,27 @@ fun Context.buildMainBottomNav(
         MainNavTab.PROFILE to R.drawable.ic_main_person
     )
 
+    // Adaptive label size (v0.1.348): one uniform size for every
+    // nav label, stepped down only until the longest label
+    // ("Favorites", bold when active) fits its cell at the user's
+    // font scale — at large font it wrapped to 2 lines and
+    // clipped inside the fixed 68dp bar. Normal font stays 12sp.
+    val navLabelSize: Float = run {
+        val cellDp = resources.configuration.screenWidthDp / 5f
+        val availPx = (cellDp - 4f) * resources.displayMetrics.density
+        val paint = Paint().apply {
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = 0f
+        }
+        var size = 12f
+        while (size > 8f) {
+            paint.textSize = size * resources.displayMetrics.scaledDensity
+            if (paint.measureText("Favorites") <= availPx) break
+            size -= 0.5f
+        }
+        size
+    }
+
     fun navItem(
         tabKey: MainNavTab, label: String, onTap: () -> Unit
     ): LinearLayout {
@@ -877,8 +938,9 @@ fun Context.buildMainBottomNav(
             layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
         })
         cell.addView(pill)
-        val labelView = textView(label, 12f, MainColors.grey).apply {
+        val labelView = textView(label, navLabelSize, MainColors.grey).apply {
             gravity = Gravity.CENTER
+            maxLines = 1
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(3) }
@@ -917,13 +979,14 @@ fun Context.buildMainBottomNav(
         // to #268BC7 = 4.57:1. Light keeps #0277BD (4.80:1).
         cell.addView(
             textView(
-                "Scanner", 12f,
+                "Scanner", navLabelSize,
                 AppTheme.pick(
                     Color.parseColor("#0277BD"), Color.parseColor("#268BC7")
                 ),
                 bold = true
             ).apply {
                 gravity = Gravity.CENTER
+                maxLines = 1
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT

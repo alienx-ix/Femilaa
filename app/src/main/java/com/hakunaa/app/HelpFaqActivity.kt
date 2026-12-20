@@ -394,6 +394,18 @@ class HelpFaqActivity : AppCompatActivity() {
         ).apply { layoutParams = matchWrap(8) })
         col.addView(spacer(0.4f))
         col.addView(buildStillNeedHelp())
+        // Fixed 20dp minimum under the box + flexible part
+        // (v0.1.348): when large-font content fills the screen the
+        // flexible spacer collapses to 0 and the box sat 12dp
+        // above the nav, under the raised Scanner circle (20dp).
+        // 20 + 12 bottom padding clears it; on a tall screen the
+        // flexible share shrinks by the same 20dp, so the box
+        // rests exactly where it did before.
+        col.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(20)
+            )
+        })
         col.addView(spacer(0.9f))
 
         val scroll = ScrollView(this).apply {
@@ -585,10 +597,16 @@ class HelpFaqActivity : AppCompatActivity() {
                     if (selected) 2 else 1
                 )
                 setPadding(dp(2), dp(8), dp(2), dp(6))
+                // Wrap height with a 74dp minimum (v0.1.348): the
+                // fixed 74dp clipped the label at large font.
+                // Normal font measures exactly 74dp as before.
+                minimumHeight = dp(74)
                 isClickable = true
                 isFocusable = true
                 contentDescription = "${topic.name} questions"
-                layoutParams = LinearLayout.LayoutParams(0, dp(74), 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                ).apply {
                     if (index > 0) marginStart = dp(8)
                 }
                 setOnClickListener {
@@ -607,7 +625,7 @@ class HelpFaqActivity : AppCompatActivity() {
                     layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
                 })
             })
-            tile.addView(tv(topic.name, 10f,
+            tile.addView(tv(topic.name, topicLabelSize(),
                 if (selected) textColor else secondaryColor,
                 bold = selected).apply {
                 gravity = Gravity.CENTER
@@ -619,6 +637,30 @@ class HelpFaqActivity : AppCompatActivity() {
             })
             tilesRow.addView(tile)
         }
+    }
+
+    /**
+     * Topic tile label size (v0.1.348): the normal 10sp, stepped
+     * down only until the longest name ("WhatsApp") fits the tile
+     * width at the user's font scale — single-line labels clipped
+     * at large font. Normal font on 360dp+ stays 10sp.
+     */
+    private fun topicLabelSize(): Float {
+        val widthDp = resources.configuration.screenWidthDp
+        val sidePad = if (widthDp >= 400) 24 else 20
+        val tileDp = (widthDp - sidePad * 2 - 8 * 5) / 6f
+        val availPx = (tileDp - 4f) * resources.displayMetrics.density
+        val paint = android.graphics.Paint().apply {
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = 0f
+        }
+        var size = 10f
+        while (size > 6.5f) {
+            paint.textSize = size * resources.displayMetrics.scaledDensity
+            if (paint.measureText("WhatsApp") <= availPx) break
+            size -= 0.5f
+        }
+        return size
     }
 
     // ------------------------------------------------------------------
@@ -638,6 +680,9 @@ class HelpFaqActivity : AppCompatActivity() {
         }
         row.addView(headingText)
         seeAllText = tv("See all", 14f, accentTeal, bold = true).apply {
+            // Never squeezed/wrapped by a large-font heading
+            // (v0.1.348); the heading wraps instead.
+            maxLines = 1
             isClickable = true
             isFocusable = true
             setPadding(dp(8), dp(6), dp(2), dp(6))
@@ -816,13 +861,24 @@ class HelpFaqActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = matchWrap(12)
         }
+        // Button height (v0.1.348): 46dp minimum, growing to fit
+        // two lines at large font — the fixed 46dp clipped the
+        // wrapped second line of "Contact support". Both buttons
+        // share the computed height so they stay equal; normal
+        // font computes 46dp exactly as before.
+        val buttonHeight = maxOf(
+            dp(46),
+            (15f * resources.displayMetrics.scaledDensity /
+                resources.displayMetrics.density * 1.2f * 2).toInt() + dp(8)
+        )
         buttons.addView(tv("Contact support", 15f,
             Color.parseColor("#0E7C6B"), bold = true).apply {
             gravity = Gravity.CENTER
             background = rounded(Color.WHITE, 14f)
+            setPadding(dp(4), dp(6), dp(4), dp(6))
             isClickable = true
             isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, buttonHeight, 1f)
             setOnClickListener { showContactSupportSheet() }
         })
         buttons.addView(View(this).apply {
@@ -831,9 +887,10 @@ class HelpFaqActivity : AppCompatActivity() {
         buttons.addView(tv("Request a Tool", 15f, Color.WHITE, bold = true).apply {
             gravity = Gravity.CENTER
             background = rounded(Color.TRANSPARENT, 14f, Color.WHITE)
+            setPadding(dp(4), dp(6), dp(4), dp(6))
             isClickable = true
             isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, buttonHeight, 1f)
             setOnClickListener { openRequestToolMail() }
         })
         card.addView(buttons)
