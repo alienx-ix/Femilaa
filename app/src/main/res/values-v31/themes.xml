@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Femilaa" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/femilaa_primary</item>
+        <item name="colorPrimaryDark">@color/femilaa_primary_dark</item>
+        <item name="colorOnPrimary">@color/femilaa_on_primary</item>
+        <item name="android:windowBackground">@color/femilaa_background</item>
+        <item name="colorSurface">@color/femilaa_surface</item>
+        <item name="android:textColorPrimary">@color/femilaa_text</item>
+        <item name="android:textColorSecondary">@color/femilaa_text_secondary</item>
+            <!-- Splash v5: Android 12+ system splash = clean theme
+             background only; the selected-icon grow animation
+             is drawn in-app (MainActivity.showSplash). -->
+        <item name="android:windowSplashScreenBackground">@color/femilaa_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+    </style>
+</resources>

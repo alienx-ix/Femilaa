@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Femilaa" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/femilaa_primary</item>
+        <item name="colorPrimaryDark">@color/femilaa_primary_dark</item>
+        <item name="colorOnPrimary">@color/femilaa_on_primary</item>
+        <item name="android:windowBackground">@color/femilaa_background</item>
+        <item name="colorSurface">@color/femilaa_surface</item>
+        <item name="colorSurfaceVariant">#1B2129</item>
+        <item name="colorOnSurface">@color/femilaa_text</item>
+        <item name="colorOnSurfaceVariant">@color/femilaa_text_secondary</item>
+        <item name="colorOutline">@color/femilaa_outline</item>
+        <item name="colorOutlineVariant">#232B35</item>
+        <item name="colorError">#F2B8B5</item>
+        <item name="colorOnError">#601410</item>
+        <item name="colorErrorContainer">#8C1D18</item>
+        <item name="colorOnErrorContainer">#F9DEDC</item>
+        <item name="android:textColorPrimary">@color/femilaa_text</item>
+        <item name="android:textColorSecondary">@color/femilaa_text_secondary</item>
+        <item name="android:textColorHint">@color/femilaa_text_secondary</item>
+        <item name="android:colorControlActivated">@color/femilaa_primary</item>
+        <item name="android:colorControlNormal">@color/femilaa_text_secondary</item>
+        <item name="android:colorControlHighlight">#24E8ECEF</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+            <!-- Splash v5: Android 12+ system splash = clean theme
+             background only; the selected-icon grow animation
+             is drawn in-app (MainActivity.showSplash). -->
+        <item name="android:windowSplashScreenBackground">@color/femilaa_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+    </style>
+</resources>

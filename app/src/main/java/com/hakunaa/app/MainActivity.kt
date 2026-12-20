@@ -11,6 +11,7 @@ import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -18,12 +19,16 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -97,6 +102,10 @@ class MainActivity : AppCompatActivity() {
     private var cacheValue: TextView? = null
     private var notifValue: TextView? = null
     private var profileIcon: ImageView? = null
+    // Splash v5 (v0.1.342): cold/process-start overlay only.
+    private var splashOverlay: View? = null
+    private var splashDismiss: Runnable? = null
+    private val splashHandler = Handler(Looper.getMainLooper())
 
     private val prefs get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -165,6 +174,18 @@ class MainActivity : AppCompatActivity() {
         shell.addView(bottomNav.view)
         showTab(tabFromIntent(intent))
 
+        // Splash v5 (v0.1.342): ONLY a fresh launcher entry
+        // (cold start / new process / Restart Now via alias).
+        // Warm resume never reaches onCreate; rotation, theme
+        // recreate and process-death restore carry a saved
+        // state, and in-app returns (Files/Profile tabs) have
+        // no ACTION_MAIN — none of those replay the splash.
+        if (savedInstanceState == null &&
+            intent?.action == Intent.ACTION_MAIN
+        ) {
+            showSplash(root)
+        }
+
         // Cache cycle (v0.1.249, off-thread since 2026-12-06): delete
         // expired cache files on app start.
         Thread {
@@ -202,9 +223,147 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    override fun onDestroy() {
+        splashDismiss?.let { splashHandler.removeCallbacks(it) }
+        splashDismiss = null
+        splashOverlay = null
+        super.onDestroy()
+    }
+
+    /** Splash v5: small CURRENT SELECTED app icon (Later-pending
+     *  wins, same effective() logic as Profile/Privacy) centred,
+     *  ease-out grow 0.65 -> 1.0 + fade, then "Femilaa" fades
+     *  and rises below it. No tagline, no bottom line. Clean
+     *  light background in Light theme, professional dark
+     *  (#0F1216, AppTheme.BG) in Dark — follows the app theme
+     *  setting via AppTheme.isDark. ~1s total, then fades into
+     *  Home (already built underneath, so no extra delay).
+     *  Taps are consumed; Back exits (see onBackPressed). */
+    private fun showSplash(root: FrameLayout) {
+        val dark = com.hakunaa.app.core.AppTheme.isDark(this)
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(
+                if (dark) com.hakunaa.app.core.AppTheme.BG
+                else Color.parseColor("#F6F7F9")
+            )
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Femilaa"
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+        // Soft shadow: opaque rounded backing (icon background
+        // colour) carries the elevation; the icon itself is
+        // clipped to the same rounded corners.
+        val iconBox = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.parseColor("#021C57"))
+            }
+            elevation = dp(6).toFloat()
+            alpha = 0f
+            scaleX = 0.65f
+            scaleY = 0.65f
+            layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(
+                com.hakunaa.app.core.AppIconManager.effective(this@MainActivity).iconRes
+            )
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Femilaa app icon"
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(
+                        0, 0, view.width, view.height, dp(22).toFloat()
+                    )
+                }
+            }
+            clipToOutline = true
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        iconBox.addView(icon)
+        column.addView(iconBox)
+        val name = TextView(this).apply {
+            text = "Femilaa"
+            textSize = 28f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(
+                if (dark) Color.parseColor("#E8ECEF")
+                else Color.parseColor("#111827")
+            )
+            gravity = Gravity.CENTER
+            alpha = 0f
+            translationY = dp(14).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(18) }
+        }
+        column.addView(name)
+        overlay.addView(column)
+        root.addView(overlay)
+        splashOverlay = overlay
+        // Start after the first frame is laid out so the grow
+        // is actually seen (Home building above is synchronous).
+        overlay.post {
+            if (splashOverlay !== overlay || isFinishing || isDestroyed) {
+                return@post
+            }
+            iconBox.animate()
+                .alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(620)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
+            name.animate()
+                .alpha(1f).translationY(0f)
+                .setStartDelay(260)
+                .setDuration(480)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
+        }
+        val dismiss = Runnable {
+            if (splashOverlay !== overlay) return@Runnable
+            splashOverlay = null
+            splashDismiss = null
+            overlay.animate()
+                .alpha(0f)
+                .setDuration(180)
+                .withEndAction {
+                    (overlay.parent as? ViewGroup)?.removeView(overlay)
+                }
+                .start()
+        }
+        splashDismiss = dismiss
+        splashHandler.postDelayed(dismiss, 900)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            // Back during the splash exits, as on Home; the
+            // pending dismiss must not fire after finish.
+            splashOverlay != null -> {
+                splashDismiss?.let { splashHandler.removeCallbacks(it) }
+                splashDismiss = null
+                splashOverlay = null
+                finish()
+            }
             // Back first closes the search dropdown; Home
             // underneath was never touched.
             searchOpen -> closeSearch()
