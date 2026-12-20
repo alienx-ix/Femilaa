@@ -52,7 +52,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.FileUtils
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -288,7 +288,7 @@ class ScannerActivity : AppCompatActivity() {
     private var confirmCount = 0
 
     companion object {
-        private const val PREFS_NAME = "hakunaa_prefs"
+        private const val PREFS_NAME = "femilaa_prefs"
         private const val PREF_AUTO_CAPTURE_DELAY_MS = "auto_capture_delay_ms"
         private const val PREF_EXPOSURE_INDEX = "exposure_index"
         private const val PREF_GRID_ON = "grid_on"
@@ -842,7 +842,7 @@ class ScannerActivity : AppCompatActivity() {
                 val sizeBytes = result.data?.getLongExtra(PdfExportActivity.EXTRA_SIZE_BYTES, 0L)
                     ?: 0L
                 val size = FileUtils.formatSize(sizeBytes)
-                status.text = "Exported — scanned PDF saved to Documents/Hakunaa/$fileName (${pages.size} page(s), $size)"
+                status.text = "Exported — scanned PDF saved to Documents/Femilaa/$fileName (${pages.size} page(s), $size)"
                 // v0.1.272: the Saved popup on the export screen
                 // is the one confirmation — no toast here too.
                 pages.clear()
@@ -2601,7 +2601,7 @@ class ScannerActivity : AppCompatActivity() {
         // Export opens as its OWN SCREEN (PdfExportActivity).
         // While it is open this activity stops, CameraX releases
         // the camera, and no scan runs in the background.
-        val name = docName ?: "Hakunaa Scan"
+        val name = docName ?: "Femilaa Scan"
         val intent = Intent(this, PdfExportActivity::class.java)
         intent.putStringArrayListExtra(
             PdfExportActivity.EXTRA_PAGE_PATHS,

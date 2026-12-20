@@ -9,14 +9,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/hakunaa_background"
+    android:background="@color/femilaa_background"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/hakunaa_surface"
+        android:background="@color/femilaa_surface"
         android:elevation="2dp"
         app:navigationIcon="@drawable/ic_arrow_back">
 
@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
             android:text="Video Tools"
-            android:textColor="@color/hakunaa_text"
+            android:textColor="@color/femilaa_text"
             android:textSize="18sp"
             android:textStyle="bold" />
     </com.google.android.material.appbar.MaterialToolbar>

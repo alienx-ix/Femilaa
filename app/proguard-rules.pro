@@ -1,4 +1,4 @@
-# Hakunaa R8 (shrinker) rules for the manual build.
+# Femilaa R8 (shrinker) rules for the manual build.
 # Debug build: shrink unused classes (the 16 MB unshrunk DEX is the
 # prime suspect for the black-screen freeze — first-launch DEX
 # verification takes far too long), but do NOT obfuscate or optimise,

@@ -1,4 +1,4 @@
-// Top-level build file for Hakunaa.
+// Top-level build file for Femilaa.
 // AGP 8.11.1: the minimum that supports compileSdk 36 (Android 16).
 // AGP 8.6.1 did NOT support it (max compileSdk 34) — the Gradle/AAB
 // build would fail even with every dependency declared (audit M-C1).

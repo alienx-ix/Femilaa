@@ -21,18 +21,18 @@ import java.io.File
  */
 object MediaStoreSaver {
     enum class Kind(val folder: String, val mime: String) {
-        VIDEO("Movies/Hakunaa", "video/mp4"),
-        IMAGE("Pictures/Hakunaa", "image/jpeg"),
-        DOCUMENT("Documents/Hakunaa", "application/pdf"),
+        VIDEO("Movies/Femilaa", "video/mp4"),
+        IMAGE("Pictures/Femilaa", "image/jpeg"),
+        DOCUMENT("Documents/Femilaa", "application/pdf"),
         // Extracted audio (MP3): Music folder, audio/mpeg mime.
         // Never use the PDF mime for an .mp3 — MediaStore can reject
         // the mismatch and the file silently never appears.
-        AUDIO("Music/Hakunaa", "audio/mpeg"),
+        AUDIO("Music/Femilaa", "audio/mpeg"),
         // Crash reports: plain text in Downloads, the most visible
         // place in the Files app. Never use the PDF mime for a .txt
         // file — MediaStore can reject the mismatch and the file
         // silently never appears.
-        LOG("Download/Hakunaa", "text/plain")
+        LOG("Download/Femilaa", "text/plain")
     }
 
     /** Save [file] as [displayName] in the shared [Kind] folder. Null on failure.
@@ -136,7 +136,7 @@ object MediaStoreSaver {
             Kind.DOCUMENT -> Environment.DIRECTORY_DOCUMENTS
         }
         val dir = File(
-            Environment.getExternalStoragePublicDirectory(base), "Hakunaa"
+            Environment.getExternalStoragePublicDirectory(base), "Femilaa"
         ).apply { mkdirs() }
         val dest = File(dir, displayName)
         return try {

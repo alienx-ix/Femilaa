@@ -18,7 +18,7 @@
             android:layout_width="match_parent"
             android:layout_height="180dp"
             android:scaleType="centerCrop"
-            android:background="@color/hakunaa_background" />
+            android:background="@color/femilaa_background" />
 
         <TextView
             android:id="@+id/tvPageLabel"
@@ -26,7 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="Page 1"
-            android:textColor="@color/hakunaa_text"
+            android:textColor="@color/femilaa_text"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -44,7 +44,7 @@
                 android:background="@android:color/transparent"
                 android:contentDescription="Rotate"
                 android:src="@drawable/ic_rotate_left"
-                android:tint="@color/hakunaa_text" />
+                android:tint="@color/femilaa_text" />
 
             <ImageButton
                 android:id="@+id/btnDelete"

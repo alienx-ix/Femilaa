@@ -32,7 +32,7 @@ import androidx.core.app.NotificationCompat
 class SingleCompressService : Service() {
 
     companion object {
-        const val CHANNEL_ID = "hakunaa_compress"
+        const val CHANNEL_ID = "femilaa_compress"
         const val NOTIF_ID = 4102
         const val EXTRA_TEXT = "text"
         private var instance: SingleCompressService? = null
@@ -122,7 +122,7 @@ class SingleCompressService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Hakunaa — Compress Video")
+            .setContentTitle("Femilaa — Compress Video")
             .setContentText(text)
             .setContentIntent(pending)
             .setOngoing(true)

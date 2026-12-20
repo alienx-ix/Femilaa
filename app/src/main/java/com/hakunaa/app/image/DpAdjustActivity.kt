@@ -17,7 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -109,7 +109,7 @@ class DpAdjustActivity : AppCompatActivity() {
         // leave. The bottom panel is a compact overlay that does
         // not shrink the photo beyond its own height.
         val root = FrameLayout(this).apply {
-            setBackgroundColor(getColor(R.color.hakunaa_background))
+            setBackgroundColor(getColor(R.color.femilaa_background))
         }
         // The crop view: full screen, margins for the bars.
         adjustView = DpAdjustView(this).apply {
@@ -130,7 +130,7 @@ class DpAdjustActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(getColor(R.color.hakunaa_background))
+            setBackgroundColor(getColor(R.color.femilaa_background))
             setPadding(
                 (8 * density).toInt(), 0,
                 (16 * density).toInt(), 0
@@ -143,7 +143,7 @@ class DpAdjustActivity : AppCompatActivity() {
         }
         val close = ImageView(this).apply {
             setImageResource(R.drawable.ic_close)
-            setColorFilter(getColor(R.color.hakunaa_text))
+            setColorFilter(getColor(R.color.femilaa_text))
             setPadding(
                 (8 * density).toInt(), (8 * density).toInt(),
                 (8 * density).toInt(), (8 * density).toInt()
@@ -157,7 +157,7 @@ class DpAdjustActivity : AppCompatActivity() {
             text = if (circle) "DP Crop — Circle" else "DP Crop — Square"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding((12 * density).toInt(), 0, 0, 0)
         }
         topBar.addView(close)
@@ -168,7 +168,7 @@ class DpAdjustActivity : AppCompatActivity() {
         // + Back/Save, pinned to the bottom over the photo.
         val bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(getColor(R.color.hakunaa_background))
+            setBackgroundColor(getColor(R.color.femilaa_background))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -241,7 +241,7 @@ class DpAdjustActivity : AppCompatActivity() {
                     setColor(color)
                     setStroke(
                         (2 * density).toInt(),
-                        if (color == dpBgColor) getColor(R.color.hakunaa_teal)
+                        if (color == dpBgColor) getColor(R.color.femilaa_teal)
                         else AppTheme.border(0xFFD0D5DD.toInt())
                     )
                 }
@@ -270,7 +270,7 @@ class DpAdjustActivity : AppCompatActivity() {
             text = if (circle) "Drag the circle to move • Drag the edge to resize"
             else "Drag the square to move • Drag a corner to resize"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (12 * density).toInt(), 0, 0)
         }
@@ -279,7 +279,7 @@ class DpAdjustActivity : AppCompatActivity() {
         tvStatus = TextView(this).apply {
             text = ""
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (8 * density).toInt(), 0, 0)
             visibility = View.GONE
@@ -296,10 +296,10 @@ class DpAdjustActivity : AppCompatActivity() {
         }
         val backBtn = MaterialButton(this).apply {
             text = "Back"
-            setTextColor(getColor(R.color.hakunaa_teal))
+            setTextColor(getColor(R.color.femilaa_teal))
             backgroundTintList =
-                android.content.res.ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
-            strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                android.content.res.ColorStateList.valueOf(getColor(R.color.femilaa_surface))
+            strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             strokeWidth = (2 * density).toInt()
             cornerRadius = (12 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(
@@ -311,7 +311,7 @@ class DpAdjustActivity : AppCompatActivity() {
             text = "Save"
             setTextColor(getColor(android.R.color.white))
             backgroundTintList =
-                android.content.res.ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                android.content.res.ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             cornerRadius = (12 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(
                 0, (56 * density).toInt(), 1f
@@ -371,7 +371,7 @@ class DpAdjustActivity : AppCompatActivity() {
                     return@Thread
                 }
                 if (ImageCompressor.formatOf(file) == ImageCompressor.Format.HEIC) {
-                    val png = File(cacheDir, "hakunaa_heic_${System.currentTimeMillis()}.png")
+                    val png = File(cacheDir, "femilaa_heic_${System.currentTimeMillis()}.png")
                     if (ImageCompressor.decodeHeicToPng(file, png)) {
                         try { file.delete() } catch (_: Throwable) { }
                         file = png
@@ -462,15 +462,15 @@ class DpAdjustActivity : AppCompatActivity() {
             chip.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 20f * density
-                if (selected) setColor(getColor(R.color.hakunaa_teal))
+                if (selected) setColor(getColor(R.color.femilaa_teal))
                 else {
-                    setColor(getColor(R.color.hakunaa_surface))
-                    setStroke((1 * density).toInt(), getColor(R.color.hakunaa_teal))
+                    setColor(getColor(R.color.femilaa_surface))
+                    setStroke((1 * density).toInt(), getColor(R.color.femilaa_teal))
                 }
             }
             chip.setTextColor(
                 if (selected) getColor(android.R.color.white)
-                else getColor(R.color.hakunaa_teal)
+                else getColor(R.color.femilaa_teal)
             )
         }
         // v0.1.135 (Batch 19): INVISIBLE, never GONE — the
@@ -488,7 +488,7 @@ class DpAdjustActivity : AppCompatActivity() {
                 setColor(color)
                 setStroke(
                     (2 * density).toInt(),
-                    if (color == dpBgColor) getColor(R.color.hakunaa_teal)
+                    if (color == dpBgColor) getColor(R.color.femilaa_teal)
                     else AppTheme.border(0xFFD0D5DD.toInt())
                 )
             }
@@ -570,7 +570,7 @@ class DpAdjustActivity : AppCompatActivity() {
                 // Circle; Square + Transparent saved as .jpg.
                 val ext =
                     if (dpBackground == ImageCompressor.DpBackground.TRANSPARENT) "png" else "jpg"
-                val outFile = File(cacheDir, "hakunaa_dp_${System.currentTimeMillis()}.$ext")
+                val outFile = File(cacheDir, "femilaa_dp_${System.currentTimeMillis()}.$ext")
                 // Crop tool (v0.1.133, Batch 17): the frame the
                 // user picked, in bitmap pixels — Circle masks it
                 // with the outer area.
@@ -614,7 +614,7 @@ class DpAdjustActivity : AppCompatActivity() {
                     } else {
                         val cropTmp = File(
                             cacheDir,
-                            "hakunaa_dp_crop_${System.currentTimeMillis()}.jpg"
+                            "femilaa_dp_crop_${System.currentTimeMillis()}.jpg"
                         )
                         try {
                             val cropped = ImageCompressor.crop(
@@ -685,7 +685,7 @@ class DpAdjustActivity : AppCompatActivity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(getColor(R.color.hakunaa_background))
+            setBackgroundColor(getColor(R.color.femilaa_background))
         }
         // Top bar: X + "Preview".
         val topBar = LinearLayout(this).apply {
@@ -698,7 +698,7 @@ class DpAdjustActivity : AppCompatActivity() {
         }
         val close = ImageView(this).apply {
             setImageResource(R.drawable.ic_close)
-            setColorFilter(getColor(R.color.hakunaa_text))
+            setColorFilter(getColor(R.color.femilaa_text))
             setPadding(
                 (8 * density).toInt(), (8 * density).toInt(),
                 (8 * density).toInt(), (8 * density).toInt()
@@ -712,7 +712,7 @@ class DpAdjustActivity : AppCompatActivity() {
             text = "Preview"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding((12 * density).toInt(), 0, 0, 0)
         }
         topBar.addView(close)
@@ -724,7 +724,7 @@ class DpAdjustActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0, 1f
             )
-            setBackgroundColor(getColor(R.color.hakunaa_background))
+            setBackgroundColor(getColor(R.color.femilaa_background))
         }
         previewView.setImageFile(outFile)
         root.addView(previewView)
@@ -738,10 +738,10 @@ class DpAdjustActivity : AppCompatActivity() {
         }
         val backBtn = MaterialButton(this).apply {
             text = "Back"
-            setTextColor(getColor(R.color.hakunaa_teal))
+            setTextColor(getColor(R.color.femilaa_teal))
             backgroundTintList =
-                android.content.res.ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
-            strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                android.content.res.ColorStateList.valueOf(getColor(R.color.femilaa_surface))
+            strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             strokeWidth = (2 * density).toInt()
             cornerRadius = (12 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(
@@ -753,7 +753,7 @@ class DpAdjustActivity : AppCompatActivity() {
             text = "Save"
             setTextColor(getColor(android.R.color.white))
             backgroundTintList =
-                android.content.res.ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                android.content.res.ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             cornerRadius = (12 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(
                 0, (56 * density).toInt(), 1f

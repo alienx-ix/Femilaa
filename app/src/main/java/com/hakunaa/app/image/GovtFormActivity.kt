@@ -24,7 +24,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
@@ -146,7 +146,7 @@ class GovtFormActivity : AppCompatActivity() {
         header.addView(TextView(this).apply {
             text = "‹"
             textSize = 30f
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             isClickable = true
             setOnClickListener { backStep() }
@@ -160,12 +160,12 @@ class GovtFormActivity : AppCompatActivity() {
             text = "Govt Form Resize"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         titles.addView(TextView(this).apply {
             text = "Exact size for government forms"
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         })
         header.addView(titles)
         col.addView(header)
@@ -188,7 +188,7 @@ class GovtFormActivity : AppCompatActivity() {
         cropHead.addView(TextView(this).apply {
             text = "Adjust crop"
             textSize = 15f; setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         col.addView(cropHead)
 
@@ -264,7 +264,7 @@ class GovtFormActivity : AppCompatActivity() {
         // Fixed height; crop flex absorbs it — still no scroll.
         exactOutputLine = TextView(this).apply {
             textSize = 13f; setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_teal))
+            setTextColor(getColor(R.color.femilaa_teal))
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -313,7 +313,7 @@ class GovtFormActivity : AppCompatActivity() {
         }
         rHeader.addView(TextView(this).apply {
             text = "‹"; textSize = 30f
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER; isClickable = true
             setOnClickListener { backToEdit() }
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(44))
@@ -324,12 +324,12 @@ class GovtFormActivity : AppCompatActivity() {
         }
         rTitles.addView(TextView(this).apply {
             text = "Result"; textSize = 24f; setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         rTitles.addView(TextView(this).apply {
             text = "Exact size ready — Save to keep it"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         })
         rHeader.addView(rTitles)
         resultRoot.addView(rHeader)
@@ -348,14 +348,14 @@ class GovtFormActivity : AppCompatActivity() {
         resultCard.addView(resultThumb)
         resultInfo = TextView(this).apply {
             textSize = 16f; setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
         }
         resultCard.addView(resultInfo)
         resultNote = TextView(this).apply {
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
         }
@@ -495,15 +495,15 @@ class GovtFormActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             isClickable = true
             background = if (filled) {
-                rounded(AppTheme.bg(getColor(R.color.hakunaa_teal)), 14, 0)
+                rounded(AppTheme.bg(getColor(R.color.femilaa_teal)), 14, 0)
             } else {
                 rounded(
                     AppTheme.bg(Color.WHITE), 12,
-                    AppTheme.border(getColor(R.color.hakunaa_teal))
+                    AppTheme.border(getColor(R.color.femilaa_teal))
                 )
             }
             setTextColor(
-                if (filled) Color.WHITE else getColor(R.color.hakunaa_teal)
+                if (filled) Color.WHITE else getColor(R.color.femilaa_teal)
             )
             setOnClickListener { if (!busy) onClick() }
         }
@@ -512,7 +512,7 @@ class GovtFormActivity : AppCompatActivity() {
         this.text = text
         textSize = 11f
         setTypeface(null, Typeface.BOLD)
-        setTextColor(getColor(R.color.hakunaa_text_secondary))
+        setTextColor(getColor(R.color.femilaa_text_secondary))
         // Fixed label line: every label shares the same height,
         // left edge and baseline above its textbox.
         includeFontPadding = false
@@ -525,8 +525,8 @@ class GovtFormActivity : AppCompatActivity() {
         inputType = InputType.TYPE_CLASS_NUMBER or
             if (decimal) InputType.TYPE_NUMBER_FLAG_DECIMAL else 0
         textSize = 16f
-        setTextColor(getColor(R.color.hakunaa_text))
-        setHintTextColor(getColor(R.color.hakunaa_text_secondary))
+        setTextColor(getColor(R.color.femilaa_text))
+        setHintTextColor(getColor(R.color.femilaa_text_secondary))
         background = rounded(AppTheme.bg(Color.WHITE), 12, AppTheme.liteBorder())
         setPadding(dp(14), dp(10), dp(14), dp(10))
         layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply {
@@ -675,25 +675,25 @@ class GovtFormActivity : AppCompatActivity() {
 
     private fun styleSegment(view: TextView, selected: Boolean) {
         view.background = if (selected) {
-            rounded(AppTheme.bg(getColor(R.color.hakunaa_teal)), 11, 0)
+            rounded(AppTheme.bg(getColor(R.color.femilaa_teal)), 11, 0)
         } else {
             ColorDrawable(Color.TRANSPARENT)
         }
         view.setTextColor(
             if (selected) Color.WHITE
-            else getColor(R.color.hakunaa_text_secondary)
+            else getColor(R.color.femilaa_text_secondary)
         )
     }
 
     private fun styleChip(view: TextView, selected: Boolean) {
         view.background = if (selected) {
-            rounded(AppTheme.bg(getColor(R.color.hakunaa_teal)), 20, 0)
+            rounded(AppTheme.bg(getColor(R.color.femilaa_teal)), 20, 0)
         } else {
             rounded(AppTheme.bg(Color.WHITE), 20, AppTheme.liteBorder())
         }
         view.setTextColor(
             if (selected) Color.WHITE
-            else getColor(R.color.hakunaa_text_secondary)
+            else getColor(R.color.femilaa_text_secondary)
         )
     }
 
@@ -705,7 +705,7 @@ class GovtFormActivity : AppCompatActivity() {
         inputName = FileUtils.fileName(contentResolver, uri)
         inputSize = FileUtils.fileSize(contentResolver, uri)
         val copy = FileUtils.copyUriToCache(
-            this, uri, "hakunaa_govt_input_${System.currentTimeMillis()}"
+            this, uri, "femilaa_govt_input_${System.currentTimeMillis()}"
         )
         if (copy == null) {
             Toast.makeText(this, "Could not open that image", Toast.LENGTH_SHORT)
@@ -800,7 +800,7 @@ class GovtFormActivity : AppCompatActivity() {
                 source.recycle()
                 outFile = File(
                     cacheDir,
-                    "hakunaa_govt_${System.currentTimeMillis()}." +
+                    "femilaa_govt_${System.currentTimeMillis()}." +
                         req.format.extension
                 )
                 outFile.writeBytes(result.bytes)
@@ -831,7 +831,7 @@ class GovtFormActivity : AppCompatActivity() {
                 "${String.format("%.1f", result.sizeKb)} KB • " +
                 result.format.name
         resultNote.text = result.note
-            ?: "Exact size ready — Save to keep it in Pictures/Hakunaa"
+            ?: "Exact size ready — Save to keep it in Pictures/Femilaa"
         saveBtn.text = "Save"
         saveBtn.isEnabled = true
         saveBtn.alpha = 1f
@@ -887,14 +887,14 @@ class GovtFormActivity : AppCompatActivity() {
         }
         row.addView(ProgressBar(this).apply {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(
-                getColor(R.color.hakunaa_teal)
+                getColor(R.color.femilaa_teal)
             )
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
         })
         row.addView(TextView(this).apply {
             text = "Resizing to exact size…"
             textSize = 15f
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
                 marginStart = dp(14)
             }
@@ -937,12 +937,12 @@ class GovtFormActivity : AppCompatActivity() {
                 text = "Leave without saving?"
                 textSize = 17f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
             })
             card.addView(TextView(this).apply {
                 text = "Your resized image is not saved yet."
                 textSize = 14f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                     topMargin = dp(8)
                 }

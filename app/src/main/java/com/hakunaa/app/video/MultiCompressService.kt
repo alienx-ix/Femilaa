@@ -41,7 +41,7 @@ import androidx.core.app.NotificationCompat
 class MultiCompressService : Service() {
 
     companion object {
-        const val CHANNEL_ID = "hakunaa_multi_compress"
+        const val CHANNEL_ID = "femilaa_multi_compress"
         const val NOTIF_ID = 4101
         private var instance: MultiCompressService? = null
 
@@ -106,7 +106,7 @@ class MultiCompressService : Service() {
             // ran on EVERY start, wiping the user's channel
             // customisations each time — now it runs ONCE (prefs
             // flag), never again.
-            val prefs = getSharedPreferences("hakunaa_multi", Context.MODE_PRIVATE)
+            val prefs = getSharedPreferences("femilaa_multi", Context.MODE_PRIVATE)
             if (!prefs.getBoolean("multi_channel_migrated", false)) {
                 try { nm.deleteNotificationChannel(CHANNEL_ID) } catch (_: Throwable) { }
                 try { prefs.edit().putBoolean("multi_channel_migrated", true).apply() } catch (_: Throwable) { }
@@ -146,7 +146,7 @@ class MultiCompressService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Hakunaa — Multi Compress")
+            .setContentTitle("Femilaa — Multi Compress")
             .setContentText(text)
             .setContentIntent(pending)
             .setOngoing(true)

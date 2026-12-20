@@ -1,5 +1,7 @@
 package com.hakunaa.app
 
+import com.femilaa.app.R
+
 import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -114,8 +116,8 @@ class HelpFaqActivity : AppCompatActivity() {
             popular = true),
         Faq("saved_where", "General", "Where do saved files go?",
             "A result is saved only when you tap Save. Saved files go " +
-                "to the Hakunaa folders on your phone — Pictures/Hakunaa " +
-                "for images, Movies/Hakunaa for videos, Documents/Hakunaa " +
+                "to the Femilaa folders on your phone — Pictures/Femilaa " +
+                "for images, Movies/Femilaa for videos, Documents/Femilaa " +
                 "for PDFs — and they also appear in the Files tab. " +
                 "Unsaved results stay in the cache for a short time.",
             popular = true),
@@ -130,7 +132,7 @@ class HelpFaqActivity : AppCompatActivity() {
             "You can still scan: pick photos from the gallery inside " +
                 "Scanner instead of using the camera. To allow the " +
                 "camera later, open your phone Settings → Apps → " +
-                "Hakunaa → Permissions → Camera and choose Allow.",
+                "Femilaa → Permissions → Camera and choose Allow.",
             popular = true),
         Faq("pin_favorites", "General", "How do I pin favorite tools?",
             "Open the Favorites tab, tap + Add favorite, choose a " +
@@ -139,7 +141,7 @@ class HelpFaqActivity : AppCompatActivity() {
                 "remove it.",
             popular = true),
         Faq("free_premium", "General", "Is the app free? Premium later?",
-            "Yes — Hakunaa is free, with no account and no ads. " +
+            "Yes — Femilaa is free, with no account and no ads. " +
                 "Premium features may be added later; there is nothing " +
                 "to pay for now.",
             popular = true),
@@ -148,7 +150,7 @@ class HelpFaqActivity : AppCompatActivity() {
         Faq("pdf_already", "PDF",
             "Smart Compress says \"Already optimized\". Why?",
             "Even the strongest Smart settings could not shrink that " +
-                "PDF by 5% or more, so Hakunaa keeps your original " +
+                "PDF by 5% or more, so Femilaa keeps your original " +
                 "instead of giving you a bigger or worse file."),
         Faq("pdf_which", "PDF", "Which Smart Compress result should I save?",
             "Smart shows only results that are smaller than your " +
@@ -165,7 +167,7 @@ class HelpFaqActivity : AppCompatActivity() {
         Faq("video_bigger", "Video",
             "Can a Smart Compress result be bigger than my video?",
             "No. Smart results are never bigger than the original. " +
-                "If no smaller result is possible, Hakunaa shows " +
+                "If no smaller result is possible, Femilaa shows " +
                 "\"Already optimized\" and you keep your original video."),
         Faq("video_multi", "Video", "Can I compress many videos at once?",
             "Yes. Multi Compress in Video Tools lets you queue several " +
@@ -202,7 +204,7 @@ class HelpFaqActivity : AppCompatActivity() {
                 "as a PDF — no camera needed."),
         Faq("scanner_saved", "Scanner", "Where is my scanned PDF saved?",
             "When you export and tap Save, the PDF goes to " +
-                "Documents/Hakunaa on your phone and appears in the " +
+                "Documents/Femilaa on your phone and appears in the " +
                 "Files tab, ready to share."),
         Faq("scanner_quality", "Scanner", "A scanned page looks dull. Fix it?",
             "Open the page in Enhance to adjust brightness, contrast " +
@@ -213,7 +215,7 @@ class HelpFaqActivity : AppCompatActivity() {
         // ---- WhatsApp ----
         Faq("wa_files", "WhatsApp",
             "Which files can WhatsApp Optimize handle?",
-            "Video, Photo and PDF. Pick a file and Hakunaa prepares " +
+            "Video, Photo and PDF. Pick a file and Femilaa prepares " +
                 "a WhatsApp-ready version on your device."),
         Faq("wa_once", "WhatsApp",
             "Why does WhatsApp Optimize run only once?",
@@ -235,7 +237,7 @@ class HelpFaqActivity : AppCompatActivity() {
         Faq("files_restore", "Files", "How do I keep a cache file?",
             "Open Files → Cache before it expires, tap the file's " +
                 "menu and choose Restore. It moves to your saved " +
-                "Hakunaa folder and no longer auto-clears."),
+                "Femilaa folder and no longer auto-clears."),
         Faq("files_delete", "Files", "How do I delete a saved file?",
             "In the Files tab, open the file's menu and choose " +
                 "Delete. The same menu can Open, Rename, Share or " +
@@ -1084,7 +1086,7 @@ class HelpFaqActivity : AppCompatActivity() {
             .filter { it.isNotBlank() }
             .distinctBy { it.lowercase() }
             .joinToString(" ")
-        val body = "Hello Hakunaa team,\n\n" +
+        val body = "Hello Femilaa team,\n\n" +
             "[Describe your issue here]\n\n" +
             "—\n" +
             "App version: ${version.ifBlank { "-" }}\n" +
@@ -1093,7 +1095,7 @@ class HelpFaqActivity : AppCompatActivity() {
         val intent = Intent(Intent.ACTION_SENDTO).apply {
             data = Uri.parse("mailto:")
             putExtra(Intent.EXTRA_EMAIL, arrayOf(SUPPORT_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "Hakunaa Support")
+            putExtra(Intent.EXTRA_SUBJECT, "Femilaa Support")
             putExtra(Intent.EXTRA_TEXT, body)
         }
         try {
@@ -1150,7 +1152,7 @@ class HelpFaqActivity : AppCompatActivity() {
         val intent = Intent(Intent.ACTION_SENDTO).apply {
             data = Uri.parse("mailto:")
             putExtra(Intent.EXTRA_EMAIL, arrayOf(SUPPORT_EMAIL))
-            putExtra(Intent.EXTRA_SUBJECT, "Hakunaa Tool Request")
+            putExtra(Intent.EXTRA_SUBJECT, "Femilaa Tool Request")
             putExtra(Intent.EXTRA_TEXT, body)
         }
         try {

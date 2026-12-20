@@ -14,7 +14,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt

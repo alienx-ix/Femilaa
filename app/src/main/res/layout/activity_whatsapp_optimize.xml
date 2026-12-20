@@ -808,10 +808,10 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"
-                                android:background="@color/hakunaa_warning_bg"
+                                android:background="@color/femilaa_warning_bg"
                                 android:padding="8dp"
                                 android:text="Animated GIF — only the first frame is kept. The animation is not preserved."
-                                android:textColor="@color/hakunaa_warning_text"
+                                android:textColor="@color/femilaa_warning_text"
                                 android:textSize="13sp"
                                 android:visibility="gone" />
                         </LinearLayout>

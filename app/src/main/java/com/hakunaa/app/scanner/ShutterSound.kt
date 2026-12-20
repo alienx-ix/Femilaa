@@ -12,7 +12,7 @@ import android.media.MediaActionSound
  */
 object ShutterSound {
 
-    private const val PREFS_NAME = "hakunaa_prefs"
+    private const val PREFS_NAME = "femilaa_prefs"
     private const val PREF_SOUND_ON = "sound_on"
 
     private var sound: MediaActionSound? = null

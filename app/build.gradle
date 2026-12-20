@@ -10,7 +10,7 @@ android {
     defaultConfig {
         // Do not change applicationId after a Play Store release.
         // It identifies the app on the device and in the store.
-        applicationId = "com.hakunaa.app"
+        applicationId = "com.femilaa.app"
         // Lowest supported: Android 7.0 (API 24). FFmpegKit needs API 24,
         // so older phones cannot run the video engine. API 24+ covers
         // effectively every Android phone in use today.
@@ -18,8 +18,8 @@ android {
         // Latest: targets Android 16 (API 36), the newest stable Android.
         // Runs on newer Android versions too when they release.
         targetSdk = 36
-        versionCode = 336
-        versionName = "0.1.336"
+        versionCode = 337
+        versionName = "0.1.337"
     }
 
     buildTypes {

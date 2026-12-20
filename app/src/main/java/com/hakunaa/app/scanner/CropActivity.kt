@@ -12,7 +12,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import java.io.File
 import com.hakunaa.app.core.StatusBar
 

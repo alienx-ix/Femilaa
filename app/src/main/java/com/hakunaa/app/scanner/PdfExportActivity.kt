@@ -25,7 +25,7 @@ import androidx.core.content.FileProvider
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
 import com.hakunaa.app.pdf.PdfTools
@@ -55,10 +55,10 @@ import com.hakunaa.app.core.StatusBar
  * - Extreme Compress: 1200 px / JPEG 60 — smallest file, for
  *   sharing over WhatsApp or slow connections.
  *
- * Only the chosen file is saved (Documents/Hakunaa, with the
+ * Only the chosen file is saved (Documents/Femilaa, with the
  * document name); the other two temp files are deleted.
  * On save, a Saved popup (SavedDialog style, Sky Blue)
- * confirms the file and its Documents/Hakunaa location,
+ * confirms the file and its Documents/Femilaa location,
  * with View / Done — the callers no longer toast on
  * RESULT_OK, so the popup is the one confirmation.
  * Cancelling (back / Back) asks first (v0.1.67, CamScanner-
@@ -87,7 +87,7 @@ class PdfExportActivity : AppCompatActivity() {
     }
 
     private var built: List<Pair<Tier, File>> = emptyList()
-    private var safeName = "Hakunaa Scan"
+    private var safeName = "Femilaa Scan"
     private var finished = false
     private var pageCount = 0
     /** Currently selected tier (null until showOptions runs). */
@@ -155,7 +155,7 @@ class PdfExportActivity : AppCompatActivity() {
         })
 
         val paths = intent.getStringArrayListExtra(EXTRA_PAGE_PATHS) ?: arrayListOf()
-        val docName = intent.getStringExtra(EXTRA_DOC_NAME) ?: "Hakunaa Scan"
+        val docName = intent.getStringExtra(EXTRA_DOC_NAME) ?: "Femilaa Scan"
         safeName = docName.replace(Regex("[^A-Za-z0-9 _.-]"), "_")
         val pages = paths.map { File(it) }.filter { it.exists() }
         if (pages.isEmpty()) {
@@ -421,14 +421,14 @@ class PdfExportActivity : AppCompatActivity() {
             val selected = (t == tier)
             views.card.strokeWidth = ((if (selected) 2 else 1) * density).toInt()
             views.card.strokeColor = getColor(
-                if (selected) R.color.scanner_sky_blue else R.color.hakunaa_outline
+                if (selected) R.color.scanner_sky_blue else R.color.femilaa_outline
             )
             views.card.setCardBackgroundColor(
                 // L-6: the app surface colour, not hardcoded
                 // white — identical on today's light theme
-                // (hakunaa_surface is #FFFFFF), and correct if
+                // (femilaa_surface is #FFFFFF), and correct if
                 // a dark theme ever applies to this screen.
-                if (selected) Color.parseColor("#E1F3FE") else getColor(R.color.hakunaa_surface)
+                if (selected) Color.parseColor("#E1F3FE") else getColor(R.color.femilaa_surface)
             )
             views.radio.setImageResource(
                 if (selected) R.drawable.ic_radio_checked
@@ -595,7 +595,7 @@ class PdfExportActivity : AppCompatActivity() {
     /** S-H1: find the completed MediaStore row for a save
      *  (not pending — a row appears with IS_PENDING=1 at
      *  insert time, before the copy finishes). Matched by
-     *  name + size, and only inside Documents/Hakunaa, so
+     *  name + size, and only inside Documents/Femilaa, so
      *  an older same-name file is not mistaken for this
      *  save. Null when no such row exists yet. L-8: rows
      *  are read newest-first (DATE_MODIFIED DESC), so when
@@ -754,7 +754,7 @@ class PdfExportActivity : AppCompatActivity() {
         val card = MaterialCardView(this).apply {
             radius = 20f * density
             cardElevation = 8f * density
-            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(getColor(R.color.femilaa_surface))
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -782,7 +782,7 @@ class PdfExportActivity : AppCompatActivity() {
             text = "Saved"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (16 * density).toInt(), 0, 0)
         }
@@ -790,14 +790,14 @@ class PdfExportActivity : AppCompatActivity() {
             text = savedFileName ?: "scan.pdf"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (12 * density).toInt(), 0, 0)
         }
         val details = TextView(this).apply {
             text = "${MediaStoreSaver.Kind.DOCUMENT.folder} • ${FileUtils.formatSize(savedSizeBytes)}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (4 * density).toInt(), 0, 0)
         }
@@ -823,7 +823,7 @@ class PdfExportActivity : AppCompatActivity() {
                     backgroundTintList = ColorStateList.valueOf(accent)
                 } else {
                     setTextColor(accent)
-                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
+                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_surface))
                     strokeColor = ColorStateList.valueOf(accent)
                     strokeWidth = (1 * density).toInt()
                 }

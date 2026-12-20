@@ -6,36 +6,36 @@
          so the feathered foreground blends in with no visible square seam. -->
     <color name="ic_launcher_background">#021C57</color>
     <color name="ic_icon_background">#021C57</color>
-    <color name="hakunaa_primary">#0B57D0</color>
-    <color name="hakunaa_primary_dark">#0842A0</color>
-    <color name="hakunaa_on_primary">#FFFFFF</color>
-    <color name="hakunaa_surface">#FFFFFF</color>
-    <color name="hakunaa_background">#F6F7F9</color>
-    <color name="hakunaa_text">#111827</color>
-    <color name="hakunaa_text_secondary">#5B6472</color>
-    <color name="hakunaa_outline">#D9DEE6</color>
-    <color name="hakunaa_success">#137333</color>
+    <color name="femilaa_primary">#0B57D0</color>
+    <color name="femilaa_primary_dark">#0842A0</color>
+    <color name="femilaa_on_primary">#FFFFFF</color>
+    <color name="femilaa_surface">#FFFFFF</color>
+    <color name="femilaa_background">#F6F7F9</color>
+    <color name="femilaa_text">#111827</color>
+    <color name="femilaa_text_secondary">#5B6472</color>
+    <color name="femilaa_outline">#D9DEE6</color>
+    <color name="femilaa_success">#137333</color>
     <!-- Teal accent used by the scanner (CamScanner-style crop frame,
          capture button ring, selected filter). -->
-    <color name="hakunaa_teal">#00BFA5</color>
+    <color name="femilaa_teal">#00BFA5</color>
     <!-- Sky Blue accent for the Scanner (v0.1.263): replaces teal
          #00BFA5 everywhere in the Scanner package. -->
     <color name="scanner_sky_blue">#03A9F4</color>
     <!-- Dark teal (v0.1.253): for small "Works on" instruction text —
          the bright #00BFA5 is unreadable at 12–13sp on white. -->
-    <color name="hakunaa_teal_dark">#00695C</color>
+    <color name="femilaa_teal_dark">#00695C</color>
     <!-- Blue accent for the PDF tools theme (v0.1.174 menu + v0.1.176
          tool screens) — matches the PDF menu border #1E88E5. -->
-    <color name="hakunaa_blue">#1E88E5</color>
+    <color name="femilaa_blue">#1E88E5</color>
     <!-- Green accent for WhatsApp Optimize (v0.1.192 redesign) —
          WhatsApp brand green + dark, light card background. -->
     <color name="whatsapp_green">#25D366</color>
     <color name="whatsapp_green_dark">#128C7E</color>
     <color name="whatsapp_green_bg">#E9F9EF</color>
-    <color name="hakunaa_warning_bg">#FEF3C7</color>
-    <color name="hakunaa_warning_text">#92400E</color>
+    <color name="femilaa_warning_bg">#FEF3C7</color>
+    <color name="femilaa_warning_text">#92400E</color>
     <color name="image_card_bg">#EFF8F4</color>
-    <color name="hakunaa_progress_track">#E3EAF2</color>
+    <color name="femilaa_progress_track">#E3EAF2</color>
 
     <!-- WhatsApp Optimize entire redesign (Light): minimal white cards, neon-lite green borders, identity #128C7E. -->
     <color name="wa_page">#F8FAF8</color>
@@ -72,7 +72,7 @@
     <color name="wa_pick_tile">#D3F0DF</color>
     <color name="wa_pick_benefit_bg">#CDEEDB</color>
     <color name="wa_pick_benefit_text">#0B6B5E</color>
-    <!-- WA text: Light values = hakunaa_text(_secondary), so Light is unchanged; Dark overrides neutral. -->
+    <!-- WA text: Light values = femilaa_text(_secondary), so Light is unchanged; Dark overrides neutral. -->
     <color name="wa_text">#111827</color>
     <color name="wa_text_secondary">#5B6472</color>
 </resources>

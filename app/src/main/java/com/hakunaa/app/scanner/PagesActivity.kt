@@ -19,7 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.FileUtils
 import java.io.File
 import java.util.Collections
@@ -504,7 +504,7 @@ class PagesActivity : AppCompatActivity() {
 
     private fun openExport() {
         // Export opens as its OWN SCREEN (PdfExportActivity).
-        val name = docName ?: "Hakunaa Scan"
+        val name = docName ?: "Femilaa Scan"
         val intent = Intent(this, PdfExportActivity::class.java)
         intent.putStringArrayListExtra(
             PdfExportActivity.EXTRA_PAGE_PATHS,

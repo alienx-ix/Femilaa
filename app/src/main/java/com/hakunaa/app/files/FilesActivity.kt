@@ -26,7 +26,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -56,7 +56,7 @@ import java.util.Locale
  * NO View button — left is a small SQUARE thumbnail (real video frame
  * / image via loadThumbnail, coloured type square for audio / PDF),
  * right end is a 3-dot menu (⋮) with Open, Share, Download, Save As.
- * Download saves a copy to Download/Hakunaa; Save As opens the
+ * Download saves a copy to Download/Femilaa; Save As opens the
  * system picker (user picks where + what name).
  *
  * Home → Files. Design A — Google Files style (user picked A "with
@@ -72,7 +72,7 @@ import java.util.Locale
  *   start (CacheManager.cleanExpired), so unwanted cache never piles up.
  * - Accent: steel blue #3E5C76 (2026-12-11: purple was poor in Dark; steel reads professional in Light + Dark).
  * - Saved files get CLEAN names (cleanSaveName in VideoToolsActivity):
- *   original name + "_compressed", never the hakunaa_* temp name.
+ *   original name + "_compressed", never the femilaa_* temp name.
  *
  * This screen touches ONLY the Files section — no other tool, screen
  * or setting is changed here.
@@ -178,7 +178,7 @@ class FilesActivity : AppCompatActivity() {
                 false
             }
             // 2026-12-06 (W-M2): refresh after a successful Save As,
-            // so a copy saved into a Hakunaa folder shows at once.
+            // so a copy saved into a Femilaa folder shows at once.
             runOnUiThread {
                 toast(if (ok) "Saved" else "Save failed")
                 if (ok) refreshFilesTab()
@@ -264,7 +264,7 @@ class FilesActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             // v0.1.260 (audit L-W6): 48dp touch target (was ~30dp:
             // 22sp text + 4dp padding, no min size).
             gravity = Gravity.CENTER
@@ -277,7 +277,7 @@ class FilesActivity : AppCompatActivity() {
             text = "Files"
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -304,11 +304,11 @@ class FilesActivity : AppCompatActivity() {
             text = "Storage used"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         storageText = TextView(this).apply {
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -479,7 +479,7 @@ class FilesActivity : AppCompatActivity() {
                 setStroke(dp(1), selectedStroke)
             } else setColor(Color.TRANSPARENT)
         }
-        setTextColor(if (selected) selectedFg else getColor(R.color.hakunaa_text))
+        setTextColor(if (selected) selectedFg else getColor(R.color.femilaa_text))
     }
 
     private fun showTab(cache: Boolean) {
@@ -576,7 +576,7 @@ class FilesActivity : AppCompatActivity() {
                         setStroke(dp(1), chipStroke)
                     }
                 }
-                setTextColor(if (selected) selectedFg else getColor(R.color.hakunaa_text))
+                setTextColor(if (selected) selectedFg else getColor(R.color.femilaa_text))
                 setOnClickListener {
                     filesFilter = label
                     rebuildChips()
@@ -609,7 +609,7 @@ class FilesActivity : AppCompatActivity() {
         val filtered = savedFiles.filter { f ->
             when (filesFilter) {
                 // 2026-12-06: crash-log .txt files (text/plain, in
-                // Download/Hakunaa) count as documents too — they
+                // Download/Femilaa) count as documents too — they
                 // used to appear only under the All chip.
                 "PDF" -> f.mime == "application/pdf" || f.mime == "text/plain"
                 "Video" -> f.mime.startsWith("video/")
@@ -632,7 +632,7 @@ class FilesActivity : AppCompatActivity() {
         return TextView(this).apply {
             text = msg
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(32), dp(16), dp(32))
             layoutParams = LinearLayout.LayoutParams(
@@ -758,7 +758,7 @@ class FilesActivity : AppCompatActivity() {
             text = f.name
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -766,7 +766,7 @@ class FilesActivity : AppCompatActivity() {
         texts.addView(TextView(this).apply {
             text = "${FileUtils.formatSize(f.size)}  •  $date"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -778,7 +778,7 @@ class FilesActivity : AppCompatActivity() {
             text = "⋮"
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(dp(12), dp(8), dp(4), dp(8))
             setOnClickListener { showFileMenu(it, f) }
         })
@@ -1038,15 +1038,15 @@ class FilesActivity : AppCompatActivity() {
 
     /** Rename a saved file (v0.1.252, user: "Files Section la 3 Dot
      * la Rename um add panitu"). MediaStore DISPLAY_NAME update —
-     * these files were saved by Hakunaa, so the app owns them and
+     * these files were saved by Femilaa, so the app owns them and
      * the rename is allowed. The extension stays fixed; only the
      * base name is editable. */
     private fun renameSavedFile(f: SavedFile) {
         val base = f.name.substringBeforeLast('.', f.name)
         val ext = f.name.substringAfterLast('.', "")
         val input = android.widget.EditText(this).apply {
-            setTextColor(getColor(R.color.hakunaa_text))
-            setHintTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text))
+            setHintTextColor(getColor(R.color.femilaa_text_secondary))
             setText(base)
             setSelection(text.length)
             inputType = android.text.InputType.TYPE_CLASS_TEXT
@@ -1114,8 +1114,8 @@ class FilesActivity : AppCompatActivity() {
      *  "image/ *" / "audio/ *" were stored literally as the
      *  Downloads row's MIME_TYPE. 2026-12-06 (W-M2): refresh
      *  after a successful Download. Folder name in the toast
-     *  corrected: the real path is Download/Hakunaa, not
-     *  Downloads/Hakunaa. */
+     *  corrected: the real path is Download/Femilaa, not
+     *  Downloads/Femilaa. */
     private fun downloadFile(f: SavedFile) {
         Thread {
             val tmp = uriToTempFile(f.uri, f.name)
@@ -1148,7 +1148,7 @@ class FilesActivity : AppCompatActivity() {
             try { tmp.delete() } catch (_: Throwable) { }
             runOnUiThread {
                 if (saved != null) {
-                    toast("Downloaded to Download/Hakunaa")
+                    toast("Downloaded to Download/Femilaa")
                     refreshFilesTab()
                 } else {
                     toast("Download failed")
@@ -1230,11 +1230,11 @@ class FilesActivity : AppCompatActivity() {
             text = "Auto-clear cache"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         timerValueText = TextView(this).apply {
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1245,7 +1245,7 @@ class FilesActivity : AppCompatActivity() {
         timerCard.addView(TextView(this).apply {
             text = "▼"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(dp(12), dp(8), dp(4), dp(8))
         })
         // Fixed header stack (2026-12-12 overlap fix): title,
@@ -1257,7 +1257,7 @@ class FilesActivity : AppCompatActivity() {
         contentBox.addView(timerCard, contentBox.indexOfChild(tabContainer))
         cacheInfo = TextView(this).apply {
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1268,7 +1268,7 @@ class FilesActivity : AppCompatActivity() {
         cacheEmpty = TextView(this).apply {
             text = "No cached files — unsaved results from tools will appear here."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             // v0.1.256 (user 2026-12-03 19:26 IST: "No cached
             // files... Antha message Inu keela Center a varanum")
@@ -1325,7 +1325,7 @@ class FilesActivity : AppCompatActivity() {
                 // v0.1.260 (audit M-W7): the old label promised
                 // "after saving", but expiry is computed from
                 // file.lastModified() — moveUnsavedToCache resets
-                // it to the move time, while direct hakunaa_*
+                // it to the move time, while direct femilaa_*
                 // outputs keep their creation time (a WhatsApp
                 // result optimized for 4 min with a 5-min timer
                 // expired 1 min after appearing in Cache). The
@@ -1415,7 +1415,7 @@ class FilesActivity : AppCompatActivity() {
             text = entry.displayName
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -1425,7 +1425,7 @@ class FilesActivity : AppCompatActivity() {
         texts.addView(TextView(this).apply {
             text = "${FileUtils.formatSize(entry.size)} • ${entry.tool} • $dateTime • ${CacheManager.formatTimeLeft(leftMs)}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             // v0.1.260 (audit L-W3): the four-part meta line wrapped
             // to 3 lines on a 360dp screen — cap it at 2 lines.
             maxLines = 2
@@ -1440,7 +1440,7 @@ class FilesActivity : AppCompatActivity() {
             text = "⋮"
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(dp(12), dp(8), dp(4), dp(8))
             setOnClickListener { showCacheMenu(it, entry) }
         })
@@ -1517,8 +1517,8 @@ class FilesActivity : AppCompatActivity() {
         val base = entry.file.nameWithoutExtension
         val ext = entry.file.name.substringAfterLast('.', "")
         val input = android.widget.EditText(this).apply {
-            setTextColor(getColor(R.color.hakunaa_text))
-            setHintTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text))
+            setHintTextColor(getColor(R.color.femilaa_text_secondary))
             setText(base)
             setSelection(text.length)
             inputType = android.text.InputType.TYPE_CLASS_TEXT
@@ -1539,7 +1539,7 @@ class FilesActivity : AppCompatActivity() {
                 }
                 if (newBase == base) return@setPositiveButton
                 // 2026-12-06 (L-4): the pre-filled name carries the
-                // cache prefix (hakunaa_/wa_/export_) that
+                // cache prefix (femilaa_/wa_/export_) that
                 // isCacheFile requires — deleting it renamed the file
                 // out of the Cache list until expiry deleted it.
                 // Re-add the file's OWN prefix if the new name lost
@@ -1547,7 +1547,7 @@ class FilesActivity : AppCompatActivity() {
                 // exactly as typed. (Only cache rows reach this
                 // dialog, so a prefix is always present.)
                 val prefix = when {
-                    base.startsWith("hakunaa_") -> "hakunaa_"
+                    base.startsWith("femilaa_") -> "femilaa_"
                     base.startsWith("wa_") -> "wa_"
                     base.startsWith("export_") -> "export_"
                     else -> ""
@@ -1639,9 +1639,9 @@ class FilesActivity : AppCompatActivity() {
                 if (uri != null) {
                     try { entry.file.delete() } catch (_: Throwable) { }
                     // 2026-12-06: the Restore toast named no folder;
-                    // it now names the real one (Movies/Hakunaa,
-                    // Pictures/Hakunaa, Documents/Hakunaa or
-                    // Music/Hakunaa, per kind).
+                    // it now names the real one (Movies/Femilaa,
+                    // Pictures/Femilaa, Documents/Femilaa or
+                    // Music/Femilaa, per kind).
                     toast("Restored to ${kind.folder}")
                     refreshCacheTab()
                     refreshFilesTab()
@@ -1687,7 +1687,7 @@ class FilesActivity : AppCompatActivity() {
         val mime: String
     )
 
-    /** Everything the app saved into its Hakunaa folders, newest first. */
+    /** Everything the app saved into its Femilaa folders, newest first. */
     private fun querySavedFiles(): List<SavedFile> {
         val out = mutableListOf<SavedFile>()
         val resolver = contentResolver
@@ -1745,14 +1745,20 @@ class FilesActivity : AppCompatActivity() {
         val audioUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val imageUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val filesUri = MediaStore.Files.getContentUri("external")
-        query(videoUri, "Movies/Hakunaa/", null, "Video")
-        query(audioUri, "Music/Hakunaa/", null, "Audio")
-        query(imageUri, "Pictures/Hakunaa/", null, "Image")
-        query(filesUri, "Documents/Hakunaa/", "application/pdf", "PDF")
+        query(videoUri, "Movies/Femilaa/", null, "Video")
+        query(audioUri, "Music/Femilaa/", null, "Audio")
+        query(imageUri, "Pictures/Femilaa/", null, "Image")
+        query(filesUri, "Documents/Femilaa/", "application/pdf", "PDF")
         // v0.1.260 (audit H19): the Downloads folder was never
         // queried, so a downloaded copy never appeared in the Files
         // tab. The Files collection covers Download/ too, so no new
         // collection (and no API-29-only Downloads class) is needed.
+        query(filesUri, "Download/Femilaa/", null, "Download")
+        // Legacy pre-rename folders: files saved as Hakunaa stay visible.
+        query(videoUri, "Movies/Hakunaa/", null, "Video")
+        query(audioUri, "Music/Hakunaa/", null, "Audio")
+        query(imageUri, "Pictures/Hakunaa/", null, "Image")
+        query(filesUri, "Documents/Hakunaa/", "application/pdf", "PDF")
         query(filesUri, "Download/Hakunaa/", null, "Download")
         return out.sortedByDescending { it.date }
     }

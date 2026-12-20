@@ -39,7 +39,7 @@
     app:cardBackgroundColor="@color/image_card_bg"
     app:cardCornerRadius="16dp"
     app:cardElevation="0dp"
-    app:strokeColor="@color/hakunaa_teal"
+    app:strokeColor="@color/femilaa_teal"
     app:strokeWidth="2dp">
 
     <LinearLayout
@@ -62,7 +62,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:textColor="@color/hakunaa_text"
+            android:textColor="@color/femilaa_text"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -74,7 +74,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:textColor="@color/hakunaa_text_secondary"
+            android:textColor="@color/femilaa_text_secondary"
             android:textSize="12sp" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

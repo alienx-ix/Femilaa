@@ -19,7 +19,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.files.FilesActivity
 import com.hakunaa.app.image.ImageCompressActivity
@@ -45,7 +45,7 @@ import com.hakunaa.app.whatsapp.WhatsAppOptimizeActivity
  * (pdf_tools, video_tools, ...) are not routed — their menu IS the
  * destination. Navigation only; no tool behaviour reads this.
  */
-const val EXTRA_OPEN_TOOL = "hakunaa_open_tool"
+const val EXTRA_OPEN_TOOL = "femilaa_open_tool"
 
 /**
  * Boolean extra set with [EXTRA_OPEN_TOOL] when a Favorites /
@@ -56,14 +56,14 @@ const val EXTRA_OPEN_TOOL = "hakunaa_open_tool"
  * to Main (Favorites/Home); Pick runs the tool's normal entry.
  * WhatsApp / Scanner / Files carry no intro and open directly.
  */
-const val EXTRA_SHOW_INTRO = "hakunaa_show_intro"
+const val EXTRA_SHOW_INTRO = "femilaa_show_intro"
 
 /**
  * Intent extra naming the Main tab to show ("home" / "favorites" /
  * "profile") when returning to MainActivity from the Files tab's
  * bottom navigation. Navigation only.
  */
-const val EXTRA_MAIN_TAB = "hakunaa_main_tab"
+const val EXTRA_MAIN_TAB = "femilaa_main_tab"
 
 object MainColors {
     // Theme-aware at read time (Dark Mode fix): Light returns the
@@ -133,7 +133,7 @@ fun Context.scannerButtonBg(): GradientDrawable = GradientDrawable(
 
 /**
  * App-original typography, matched exactly to the tool screens:
- * Theme.Hakunaa (Material3 Light) sets NO fontFamily, and tool
+ * Theme.Femilaa (Material3 Light) sets NO fontFamily, and tool
  * screens build TextViews in code with setTypeface(null, BOLD) /
  * default — i.e. system "sans-serif" (Roboto) regular/bold, default
  * letter spacing, default font padding. Main UI previously differed

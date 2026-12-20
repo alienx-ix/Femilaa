@@ -11,7 +11,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
 import java.io.File
@@ -211,9 +211,9 @@ class VideoCompressActivity : AppCompatActivity() {
         result.text = ""
 
         // FFmpeg writes to a temp file in the app cache; the finished
-        // file is then published to Movies/Hakunaa via MediaStore
+        // file is then published to Movies/Femilaa via MediaStore
         // (scoped storage — direct writes to Movies fail on Android 10+).
-        val out = File(cacheDir, "hakunaa_crf${selectedCrf}_${System.currentTimeMillis()}.mp4")
+        val out = File(cacheDir, "femilaa_crf${selectedCrf}_${System.currentTimeMillis()}.mp4")
         val inputFile = FileUtils.copyUriToCache(this, uri, "input_${System.currentTimeMillis()}.mp4")
         if (inputFile == null) {
             progress.visibility = View.GONE
@@ -236,7 +236,7 @@ class VideoCompressActivity : AppCompatActivity() {
                         val saved = MediaStoreSaver.save(
                             this, out, MediaStoreSaver.Kind.VIDEO, out.name
                         )
-                        status.text = if (saved != null) "Done — saved to Movies/Hakunaa$note"
+                        status.text = if (saved != null) "Done — saved to Movies/Femilaa$note"
                         else "Done, but couldn't save to Movies — please try again"
                         result.text = "${FileUtils.formatSize(inputSize)} → ${FileUtils.formatSize(after)} " +
                             "(${FileUtils.savedPercent(inputSize, after)})"
@@ -258,7 +258,7 @@ class VideoCompressActivity : AppCompatActivity() {
         status.text = "Converting to ${format.label}… ${resolution.label} resolution"
         result.text = ""
 
-        val out = File(cacheDir, "hakunaa_convert_${System.currentTimeMillis()}.${format.extension}")
+        val out = File(cacheDir, "femilaa_convert_${System.currentTimeMillis()}.${format.extension}")
         val inputFile = FileUtils.copyUriToCache(this, uri, "input_${System.currentTimeMillis()}.mp4")
         if (inputFile == null) {
             progress.visibility = View.GONE
@@ -277,7 +277,7 @@ class VideoCompressActivity : AppCompatActivity() {
                         val saved = MediaStoreSaver.save(
                             this, out, MediaStoreSaver.Kind.VIDEO, out.name, format.mime
                         )
-                        status.text = if (saved != null) "Done — saved to Movies/Hakunaa"
+                        status.text = if (saved != null) "Done — saved to Movies/Femilaa"
                         else "Done, but couldn't save to Movies — please try again"
                         result.text = "${FileUtils.formatSize(inputSize)} → ${FileUtils.formatSize(after)} " +
                             "(${format.label} format)"
@@ -297,7 +297,7 @@ class VideoCompressActivity : AppCompatActivity() {
         status.text = "Extracting MP3 audio…"
         result.text = ""
 
-        val out = File(cacheDir, "hakunaa_audio_${System.currentTimeMillis()}.mp3")
+        val out = File(cacheDir, "femilaa_audio_${System.currentTimeMillis()}.mp3")
         val inputFile = FileUtils.copyUriToCache(this, uri, "input_${System.currentTimeMillis()}.mp4")
         if (inputFile == null) {
             progress.visibility = View.GONE
@@ -313,12 +313,12 @@ class VideoCompressActivity : AppCompatActivity() {
                     progress.visibility = View.GONE
                     if (ok) {
                         val after = out.length()
-                        // MP3 is audio — save it to Music/Hakunaa so it
+                        // MP3 is audio — save it to Music/Femilaa so it
                         // shows up in music players, not in Movies.
                         val saved = MediaStoreSaver.save(
                             this, out, MediaStoreSaver.Kind.AUDIO, out.name
                         )
-                        status.text = if (saved != null) "Done — saved to Music/Hakunaa"
+                        status.text = if (saved != null) "Done — saved to Music/Femilaa"
                         else "Done, but couldn't save — please try again"
                         result.text = "Audio extracted: ${FileUtils.formatSize(after)} MP3"
                     } else {
@@ -338,7 +338,7 @@ class VideoCompressActivity : AppCompatActivity() {
         status.text = "Rotating video… ${rotateMode.label}"
         result.text = ""
 
-        val out = File(cacheDir, "hakunaa_rotated_${System.currentTimeMillis()}.mp4")
+        val out = File(cacheDir, "femilaa_rotated_${System.currentTimeMillis()}.mp4")
         val inputFile = FileUtils.copyUriToCache(this, uri, "input_${System.currentTimeMillis()}.mp4")
         if (inputFile == null) {
             progress.visibility = View.GONE
@@ -357,7 +357,7 @@ class VideoCompressActivity : AppCompatActivity() {
                         val saved = MediaStoreSaver.save(
                             this, out, MediaStoreSaver.Kind.VIDEO, out.name
                         )
-                        status.text = if (saved != null) "Done — saved to Movies/Hakunaa"
+                        status.text = if (saved != null) "Done — saved to Movies/Femilaa"
                         else "Done, but couldn't save to Movies — please try again"
                         result.text = "Rotated ${rotateMode.label}: ${FileUtils.formatSize(after)}"
                     } else {

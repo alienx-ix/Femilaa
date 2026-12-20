@@ -103,7 +103,7 @@ object PdfTools {
                     splitter.setEndPage(end)
                     val parts = splitter.split(doc)
                     for (part in parts) {
-                        val out = File(outputDir, "hakunaa_page_$index.pdf")
+                        val out = File(outputDir, "femilaa_page_$index.pdf")
                         try {
                             part.use { it.save(out) }
                             created.add(out)
@@ -1448,7 +1448,7 @@ object PdfTools {
                             "png"
                         }
                         val ext = if (suffix == "jpg" || suffix == "jpeg") "jpg" else "png"
-                        val out = File(outputDir, "hakunaa_image_$index.$ext")
+                        val out = File(outputDir, "femilaa_image_$index.$ext")
                         val bitmap = xObject.image ?: continue
                         try {
                             val stream = java.io.FileOutputStream(out)

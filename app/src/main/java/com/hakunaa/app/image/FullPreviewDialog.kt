@@ -15,7 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.FileUtils
 import java.io.File
 
@@ -157,9 +157,9 @@ class FullPreviewDialog(
             text = "Compare"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(context.getColor(R.color.hakunaa_teal))
+            setTextColor(context.getColor(R.color.femilaa_teal))
             backgroundTintList = ColorStateList.valueOf(Color.BLACK)
-            strokeColor = ColorStateList.valueOf(context.getColor(R.color.hakunaa_teal))
+            strokeColor = ColorStateList.valueOf(context.getColor(R.color.femilaa_teal))
             strokeWidth = (2 * density).toInt()
             cornerRadius = (12 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(
@@ -175,7 +175,7 @@ class FullPreviewDialog(
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             backgroundTintList =
-                ColorStateList.valueOf(context.getColor(R.color.hakunaa_teal))
+                ColorStateList.valueOf(context.getColor(R.color.femilaa_teal))
             cornerRadius = (12 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(
                 0, (56 * density).toInt(), 1f
@@ -226,7 +226,7 @@ class FullPreviewDialog(
         contentHolder.removeAllViews()
         contentHolder.addView(compareHalf(original, beforeInfo))
         contentHolder.addView(View(context).apply {
-            setBackgroundColor(context.getColor(R.color.hakunaa_teal))
+            setBackgroundColor(context.getColor(R.color.femilaa_teal))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 (2 * density).toInt()

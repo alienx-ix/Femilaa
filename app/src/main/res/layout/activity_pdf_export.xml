@@ -12,9 +12,9 @@
         android:layout_height="?attr/actionBarSize"
         android:background="#FFFFFF"
         android:title="Export PDF"
-        android:titleTextColor="@color/hakunaa_text"
+        android:titleTextColor="@color/femilaa_text"
         app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@color/hakunaa_text" />
+        app:navigationIconTint="@color/femilaa_text" />
 
     <!-- While the three tiers are being built -->
     <LinearLayout
@@ -34,7 +34,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="Building Original, Compressed and Extreme versions…"
-            android:textColor="@color/hakunaa_text_secondary"
+            android:textColor="@color/femilaa_text_secondary"
             android:textSize="14sp" />
     </LinearLayout>
 
@@ -54,7 +54,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Choose export quality"
-            android:textColor="@color/hakunaa_text"
+            android:textColor="@color/femilaa_text"
             android:textSize="18sp"
             android:textStyle="bold" />
 
@@ -63,7 +63,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Each option shows its real file size.\nTap a card to select it — View previews it."
-            android:textColor="@color/hakunaa_text_secondary"
+            android:textColor="@color/femilaa_text_secondary"
             android:textSize="13sp" />
 
         <!-- Original Quality -->
@@ -78,7 +78,7 @@
             app:cardBackgroundColor="#FFFFFF"
             app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
-            app:strokeColor="@color/hakunaa_outline"
+            app:strokeColor="@color/femilaa_outline"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -106,7 +106,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Original Quality"
-                        android:textColor="@color/hakunaa_text"
+                        android:textColor="@color/femilaa_text"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -116,7 +116,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:text="Full camera quality — largest file"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -170,7 +170,7 @@
             app:cardBackgroundColor="#FFFFFF"
             app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
-            app:strokeColor="@color/hakunaa_outline"
+            app:strokeColor="@color/femilaa_outline"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -198,7 +198,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Compressed"
-                        android:textColor="@color/hakunaa_text"
+                        android:textColor="@color/femilaa_text"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -208,7 +208,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:text="Balanced — crisp at print size"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -262,7 +262,7 @@
             app:cardBackgroundColor="#FFFFFF"
             app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
-            app:strokeColor="@color/hakunaa_outline"
+            app:strokeColor="@color/femilaa_outline"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -290,7 +290,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Extreme Compress"
-                        android:textColor="@color/hakunaa_text"
+                        android:textColor="@color/femilaa_text"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -300,7 +300,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:text="Smallest file — for sharing"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
 

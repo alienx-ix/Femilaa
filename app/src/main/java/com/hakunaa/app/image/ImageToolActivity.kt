@@ -22,7 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -45,7 +45,7 @@ import com.hakunaa.app.core.StatusBar
  * - FIT_SOCIAL: Instagram / FB / TikTok presets.
  * - CONVERT: format PNG / JPG / WebP.
  *
- * Next applies the chosen setting and saves to Pictures/Hakunaa.
+ * Next applies the chosen setting and saves to Pictures/Femilaa.
  */
 class ImageToolActivity : AppCompatActivity() {
 
@@ -215,7 +215,7 @@ class ImageToolActivity : AppCompatActivity() {
                     // Convert) — decode to a temp PNG and work on
                     // that, so Smart / Quality / HD / Target all
                     // work on HEIC photos instead of dead-ending.
-                    val png = File(cacheDir, "hakunaa_heic_${System.currentTimeMillis()}.png")
+                    val png = File(cacheDir, "femilaa_heic_${System.currentTimeMillis()}.png")
                     if (ImageCompressor.decodeHeicToPng(file, png)) {
                         try { file.delete() } catch (_: Throwable) { }
                         file = png
@@ -301,8 +301,8 @@ class ImageToolActivity : AppCompatActivity() {
         // at creation (Light = exact bg_search shape/colours).
         findViewById<android.widget.EditText>(R.id.etTargetSize).apply {
             background = searchPillBackground()
-            setTextColor(getColor(R.color.hakunaa_text))
-            setHintTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text))
+            setHintTextColor(getColor(R.color.femilaa_text_secondary))
         }
         findViewById<View>(R.id.unitContainer).background = searchPillBackground()
         findViewById<android.widget.EditText>(R.id.etTargetSize).addTextChangedListener(object : android.text.TextWatcher {
@@ -669,7 +669,7 @@ class ImageToolActivity : AppCompatActivity() {
             thumb.scaleType = ImageView.ScaleType.FIT_CENTER
             thumb.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(getColor(R.color.hakunaa_surface))
+                setColor(getColor(R.color.femilaa_surface))
                 cornerRadius = 16f * density
             }
             thumb.clipToOutline = true
@@ -699,7 +699,7 @@ class ImageToolActivity : AppCompatActivity() {
             thumb.scaleType = ImageView.ScaleType.CENTER_CROP
             thumb.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(getColor(R.color.hakunaa_outline))
+                setColor(getColor(R.color.femilaa_outline))
                 cornerRadius = 12f * density
             }
             thumb.clipToOutline = true
@@ -822,9 +822,9 @@ class ImageToolActivity : AppCompatActivity() {
                             )
                         )
                         if (isSelected) {
-                            setStroke((2 * density).toInt(), getColor(R.color.hakunaa_teal))
+                            setStroke((2 * density).toInt(), getColor(R.color.femilaa_teal))
                         } else {
-                            setStroke((1 * density).toInt(), getColor(R.color.hakunaa_outline))
+                            setStroke((1 * density).toInt(), getColor(R.color.femilaa_outline))
                         }
                     }
                     elevation = 2f * density
@@ -836,10 +836,10 @@ class ImageToolActivity : AppCompatActivity() {
                     cardElevation = 2f * density
                     setCardBackgroundColor(
                         if (isSelected) AppTheme.bg(0xFFE0F2F1.toInt())
-                        else getColor(R.color.hakunaa_surface)
+                        else getColor(R.color.femilaa_surface)
                     )
                     strokeWidth = if (isSelected) (2 * density).toInt() else 0
-                    strokeColor = getColor(R.color.hakunaa_teal)
+                    strokeColor = getColor(R.color.femilaa_teal)
                 }
             }
             val inner = LinearLayout(this).apply {
@@ -866,7 +866,7 @@ class ImageToolActivity : AppCompatActivity() {
                         scaleType = ImageView.ScaleType.CENTER_CROP
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.RECTANGLE
-                            setStroke((2 * density).toInt(), getColor(R.color.hakunaa_teal))
+                            setStroke((2 * density).toInt(), getColor(R.color.femilaa_teal))
                             cornerRadius = 4f * density
                         }
                         clipToOutline = true
@@ -880,7 +880,7 @@ class ImageToolActivity : AppCompatActivity() {
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.RECTANGLE
                             setColor(android.graphics.Color.TRANSPARENT)
-                            setStroke((2 * density).toInt(), getColor(R.color.hakunaa_teal))
+                            setStroke((2 * density).toInt(), getColor(R.color.femilaa_teal))
                             cornerRadius = 4f * density
                         }
                         layoutParams = LinearLayout.LayoutParams(wPx, hPx).apply {
@@ -920,7 +920,7 @@ class ImageToolActivity : AppCompatActivity() {
                 text = title
                 textSize = if (centerText) 18f else 16f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 if (centerText) {
                     gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(
@@ -944,7 +944,7 @@ class ImageToolActivity : AppCompatActivity() {
                             append(parts[1])
                             setSpan(
                                 android.text.style.ForegroundColorSpan(
-                                    getColor(R.color.hakunaa_teal_dark)
+                                    getColor(R.color.femilaa_teal_dark)
                                 ),
                                 start, length,
                                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
@@ -954,7 +954,7 @@ class ImageToolActivity : AppCompatActivity() {
                     // Compact cards (Convert/Resize) use 12sp so
                     // the "Works on" line fits on ONE line (v0.1.125).
                     textSize = if (compact) 12f else 13f
-                    setTextColor(getColor(R.color.hakunaa_text_secondary))
+                    setTextColor(getColor(R.color.femilaa_text_secondary))
                     if (centerText) {
                         gravity = Gravity.CENTER
                         layoutParams = LinearLayout.LayoutParams(
@@ -1286,7 +1286,7 @@ class ImageToolActivity : AppCompatActivity() {
         val ivSquare = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(previewSizePx, previewSizePx)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(getColor(R.color.hakunaa_outline))
+            setBackgroundColor(getColor(R.color.femilaa_outline))
         }
         dpCircleIv = ivCircle
         dpSquareIv = ivSquare
@@ -1303,7 +1303,7 @@ class ImageToolActivity : AppCompatActivity() {
                 radius = 16f * density
                 cardElevation = 2f * density
                 strokeWidth = (2 * density).toInt()
-                strokeColor = getColor(R.color.hakunaa_teal)
+                strokeColor = getColor(R.color.femilaa_teal)
             }
             val inner = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1314,13 +1314,13 @@ class ImageToolActivity : AppCompatActivity() {
                 text = label
                 textSize = 16f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 gravity = Gravity.CENTER
                 setPadding(0, (10 * density).toInt(), 0, 0)
             })
             caption.apply {
                 textSize = 12f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 gravity = Gravity.CENTER
                 setPadding(
                     (8 * density).toInt(), (2 * density).toInt(),
@@ -1343,7 +1343,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Live preview"
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(0, (4 * density).toInt(), 0, (12 * density).toInt())
         }
         val previewRow = LinearLayout(this).apply {
@@ -1379,7 +1379,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Outer area"
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(0, (20 * density).toInt(), 0, (8 * density).toInt())
         }
         val chipsRow = LinearLayout(this).apply {
@@ -1448,7 +1448,7 @@ class ImageToolActivity : AppCompatActivity() {
                     setColor(color)
                     setStroke(
                         (2 * density).toInt(),
-                        if (color == dpBgColor) getColor(R.color.hakunaa_teal)
+                        if (color == dpBgColor) getColor(R.color.femilaa_teal)
                         else AppTheme.border(0xFFD0D5DD.toInt())
                     )
                 }
@@ -1471,7 +1471,7 @@ class ImageToolActivity : AppCompatActivity() {
         val hint = TextView(this).apply {
             text = "Tap a preview to adjust & save"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (16 * density).toInt(), 0, 0)
         }
@@ -1479,7 +1479,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Tip: Circle works best for WhatsApp & Instagram profile photos.\n" +
                 "Color is the default outer area — black fills the corners."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(
                 (16 * density).toInt(), (8 * density).toInt(),
@@ -1517,15 +1517,15 @@ class ImageToolActivity : AppCompatActivity() {
             chip.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 20f * density
-                if (selected) setColor(getColor(R.color.hakunaa_teal))
+                if (selected) setColor(getColor(R.color.femilaa_teal))
                 else {
-                    setColor(getColor(R.color.hakunaa_surface))
-                    setStroke((1 * density).toInt(), getColor(R.color.hakunaa_teal))
+                    setColor(getColor(R.color.femilaa_surface))
+                    setStroke((1 * density).toInt(), getColor(R.color.femilaa_teal))
                 }
             }
             chip.setTextColor(
                 if (selected) getColor(android.R.color.white)
-                else getColor(R.color.hakunaa_teal)
+                else getColor(R.color.femilaa_teal)
             )
         }
         dpColorRow?.visibility =
@@ -1540,7 +1540,7 @@ class ImageToolActivity : AppCompatActivity() {
                     setColor(color)
                     setStroke(
                         (2 * density).toInt(),
-                        if (color == dpBgColor) getColor(R.color.hakunaa_teal)
+                        if (color == dpBgColor) getColor(R.color.femilaa_teal)
                         else AppTheme.border(0xFFD0D5DD.toInt())
                     )
                 }
@@ -1602,12 +1602,12 @@ class ImageToolActivity : AppCompatActivity() {
                 val ts = System.currentTimeMillis()
                 val circleExt =
                     if (bg == ImageCompressor.DpBackground.TRANSPARENT) "png" else "jpg"
-                val circleFile = File(cacheDir, "hakunaa_dp_circle_$ts.$circleExt")
+                val circleFile = File(cacheDir, "femilaa_dp_circle_$ts.$circleExt")
                 // v0.1.260 (audit M-I4): Square + Transparent is a
                 // PNG too (dpSquare saves PNG when transparent),
                 // so the extension follows the choice like Circle's.
                 val squareExt = circleExt
-                val squareFile = File(cacheDir, "hakunaa_dp_square_$ts.$squareExt")
+                val squareFile = File(cacheDir, "femilaa_dp_square_$ts.$squareExt")
                 dpPreviewCircleFile = circleFile
                 dpPreviewSquareFile = squareFile
                 // v0.1.260 (audit M-I6): previews are small (shown
@@ -1819,7 +1819,7 @@ class ImageToolActivity : AppCompatActivity() {
             cardElevation = 8f * density
             strokeWidth = (1 * density).toInt().coerceAtLeast(1)
             strokeColor = com.hakunaa.app.core.AppTheme.liteBorder()
-            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(getColor(R.color.femilaa_surface))
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1838,7 +1838,7 @@ class ImageToolActivity : AppCompatActivity() {
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_teal))
+            setTextColor(getColor(R.color.femilaa_teal))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(AppTheme.bg(0xFFE0F2F1.toInt()))
@@ -1851,7 +1851,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Leave this tool?"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1862,7 +1862,7 @@ class ImageToolActivity : AppCompatActivity() {
         val message = TextView(this).apply {
             text = "Your work will be discarded."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, (12 * density).toInt(), 0, 0)
         }
         // Two equal buttons, full width — Cancel outlined, Leave filled.
@@ -1874,9 +1874,9 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Cancel"
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_teal))
-            backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
-            strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            setTextColor(getColor(R.color.femilaa_teal))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_surface))
+            strokeColor = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             strokeWidth = (1 * density).toInt()
             cornerRadius = (12 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(
@@ -1888,7 +1888,7 @@ class ImageToolActivity : AppCompatActivity() {
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(getColor(android.R.color.white))
-            backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             cornerRadius = (12 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(
                 0, (48 * density).toInt(), 1f
@@ -1928,7 +1928,7 @@ class ImageToolActivity : AppCompatActivity() {
         }
         val spinner = android.widget.ProgressBar(this).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            indeterminateTintList = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             layoutParams = LinearLayout.LayoutParams(
                 (48 * density).toInt(), (48 * density).toInt()
             )
@@ -1938,14 +1938,14 @@ class ImageToolActivity : AppCompatActivity() {
             text = title
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (16 * density).toInt(), 0, 0)
         })
         box.addView(TextView(this).apply {
             text = "This can take a moment for large photos"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (6 * density).toInt(), 0, 0)
         })
@@ -1968,7 +1968,7 @@ class ImageToolActivity : AppCompatActivity() {
                 // no second variation — the user asked for the old
                 // UI + old function, nothing invented.
                 val results = ImageCompressor.compressAllLevels(
-                    input, File(cacheDir, "hakunaa_smart_${System.currentTimeMillis()}"), 2048)
+                    input, File(cacheDir, "femilaa_smart_${System.currentTimeMillis()}"), 2048)
                 runOnUiThread {
                     if (results.isEmpty()) {
                         hideCompressingProgress()
@@ -2153,7 +2153,7 @@ class ImageToolActivity : AppCompatActivity() {
                 val out = when (mode) {
                     MODE_RESIZE -> {
                         val resolution = selectedCardTag ?: selectedTag()
-                        val outFile = File(cacheDir, "hakunaa_resized_${System.currentTimeMillis()}.jpg")
+                        val outFile = File(cacheDir, "femilaa_resized_${System.currentTimeMillis()}.jpg")
                         val ok = if (resolution == null) {
                             false
                         } else {
@@ -2170,7 +2170,7 @@ class ImageToolActivity : AppCompatActivity() {
                         val parts = aspect.split(":")
                         val w = parts.getOrNull(0)?.toIntOrNull() ?: 1
                         val h = parts.getOrNull(1)?.toIntOrNull() ?: 1
-                        val outFile = File(cacheDir, "hakunaa_fit_${System.currentTimeMillis()}.jpg")
+                        val outFile = File(cacheDir, "femilaa_fit_${System.currentTimeMillis()}.jpg")
                         if (ImageCompressor.fitToAspect(input, outFile, w, h)) outFile else null
                     }
                     MODE_CONVERT -> {
@@ -2186,7 +2186,7 @@ class ImageToolActivity : AppCompatActivity() {
                         convertFormatUsed = format
                         val outFile = File(
                             cacheDir,
-                            "hakunaa_converted_${System.currentTimeMillis()}.${format.extension}"
+                            "femilaa_converted_${System.currentTimeMillis()}.${format.extension}"
                         )
                         val ok = ImageCompressor.convertFormat(input, outFile, format)
                         if (!ok && format == ImageCompressor.Format.AVIF) avifUnavailable = true
@@ -2336,7 +2336,7 @@ class ImageToolActivity : AppCompatActivity() {
             val card = com.google.android.material.card.MaterialCardView(this).apply {
                 radius = 12f * density
                 cardElevation = 2f * density
-                setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+                setCardBackgroundColor(getColor(R.color.femilaa_surface))
                 minimumHeight = (72 * density).toInt()
             }
             val inner = LinearLayout(this).apply {
@@ -2349,7 +2349,7 @@ class ImageToolActivity : AppCompatActivity() {
             }
             val iconView = ImageView(this).apply {
                 setImageResource(icon)
-                setColorFilter(getColor(R.color.hakunaa_teal))
+                setColorFilter(getColor(R.color.femilaa_teal))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(AppTheme.bg(0xFFE0F2F1.toInt()))
@@ -2373,19 +2373,19 @@ class ImageToolActivity : AppCompatActivity() {
                 text = title
                 textSize = 16f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
             })
             textCol.addView(TextView(this).apply {
                 text = subtitle
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             })
             inner.addView(textCol)
             inner.addView(TextView(this).apply {
                 text = "›"
                 textSize = 24f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_teal))
+                setTextColor(getColor(R.color.femilaa_teal))
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding((8 * density).toInt(), 0, 0, 0)
             })
@@ -2438,7 +2438,7 @@ class ImageToolActivity : AppCompatActivity() {
         nextBtn.isEnabled = false
         Thread {
             try {
-                val base = File(cacheDir, "hakunaa_hd_${System.currentTimeMillis()}")
+                val base = File(cacheDir, "femilaa_hd_${System.currentTimeMillis()}")
                 // HD ladder (v0.1.121 fix): JPEG 95 then 90 at full
                 // resolution — 95 alone almost never shrinks a camera
                 // photo, which is why HD always said "Already optimized".
@@ -2519,12 +2519,12 @@ class ImageToolActivity : AppCompatActivity() {
         nextBtn.isEnabled = false
         Thread {
             try {
-                val outFile = File(cacheDir, "hakunaa_target_${System.currentTimeMillis()}.jpg")
+                val outFile = File(cacheDir, "femilaa_target_${System.currentTimeMillis()}.jpg")
                 val result = ImageCompressor.compressToTargetSize(input, outFile, targetBytes)
                 // v0.1.131 (Batch 15): the Target result shows TWO
                 // boxes (JPEG + WebP) instead of one giant box.
                 // The WebP companion is the same target size.
-                val webpOut = File(cacheDir, "hakunaa_target_webp_${System.currentTimeMillis()}.webp")
+                val webpOut = File(cacheDir, "femilaa_target_webp_${System.currentTimeMillis()}.webp")
                 val webpResult = ImageCompressor.compressWebpToTargetSize(input, webpOut, targetBytes)
                 runOnUiThread {
                     nextBtn.isEnabled = true
@@ -2627,7 +2627,7 @@ class ImageToolActivity : AppCompatActivity() {
             cardElevation = 8f * density
             strokeWidth = (1 * density).toInt().coerceAtLeast(1)
             strokeColor = com.hakunaa.app.core.AppTheme.liteBorder()
-            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(getColor(R.color.femilaa_surface))
             isClickable = true
         }
         val inner = LinearLayout(this).apply {
@@ -2639,12 +2639,12 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Target size"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         inner.addView(TextView(this).apply {
             text = "Original is ${FileUtils.formatSize(inputSize)}. Enter a smaller size."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, (8 * density).toInt(), 0, (16 * density).toInt())
         })
         val et = android.widget.EditText(this).apply {
@@ -2652,8 +2652,8 @@ class ImageToolActivity : AppCompatActivity() {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             background = searchPillBackground()
-            setTextColor(getColor(R.color.hakunaa_text))
-            setHintTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text))
+            setHintTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding((16 * density).toInt(), (16 * density).toInt(),
                 (16 * density).toInt(), (16 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
@@ -2683,12 +2683,12 @@ class ImageToolActivity : AppCompatActivity() {
                 mbBtn.setBackgroundResource(R.drawable.bg_teal_button)
                 mbBtn.setTextColor(getColor(android.R.color.white))
                 kbBtn.background = null
-                kbBtn.setTextColor(getColor(R.color.hakunaa_text_secondary))
+                kbBtn.setTextColor(getColor(R.color.femilaa_text_secondary))
             } else {
                 kbBtn.setBackgroundResource(R.drawable.bg_teal_button)
                 kbBtn.setTextColor(getColor(android.R.color.white))
                 mbBtn.background = null
-                mbBtn.setTextColor(getColor(R.color.hakunaa_text_secondary))
+                mbBtn.setTextColor(getColor(R.color.femilaa_text_secondary))
             }
         }
         kbBtn.setOnClickListener { unitIsMb = false; paintUnits() }
@@ -2711,7 +2711,7 @@ class ImageToolActivity : AppCompatActivity() {
         }
         val cancelBtn = android.widget.Button(this).apply {
             text = "Cancel"
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setBackgroundResource(android.R.color.transparent)
             setPadding((16 * density).toInt(), 0, (16 * density).toInt(), 0)
         }
@@ -2719,7 +2719,7 @@ class ImageToolActivity : AppCompatActivity() {
         val goBtn = com.google.android.material.button.MaterialButton(this).apply {
             text = "Compress"
             setTextColor(getColor(android.R.color.white))
-            backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             cornerRadius = (12 * density).toInt()
             setPadding((20 * density).toInt(), 0, (20 * density).toInt(), 0)
         }
@@ -2804,7 +2804,7 @@ class ImageToolActivity : AppCompatActivity() {
             cardElevation = 8f * density
             strokeWidth = dp(1).coerceAtLeast(1)
             strokeColor = AppTheme.liteBorder()
-            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(getColor(R.color.femilaa_surface))
             isClickable = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2826,7 +2826,7 @@ class ImageToolActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(getColor(R.color.hakunaa_teal))
+                setColor(getColor(R.color.femilaa_teal))
             }
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
         })
@@ -2834,7 +2834,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Very low target?"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             ).apply { leftMargin = dp(14) }
@@ -2844,7 +2844,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = message
             textSize = 14f
             setLineSpacing(0f, 1.25f)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, dp(14), 0, 0)
         })
         val buttons = LinearLayout(this).apply {
@@ -2856,10 +2856,10 @@ class ImageToolActivity : AppCompatActivity() {
             textSize = 14f
             isAllCaps = false
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_teal))
+            setTextColor(getColor(R.color.femilaa_teal))
             backgroundTintList = ColorStateList.valueOf(
-                getColor(R.color.hakunaa_surface))
-            strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                getColor(R.color.femilaa_surface))
+            strokeColor = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             strokeWidth = dp(1).coerceAtLeast(1)
             cornerRadius = dp(14)
             insetTop = 0
@@ -2874,7 +2874,7 @@ class ImageToolActivity : AppCompatActivity() {
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
             backgroundTintList = ColorStateList.valueOf(
-                getColor(R.color.hakunaa_teal))
+                getColor(R.color.femilaa_teal))
             cornerRadius = dp(14)
             insetTop = 0
             insetBottom = 0
@@ -2918,7 +2918,7 @@ class ImageToolActivity : AppCompatActivity() {
         nextBtn.isEnabled = false
         Thread {
             try {
-                val base = File(cacheDir, "hakunaa_smart_${System.currentTimeMillis()}")
+                val base = File(cacheDir, "femilaa_smart_${System.currentTimeMillis()}")
                 val results = ImageCompressor.compressAtQuality(input, base, qualityChoice, 2048)
                 // v0.1.131 (Batch 15): the Quality result shows
                 // TWO boxes (JPEG + WebP at the chosen quality)
@@ -2996,12 +2996,12 @@ class ImageToolActivity : AppCompatActivity() {
             mb.setBackgroundResource(R.drawable.bg_teal_button)
             mb.setTextColor(getColor(android.R.color.white))
             kb.background = null
-            kb.setTextColor(getColor(R.color.hakunaa_text_secondary))
+            kb.setTextColor(getColor(R.color.femilaa_text_secondary))
         } else {
             kb.setBackgroundResource(R.drawable.bg_teal_button)
             kb.setTextColor(getColor(android.R.color.white))
             mb.background = null
-            mb.setTextColor(getColor(R.color.hakunaa_text_secondary))
+            mb.setTextColor(getColor(R.color.femilaa_text_secondary))
         }
     }
 
@@ -3048,7 +3048,7 @@ class ImageToolActivity : AppCompatActivity() {
             val card = com.google.android.material.card.MaterialCardView(this).apply {
                 radius = 12f * density
                 cardElevation = 2f * density
-                setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+                setCardBackgroundColor(getColor(R.color.femilaa_surface))
             }
             val tv = TextView(this).apply {
                 // v0.1.260 (audit L-I1): a row with no description
@@ -3056,7 +3056,7 @@ class ImageToolActivity : AppCompatActivity() {
                 text = if (label.isEmpty()) "$quality%" else "$quality% - $label"
                 textSize = 15f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding((16 * density).toInt(), 0, (16 * density).toInt(), 0)
                 layoutParams = LinearLayout.LayoutParams(
@@ -3101,7 +3101,7 @@ class ImageToolActivity : AppCompatActivity() {
             cardElevation = 8f * density
             strokeWidth = (1 * density).toInt().coerceAtLeast(1)
             strokeColor = com.hakunaa.app.core.AppTheme.liteBorder()
-            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(getColor(R.color.femilaa_surface))
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3114,7 +3114,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Custom size"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val hintText = TextView(this).apply {
             // 2026-12-06 (audit I-M2): resize is FIT-INSIDE, not
@@ -3122,7 +3122,7 @@ class ImageToolActivity : AppCompatActivity() {
             // instead of promising the exact size.
             text = "Enter the size to fit inside — the photo keeps its aspect ratio, so one side may come out smaller."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, (8 * density).toInt(), 0, (16 * density).toInt())
         }
         // Width × Height, side by side.
@@ -3136,8 +3136,8 @@ class ImageToolActivity : AppCompatActivity() {
             setText(inputW.toString())
             gravity = Gravity.CENTER
             background = searchPillBackground()
-            setTextColor(getColor(R.color.hakunaa_text))
-            setHintTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text))
+            setHintTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, (16 * density).toInt(), 0, (16 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
@@ -3147,7 +3147,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "×"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
         }
@@ -3157,8 +3157,8 @@ class ImageToolActivity : AppCompatActivity() {
             setText(inputH.toString())
             gravity = Gravity.CENTER
             background = searchPillBackground()
-            setTextColor(getColor(R.color.hakunaa_text))
-            setHintTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text))
+            setHintTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, (16 * density).toInt(), 0, (16 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
@@ -3177,7 +3177,7 @@ class ImageToolActivity : AppCompatActivity() {
         chipsGrid.addView(TextView(this).apply {
             text = "Common sizes"
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, 0, 0, (8 * density).toInt())
         })
         val examSizes = listOf(
@@ -3192,8 +3192,8 @@ class ImageToolActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(getColor(R.color.hakunaa_surface))
-                    setStroke((1 * density).toInt(), getColor(R.color.hakunaa_teal))
+                    setColor(getColor(R.color.femilaa_surface))
+                    setStroke((1 * density).toInt(), getColor(R.color.femilaa_teal))
                     cornerRadius = 12f * density
                 }
                 setPadding(
@@ -3214,13 +3214,13 @@ class ImageToolActivity : AppCompatActivity() {
                 textSize = 13f
                 maxLines = 1
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_teal))
+                setTextColor(getColor(R.color.femilaa_teal))
             })
             chip.addView(TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
                 textSize = 11f
-                setTextColor(getColor(R.color.hakunaa_teal))
+                setTextColor(getColor(R.color.femilaa_teal))
                 setPadding(0, (2 * density).toInt(), 0, 0)
             })
             chip.setOnClickListener {
@@ -3244,14 +3244,14 @@ class ImageToolActivity : AppCompatActivity() {
         }
         val cancelBtn = android.widget.Button(this).apply {
             text = "Cancel"
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setBackgroundResource(android.R.color.transparent)
             setPadding((16 * density).toInt(), 0, (16 * density).toInt(), 0)
         }
         val resizeBtn = com.google.android.material.button.MaterialButton(this).apply {
             text = "Resize"
             setTextColor(getColor(android.R.color.white))
-            backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             cornerRadius = (12 * density).toInt()
             setPadding((20 * density).toInt(), 0, (20 * density).toInt(), 0)
         }
@@ -3322,7 +3322,7 @@ class ImageToolActivity : AppCompatActivity() {
         setStatusText("Working…")
         Thread {
             try {
-                val outFile = File(cacheDir, "hakunaa_resized_${System.currentTimeMillis()}.jpg")
+                val outFile = File(cacheDir, "femilaa_resized_${System.currentTimeMillis()}.jpg")
                 val ok = ImageCompressor.resizeTo(input, outFile, w, h)
                 runOnUiThread {
                     // C-4 (2026-12-06): worker thread finished after
@@ -3373,7 +3373,7 @@ class ImageToolActivity : AppCompatActivity() {
         }.start()
     }
 
-    /** Save one finished file to Pictures/Hakunaa and show its sizes. */
+    /** Save one finished file to Pictures/Femilaa and show its sizes. */
     /** Save a single (non-Smart) result to Pictures.
      *  2026-12-06 (LOW): the MediaStore write used to run on the
      *  UI thread (called from the preview dialog's Save tap) — it
@@ -3463,7 +3463,7 @@ class ImageToolActivity : AppCompatActivity() {
                         )
                     )
                     if (isSelected) {
-                        setStroke((2 * density).toInt(), getColor(R.color.hakunaa_teal))
+                        setStroke((2 * density).toInt(), getColor(R.color.femilaa_teal))
                     }
                 }
                 elevation = 2f * density
@@ -3475,10 +3475,10 @@ class ImageToolActivity : AppCompatActivity() {
                 cardElevation = 2f * density
                 setCardBackgroundColor(
                     if (isSelected) AppTheme.bg(0xFFE0F2F1.toInt())
-                    else getColor(R.color.hakunaa_surface)
+                    else getColor(R.color.femilaa_surface)
                 )
                 strokeWidth = if (isSelected) (2 * density).toInt() else 0
-                strokeColor = getColor(R.color.hakunaa_teal)
+                strokeColor = getColor(R.color.femilaa_teal)
             }
         }
         val inner = LinearLayout(this).apply {
@@ -3530,7 +3530,7 @@ class ImageToolActivity : AppCompatActivity() {
             // 2026-12-06 (WebP fit fix): 15sp on compact cards.
             textSize = if (compact) 15f else 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         line1.addView(label)
         if (showBest) {
@@ -3548,7 +3548,7 @@ class ImageToolActivity : AppCompatActivity() {
                 minWidth = (56 * density).toInt()
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(getColor(R.color.hakunaa_teal))
+                    setColor(getColor(R.color.femilaa_teal))
                     cornerRadius = 6f * density
                 }
                 setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
@@ -3597,7 +3597,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "${FileUtils.formatSize(r.size)}  •  saved ${r.savingPercent}%"
             // 2026-12-06 (WebP fit fix): 12sp on compact cards.
             textSize = if (compact) 12f else 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             // v0.1.140 (Batch 24): LEFT-aligned, like Smart —
             // the v0.1.139 CENTER gravity is REVERTED.
         }
@@ -3614,7 +3614,7 @@ class ImageToolActivity : AppCompatActivity() {
         // Smart's white one. Same 13sp teal text, same 1dp teal
         // stroke, same 10dp corners, same 40dp height.
         // v0.1.135 (Batch 19): the pill is WHITE
-        // (hakunaa_surface) — EXACTLY like Smart's MaterialButton,
+        // (femilaa_surface) — EXACTLY like Smart's MaterialButton,
         // which is white on Smart's light-blue rendered card
         // (#ECF3FB). v0.1.134 filled the pill with the card's own
         // colour, so the WebP View still looked bluish next to
@@ -3624,13 +3624,13 @@ class ImageToolActivity : AppCompatActivity() {
             val pill = TextView(this).apply {
                 text = "View"
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_teal))
+                setTextColor(getColor(R.color.femilaa_teal))
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 10f * density
-                    setColor(getColor(R.color.hakunaa_surface))
-                    setStroke((1 * density).toInt(), getColor(R.color.hakunaa_teal))
+                    setColor(getColor(R.color.femilaa_surface))
+                    setStroke((1 * density).toInt(), getColor(R.color.femilaa_teal))
                 }
                 setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
                 layoutParams = LinearLayout.LayoutParams(
@@ -3647,8 +3647,8 @@ class ImageToolActivity : AppCompatActivity() {
             val previewBtn = com.google.android.material.button.MaterialButton(this).apply {
                 text = "View"
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_teal))
-                backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
+                setTextColor(getColor(R.color.femilaa_teal))
+                backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_surface))
                 // v0.1.147 (Batch 31): OLD button + ONLY white
                 // background (user, 2026-11-20, approved mockup:
                 // "White background matu change, No other
@@ -3664,10 +3664,10 @@ class ImageToolActivity : AppCompatActivity() {
                 // outline, text, position — colour only.
                 elevation = 0f
                 stateListAnimator = null
-                strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                strokeColor = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
                 strokeWidth = (1 * density).toInt()
                 cornerRadius = (10 * density).toInt()
-                setBackgroundColor(getColor(R.color.hakunaa_surface))
+                setBackgroundColor(getColor(R.color.femilaa_surface))
                 setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -3842,12 +3842,12 @@ class ImageToolActivity : AppCompatActivity() {
             // content ("Color Different theriya kootathu top
             // la. Same smart mari"). So the whole window is ONE
             // seamless white: root AND window background are
-            // both hakunaa_surface white (was hakunaa_background
+            // both femilaa_surface white (was femilaa_background
             // #F6F7F9), and the status bar is transparent below
             // (see window setup before show()). The Batch 26
             // Results-header white fill is now the same white,
             // so it blends in — no boundary at the top.
-            setBackgroundColor(getColor(R.color.hakunaa_surface))
+            setBackgroundColor(getColor(R.color.femilaa_surface))
             // v0.1.146 (Batch 30): the overlay is modal like
             // the old Dialog was — touches on it must NOT leak
             // through to the Smart screen underneath.
@@ -3884,7 +3884,7 @@ class ImageToolActivity : AppCompatActivity() {
         }
         val close = ImageView(this).apply {
             setImageResource(R.drawable.ic_close)
-            setColorFilter(getColor(R.color.hakunaa_text))
+            setColorFilter(getColor(R.color.femilaa_text))
             setPadding(
                 (8 * density).toInt(), (8 * density).toInt(),
                 (8 * density).toInt(), (8 * density).toInt()
@@ -3898,7 +3898,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Better Compress with WebP"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding((12 * density).toInt(), 0, 0, 0)
         }
         topBar.addView(close)
@@ -3971,7 +3971,7 @@ class ImageToolActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(getColor(R.color.hakunaa_outline))
+                setColor(getColor(R.color.femilaa_outline))
                 cornerRadius = 8f * density
             }
             clipToOutline = true
@@ -3992,12 +3992,12 @@ class ImageToolActivity : AppCompatActivity() {
             text = inputName
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         webpImageText.addView(TextView(this).apply {
             text = "${FileUtils.formatSize(inputSize)} • ${ImageCompressor.formatOf(input).name}\n${inputW} × ${inputH} px"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, (4 * density).toInt(), 0, 0)
         })
         imageRow.addView(webpImageText)
@@ -4015,7 +4015,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = ""
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -4062,7 +4062,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "WebP — smaller files, same quality"
             textSize = 13f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -4072,7 +4072,7 @@ class ImageToolActivity : AppCompatActivity() {
         webpInfoInner.addView(TextView(this).apply {
             text = "25–35% smaller than JPG  •  NOT for Govt forms"
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -4100,7 +4100,7 @@ class ImageToolActivity : AppCompatActivity() {
         }
         progressBox.addView(android.widget.ProgressBar(this).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            indeterminateTintList = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             layoutParams = LinearLayout.LayoutParams(
                 (48 * density).toInt(), (48 * density).toInt()
             )
@@ -4109,14 +4109,14 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Compressing WebP…"
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (16 * density).toInt(), 0, 0)
         })
         progressBox.addView(TextView(this).apply {
             text = "Large photos can take up to a minute"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (6 * density).toInt(), 0, 0)
         })
@@ -4124,7 +4124,7 @@ class ImageToolActivity : AppCompatActivity() {
         val status = TextView(this).apply {
             text = ""
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(0, (16 * density).toInt(), 0, 0)
             visibility = View.GONE
         }
@@ -4137,7 +4137,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Results"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             // v0.1.142 (Batch 26): WHITE fill above the first
             // card (the user: "Top la Card ku mela space irku
             // la adha.. Normal a irka mari white potu fill, just
@@ -4147,7 +4147,7 @@ class ImageToolActivity : AppCompatActivity() {
             // status-bar background is untouched. Bottom padding
             // 13dp runs the white right up to the first card
             // (whose top margin is 0, see refreshWebpRows).
-            setBackgroundColor(getColor(R.color.hakunaa_surface))
+            setBackgroundColor(getColor(R.color.femilaa_surface))
             // v0.1.141 (Batch 25): 10dp above — a little extra
             // space below the explain box, like the mockup.
             // 2026-12-06 (WebP fit fix): 6dp above / 6dp below
@@ -4204,7 +4204,7 @@ class ImageToolActivity : AppCompatActivity() {
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(getColor(android.R.color.white))
-            backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             cornerRadius = (12 * density).toInt()
             isEnabled = false
             layoutParams = LinearLayout.LayoutParams(
@@ -4324,7 +4324,7 @@ class ImageToolActivity : AppCompatActivity() {
             try {
                 val results = webpLazyResults ?: ImageCompressor.compressWebpLevels(
                     input,
-                    File(cacheDir, "hakunaa_webp_${System.currentTimeMillis()}")
+                    File(cacheDir, "femilaa_webp_${System.currentTimeMillis()}")
                 ).also { computed ->
                     webpLazyResults = computed
                     // 2026-12-06 (audit L-7): the WebP results are
@@ -4407,7 +4407,7 @@ class ImageToolActivity : AppCompatActivity() {
         v.text = text
         // v0.1.260 (audit M-I2): the bigger-than-original branch
         // colours this line red — every normal result resets it.
-        v.setTextColor(getColor(R.color.hakunaa_text))
+        v.setTextColor(getColor(R.color.femilaa_text))
         v.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
     }
 
@@ -4495,7 +4495,7 @@ class ImageToolActivity : AppCompatActivity() {
                 // for a JPEG input except via Better Compress.
                 text = "No smaller version at these settings — try Better Compress with WebP."
                 textSize = 14f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 setPadding(16, 16, 16, 8)
             })
         } else {
@@ -4511,7 +4511,7 @@ class ImageToolActivity : AppCompatActivity() {
                     text = "HD — same photo, same size. " +
                         "Only the file got smaller."
                     textSize = 13f
-                    setTextColor(getColor(R.color.hakunaa_text_secondary))
+                    setTextColor(getColor(R.color.femilaa_text_secondary))
                     setPadding(0, (12 * density).toInt(), 0, 0)
                 })
             }
@@ -4522,7 +4522,7 @@ class ImageToolActivity : AppCompatActivity() {
                 text = "Results"
                 textSize = 14f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 setPadding(0, (2 * density).toInt(), 0, (2 * density).toInt())
             }
             container.addView(rowsLabel)
@@ -4570,7 +4570,7 @@ class ImageToolActivity : AppCompatActivity() {
                 textSize = 16f
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 setTextColor(getColor(android.R.color.white))
-                backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
                 cornerRadius = (12 * density).toInt()
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -4609,9 +4609,9 @@ class ImageToolActivity : AppCompatActivity() {
             fun outlineBtn(label: String): com.google.android.material.button.MaterialButton =
                 com.google.android.material.button.MaterialButton(this).apply {
                     text = label
-                    setTextColor(getColor(R.color.hakunaa_teal))
-                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
-                    strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+                    setTextColor(getColor(R.color.femilaa_teal))
+                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_surface))
+                    strokeColor = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
                     strokeWidth = (2 * density).toInt()
                     cornerRadius = (12 * density).toInt()
                 }
@@ -4709,7 +4709,7 @@ class ImageToolActivity : AppCompatActivity() {
         val tvLabel = TextView(this).apply {
             text = label
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             )
@@ -4718,7 +4718,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = value
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             )
@@ -4739,7 +4739,7 @@ class ImageToolActivity : AppCompatActivity() {
         val removeBtn = com.google.android.material.button.MaterialButton(this).apply {
             text = "Remove metadata"
             setTextColor(getColor(android.R.color.white))
-            backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_teal))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_teal))
             cornerRadius = (12 * density).toInt()
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -4798,7 +4798,7 @@ class ImageToolActivity : AppCompatActivity() {
                     inputFormat == ImageCompressor.Format.PNG ||
                     inputFormat == ImageCompressor.Format.WEBP
                 ) inputFormat.extension else ImageCompressor.Format.JPEG.extension
-                val out = File(cacheDir, "hakunaa_clean_${System.currentTimeMillis()}.$ext")
+                val out = File(cacheDir, "femilaa_clean_${System.currentTimeMillis()}.$ext")
                 val ok = ImageCompressor.stripMetadata(input, out)
                 runOnUiThread {
                     if (ok && out.exists()) {
@@ -4842,7 +4842,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "Before"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(0, 0, 0, (4 * density).toInt())
         }
         container.addView(beforeTitle)
@@ -4851,7 +4851,7 @@ class ImageToolActivity : AppCompatActivity() {
             text = "After — removed"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(0, (16 * density).toInt(), 0, (4 * density).toInt())
         }
         container.addView(afterTitle)
@@ -4859,7 +4859,7 @@ class ImageToolActivity : AppCompatActivity() {
             val none = TextView(this).apply {
                 text = "Nothing to remove — this photo had no location, camera or date info."
                 textSize = 14f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             }
             container.addView(none)
         } else {
@@ -4867,7 +4867,7 @@ class ImageToolActivity : AppCompatActivity() {
                 val row = TextView(this).apply {
                     text = "✓ $item removed"
                     textSize = 14f
-                    setTextColor(getColor(R.color.hakunaa_success))
+                    setTextColor(getColor(R.color.femilaa_success))
                     setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
                 }
                 container.addView(row)
@@ -4875,7 +4875,7 @@ class ImageToolActivity : AppCompatActivity() {
             val note = TextView(this).apply {
                 text = "The saved copy has no location, camera or date info."
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 setPadding(0, (8 * density).toInt(), 0, 0)
             }
             container.addView(note)
@@ -4888,7 +4888,7 @@ class ImageToolActivity : AppCompatActivity() {
             val kept = TextView(this).apply {
                 text = "Orientation kept so the photo still displays upright"
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 setPadding(0, (8 * density).toInt(), 0, 0)
             }
             container.addView(kept)

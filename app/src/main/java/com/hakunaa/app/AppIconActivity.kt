@@ -1,5 +1,7 @@
 package com.hakunaa.app
 
+import com.femilaa.app.R
+
 import android.app.Dialog
 import android.content.ComponentName
 import android.content.Intent

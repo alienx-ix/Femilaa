@@ -44,7 +44,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.util.Collections
 import com.google.android.material.button.MaterialButton
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -175,7 +175,7 @@ class PdfToolsActivity : AppCompatActivity() {
     private var smartPreviewBitmap: Bitmap? = null
 
     // View (open PDF in the default viewer) publishes the cache
-    // file to Documents/Hakunaa once via MediaStore and reuses
+    // file to Documents/Femilaa once via MediaStore and reuses
     // that URI — so View + Save never create duplicate copies.
     private val publishedUris = mutableMapOf<File, Uri>()
 
@@ -266,11 +266,11 @@ class PdfToolsActivity : AppCompatActivity() {
         // Must be called AFTER setContentView (v0.1.133).
         StatusBar.setup(this, true)
         findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).apply {
-            // Dark Mode: header bg/title already @color/hakunaa_*
+            // Dark Mode: header bg/title already @color/femilaa_*
             // (values-night aware); the back-arrow drawable tint
             // is hardcoded dark, so re-tint it for Dark.
-            setBackgroundColor(getColor(R.color.hakunaa_surface))
-            setTitleTextColor(getColor(R.color.hakunaa_text))
+            setBackgroundColor(getColor(R.color.femilaa_surface))
+            setTitleTextColor(getColor(R.color.femilaa_text))
             navigationIcon?.mutate()?.setTint(AppTheme.tint(0xFF111827.toInt()))
             setNavigationOnClickListener { finish() }
         }
@@ -418,13 +418,13 @@ class PdfToolsActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(12).toFloat()
                 if (filled) {
-                    setColor(getColor(R.color.hakunaa_blue))
+                    setColor(getColor(R.color.femilaa_blue))
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
-                    setStroke(dp(1), getColor(R.color.hakunaa_blue))
+                    setStroke(dp(1), getColor(R.color.femilaa_blue))
                 }
             }
-            setTextColor(if (filled) Color.WHITE else getColor(R.color.hakunaa_blue))
+            setTextColor(if (filled) Color.WHITE else getColor(R.color.femilaa_blue))
             setOnClickListener { onClick() }
         }
     }
@@ -451,7 +451,7 @@ class PdfToolsActivity : AppCompatActivity() {
         dismissGenericOverlay()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(getColor(R.color.hakunaa_surface))
+            setBackgroundColor(getColor(R.color.femilaa_surface))
             setPadding(dp(16), statusBarHeightPx() + dp(16), dp(16), dp(16))
             // 2026-12-07: bottom bar above the nav bar
             // (3-button nav is tall — see StatusBar doc).
@@ -470,7 +470,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeavePdf { dismissGenericOverlay() } }
         }
@@ -478,7 +478,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = title
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -630,7 +630,7 @@ class PdfToolsActivity : AppCompatActivity() {
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_blue))
+            setTextColor(getColor(R.color.femilaa_blue))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
@@ -641,7 +641,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Leave this tool?"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -654,7 +654,7 @@ class PdfToolsActivity : AppCompatActivity() {
             // unsaved results are moved to Cache.
             text = "Your unsaved work will be moved to Cache."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, dp(12), 0, 0)
         }
         val btnRow = LinearLayout(this).apply {
@@ -698,7 +698,7 @@ class PdfToolsActivity : AppCompatActivity() {
         return TextView(this).apply {
             this.text = text
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -752,7 +752,7 @@ class PdfToolsActivity : AppCompatActivity() {
             this.text = text
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -809,7 +809,7 @@ class PdfToolsActivity : AppCompatActivity() {
         return TextView(this).apply {
             this.text = text
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -822,7 +822,7 @@ class PdfToolsActivity : AppCompatActivity() {
         return TextView(this).apply {
             this.text = text
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1182,7 +1182,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = tool.gridName ?: tool.name
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             // v0.1.155, Fix #40: the label must fit on ONE single
             // line, never clipped — auto-size shrinks it (14sp down
@@ -1203,7 +1203,7 @@ class PdfToolsActivity : AppCompatActivity() {
             val sub = TextView(this).apply {
                 text = tool.subtitle
                 textSize = 12f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 gravity = Gravity.CENTER
                 includeFontPadding = false
                 layoutParams = LinearLayout.LayoutParams(
@@ -1282,7 +1282,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = tool.name
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1293,7 +1293,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val explain = TextView(this).apply {
             text = tool.explain
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             // v0.1.153, Fix #21: the bullet block is WRAP_CONTENT
             // and centred as a unit under the centred title, with
             // its lines left-aligned to each other — the old
@@ -1366,7 +1366,7 @@ class PdfToolsActivity : AppCompatActivity() {
 
     /** Teal filled button (white text) — the app's primary action. */
     private fun styleFilledButton(btn: MaterialButton) {
-        btn.backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_blue))
+        btn.backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
         btn.setTextColor(Color.WHITE)
         btn.strokeWidth = 0
         btn.cornerRadius = dp(12)
@@ -1375,8 +1375,8 @@ class PdfToolsActivity : AppCompatActivity() {
     /** Teal outline button (white fill, teal text) — secondary action. */
     private fun styleOutlineButton(btn: MaterialButton) {
         btn.backgroundTintList = ColorStateList.valueOf(AppTheme.bg(Color.WHITE))
-        btn.setTextColor(getColor(R.color.hakunaa_blue))
-        btn.strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_blue))
+        btn.setTextColor(getColor(R.color.femilaa_blue))
+        btn.strokeColor = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
         btn.strokeWidth = dp(1)
         btn.cornerRadius = dp(12)
     }
@@ -1385,7 +1385,7 @@ class PdfToolsActivity : AppCompatActivity() {
      * View a PDF in the phone's default PDF viewer (v0.1.193).
      * The cached file is opened through FileProvider — it is
      * NEVER published to MediaStore just to preview it (the old
-     * viewPdf saved the file to Documents/Hakunaa on every View
+     * viewPdf saved the file to Documents/Femilaa on every View
      * tap). Only the Save button publishes. If the cache file is
      * gone but a published URI exists for it, that is reused.
      */
@@ -1422,13 +1422,13 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "View"
             textSize = 13f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_blue))
+            setTextColor(getColor(R.color.femilaa_blue))
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 10f * density
-                setColor(getColor(R.color.hakunaa_surface))
-                setStroke((1 * density).toInt(), getColor(R.color.hakunaa_blue))
+                setColor(getColor(R.color.femilaa_surface))
+                setStroke((1 * density).toInt(), getColor(R.color.femilaa_blue))
             }
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(40))
             setOnClickListener { onClick() }
@@ -1446,7 +1446,7 @@ class PdfToolsActivity : AppCompatActivity() {
      * SAME design as Image tools' SavedDialog — green check,
      * first-page thumbnail, file name, location/size/format, and
      * Open / Share / Done. The old plain AlertDialog ("Saved to
-     * Documents/Hakunaa/… / DONE OPEN") is gone from every PDF save. */
+     * Documents/Femilaa/… / DONE OPEN") is gone from every PDF save. */
     // (P-M2): [displayName]/[displaySize] override what the dialog
     // shows when the file handed in is NOT the saved file — Merge
     // deletes its renamed cache copy after publishing, so the dialog
@@ -1472,7 +1472,7 @@ class PdfToolsActivity : AppCompatActivity() {
             cardElevation = 8f * density
             strokeWidth = (1 * density).toInt().coerceAtLeast(1)
             strokeColor = com.hakunaa.app.core.AppTheme.liteBorder()
-            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(getColor(R.color.femilaa_surface))
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1490,7 +1490,7 @@ class PdfToolsActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(getColor(R.color.hakunaa_blue))
+                setColor(getColor(R.color.femilaa_blue))
             }
             layoutParams = LinearLayout.LayoutParams(
                 (48 * density).toInt(), (48 * density).toInt()
@@ -1500,7 +1500,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Saved"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (16 * density).toInt(), 0, 0)
         }
@@ -1519,14 +1519,14 @@ class PdfToolsActivity : AppCompatActivity() {
             text = displayName ?: outFile.name
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (12 * density).toInt(), 0, 0)
         }
         val details = TextView(this).apply {
-            text = "Documents/Hakunaa • ${FileUtils.formatSize(displaySize ?: outFile.length())} • PDF"
+            text = "Documents/Femilaa • ${FileUtils.formatSize(displaySize ?: outFile.length())} • PDF"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (4 * density).toInt(), 0, 0)
         }
@@ -1549,11 +1549,11 @@ class PdfToolsActivity : AppCompatActivity() {
                 }
                 if (filled) {
                     setTextColor(Color.WHITE)
-                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_blue))
+                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
                 } else {
-                    setTextColor(getColor(R.color.hakunaa_blue))
-                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
-                    strokeColor = ColorStateList.valueOf(getColor(R.color.hakunaa_blue))
+                    setTextColor(getColor(R.color.femilaa_blue))
+                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_surface))
+                    strokeColor = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
                     strokeWidth = (1 * density).toInt()
                 }
             }
@@ -1632,7 +1632,7 @@ class PdfToolsActivity : AppCompatActivity() {
     // ------------------------------------------------------------------
 
     // PDF work writes to a temp folder in the app cache; finished files
-    // are published to Documents/Hakunaa via MediaStore (scoped storage).
+    // are published to Documents/Femilaa via MediaStore (scoped storage).
     private fun hakunaaCacheDir(): File =
         File(cacheDir, "pdf").apply { mkdirs() }
 
@@ -1649,7 +1649,7 @@ class PdfToolsActivity : AppCompatActivity() {
      * GLOBAL unsaved-result rule (v0.1.257, user 2026-12-03
      * 20:23 IST: "Entha file unsave nale.. Cache ku varanum"):
      * move an UNSAVED result file to cacheDir root with a
-     * hakunaa_ name — that is what CacheManager lists, so the
+     * femilaa_ name — that is what CacheManager lists, so the
      * file shows in the Cache tab (name, size, expiry) and can
      * be Restored later. The pdf/ subdir is never listed, so a
      * file left there is invisible. A fresh timestamp restarts
@@ -1663,20 +1663,20 @@ class PdfToolsActivity : AppCompatActivity() {
     // never overwrite each other.
     private fun moveUnsavedToCache(f: File): Boolean {
         if (!f.exists()) return false
-        // v0.1.260 (audit M-W1): do NOT add a second hakunaa_
-        // prefix to a file already named hakunaa_* — the old
-        // code made "hakunaa_hakunaa_compressed_...pdf", which
+        // v0.1.260 (audit M-W1): do NOT add a second femilaa_
+        // prefix to a file already named femilaa_* — the old
+        // code made "femilaa_femilaa_compressed_...pdf", which
         // the Cache tab showed as "hakunaa compressed".
-        val base = f.nameWithoutExtension.removePrefix("hakunaa_")
+        val base = f.nameWithoutExtension.removePrefix("femilaa_")
         // Keep the real extension (v0.1.260, audit M-P3): the old
         // code forced ".pdf", which would mislabel extracted
         // images / JPG pages moved to Cache.
         val ext = f.extension.ifBlank { "pdf" }
         val stamp = System.currentTimeMillis()
-        var dest = File(cacheDir, "hakunaa_${base}_$stamp.$ext")
+        var dest = File(cacheDir, "femilaa_${base}_$stamp.$ext")
         var n = 2
         while (dest.exists()) {
-            dest = File(cacheDir, "hakunaa_${base}_${stamp}_$n.$ext")
+            dest = File(cacheDir, "femilaa_${base}_${stamp}_$n.$ext")
             n++
         }
         val moved = try { f.renameTo(dest) } catch (_: Throwable) { false }
@@ -1739,14 +1739,14 @@ class PdfToolsActivity : AppCompatActivity() {
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
         }
         root.addView(infoLine)
-        root.addView(toolExplain("Preview looks right? Save it to Documents/Hakunaa."))
+        root.addView(toolExplain("Preview looks right? Save it to Documents/Femilaa."))
         val status = toolStatusLine("")
         root.addView(status)
         var saving = false
@@ -1762,7 +1762,7 @@ class PdfToolsActivity : AppCompatActivity() {
                             // The user left while saving — the file
                             // IS saved; say so instead of popping
                             // a dialog over the menu.
-                            toast("Saved to Documents/Hakunaa")
+                            toast("Saved to Documents/Femilaa")
                         } else if (savedUri != null) {
                             dismissGenericOverlay()
                             showSavedPdfDialog(outFile, savedUri)
@@ -1927,7 +1927,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val root = if (mergeOverlay == null) {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(getColor(R.color.hakunaa_surface))
+                setBackgroundColor(getColor(R.color.femilaa_surface))
                 // v0.1.151, Fix #7: the overlay sits above the activity's
                 // insets, so it adds the status-bar height itself —
                 // otherwise the header overlaps the status bar.
@@ -1959,7 +1959,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeavePdf { dismissMergeOverlay() } }
         }
@@ -1967,7 +1967,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Merge PDF"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -1977,7 +1977,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val hint = TextView(this).apply {
             text = "Drag ☰ to reorder — the top file comes first"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
@@ -2082,7 +2082,7 @@ class PdfToolsActivity : AppCompatActivity() {
             val handle = TextView(this@PdfToolsActivity).apply {
                 text = "☰"
                 textSize = 20f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 setPadding(dp(4), dp(4), dp(8), dp(4))
             }
             // v0.1.151, Fix #7: a small first-page preview in the row.
@@ -2104,7 +2104,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(getColor(R.color.hakunaa_blue))
+                    setColor(getColor(R.color.femilaa_blue))
                 }
                 layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
                     marginEnd = dp(12)
@@ -2113,14 +2113,14 @@ class PdfToolsActivity : AppCompatActivity() {
             val name = TextView(this@PdfToolsActivity).apply {
                 textSize = 14f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val size = TextView(this@PdfToolsActivity).apply {
                 textSize = 12f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = dp(8) }
@@ -2270,12 +2270,12 @@ class PdfToolsActivity : AppCompatActivity() {
                     textSize = 36f
                     setTypeface(null, android.graphics.Typeface.BOLD)
                     gravity = Gravity.CENTER
-                    setTextColor(getColor(R.color.hakunaa_blue))
+                    setTextColor(getColor(R.color.femilaa_blue))
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
                         cornerRadius = 12f * density
                         setColor(AppTheme.bg(Color.parseColor("#F5F8FF")))
-                        setStroke((1 * density).toInt(), getColor(R.color.hakunaa_blue))
+                        setStroke((1 * density).toInt(), getColor(R.color.femilaa_blue))
                     }
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2288,7 +2288,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     text = "Add pages"
                     textSize = 12f
                     gravity = Gravity.CENTER
-                    setTextColor(getColor(R.color.hakunaa_text_secondary))
+                    setTextColor(getColor(R.color.femilaa_text_secondary))
                     tag = "label"
                     setPadding(0, (4 * density).toInt(), 0, 0)
                 }
@@ -2340,7 +2340,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     shape = GradientDrawable.OVAL
                     setColor(AppTheme.bg(
                         if (deleteMode) Color.parseColor("#E53935")
-                        else getColor(R.color.hakunaa_blue)
+                        else getColor(R.color.femilaa_blue)
                     ))
                 }
                 layoutParams = FrameLayout.LayoutParams(
@@ -2357,7 +2357,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 tag = "label"
                 textSize = 12f
                 gravity = Gravity.CENTER
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 setPadding(0, (4 * density).toInt(), 0, 0)
             }
             cell.addView(label)
@@ -2382,7 +2382,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         (2 * holder.root.resources.displayMetrics.density).toInt(),
                         AppTheme.border(
                             if (deleteMode) Color.parseColor("#E53935")
-                            else getColor(R.color.hakunaa_blue)
+                            else getColor(R.color.femilaa_blue)
                         )
                     )
                 }
@@ -2462,7 +2462,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val job = startPdfJob()
         Thread {
             try {
-                val merged = File(hakunaaCacheDir(), "hakunaa_merged_${System.currentTimeMillis()}.pdf")
+                val merged = File(hakunaaCacheDir(), "femilaa_merged_${System.currentTimeMillis()}.pdf")
                 val ok = PdfTools.merge(mergeFiles, merged)
                 if (!ok || !merged.exists()) {
                     safeUi { if (jobAlive(job)) toast("Merge failed — check the files and try again") }
@@ -2471,13 +2471,13 @@ class PdfToolsActivity : AppCompatActivity() {
                 // Compressed versions of the merged file (dropped
                 // honestly if any is bigger than the original).
                 val variants = mutableListOf<Triple<String, File, Long>>()
-                val comp = File(hakunaaCacheDir(), "hakunaa_merged_comp_${System.currentTimeMillis()}.pdf")
+                val comp = File(hakunaaCacheDir(), "femilaa_merged_comp_${System.currentTimeMillis()}.pdf")
                 if (PdfTools.compressSmart(merged, comp, 150, 0.82f) >= 0 && comp.exists() && comp.length() < merged.length()) {
                     variants.add(Triple("Compressed • 150 DPI, JPEG 82%", comp, comp.length()))
                 } else {
                     try { comp.delete() } catch (_: Throwable) { }
                 }
-                val extreme = File(hakunaaCacheDir(), "hakunaa_merged_extreme_${System.currentTimeMillis()}.pdf")
+                val extreme = File(hakunaaCacheDir(), "femilaa_merged_extreme_${System.currentTimeMillis()}.pdf")
                 if (PdfTools.compressSmart(merged, extreme, 72, 0.50f) >= 0 && extreme.exists() && extreme.length() < merged.length()) {
                     variants.add(Triple("Extreme • 72 DPI, JPEG 50%", extreme, extreme.length()))
                 } else {
@@ -2513,7 +2513,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeavePdf { dismissMergeOverlay() } }
         }
@@ -2521,7 +2521,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Merge result"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -2546,7 +2546,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val infoLine = TextView(this).apply {
             text = "Merged from ${mergeFiles.size} files"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(10) }
@@ -2586,7 +2586,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "File name"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
@@ -2596,7 +2596,7 @@ class PdfToolsActivity : AppCompatActivity() {
         }
         root.addView(nameLabel)
         val defaultName = mergeFiles.firstOrNull()?.nameWithoutExtension?.let { "${it}_merged.pdf" }
-            ?: "hakunaa_merged.pdf"
+            ?: "femilaa_merged.pdf"
         // v0.1.151, Fix #8: the filename sits in a proper rounded
         // box, not a bare underline.
         val nameBox = LinearLayout(this).apply {
@@ -2623,7 +2623,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Choose a size"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
@@ -2722,12 +2722,12 @@ class PdfToolsActivity : AppCompatActivity() {
             text = label
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val tvSize = TextView(this).apply {
             text = sizeText
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         }
         left.addView(tvLabel)
         left.addView(tvSize)
@@ -2736,7 +2736,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "✓"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_blue))
+            setTextColor(getColor(R.color.femilaa_blue))
             visibility = View.INVISIBLE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2760,7 +2760,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 cornerRadius = 12f * density
                 if (selected) {
                     setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
-                    setStroke((2 * density).toInt(), getColor(R.color.hakunaa_blue))
+                    setStroke((2 * density).toInt(), getColor(R.color.femilaa_blue))
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
                     setStroke((1 * density).toInt(), AppTheme.border(Color.parseColor("#CFD8DC")))
@@ -2786,7 +2786,7 @@ class PdfToolsActivity : AppCompatActivity() {
         }
         savingMerge = true
         var name = etMergeName?.text?.toString()?.trim() ?: ""
-        if (name.isBlank()) name = "hakunaa_merged.pdf"
+        if (name.isBlank()) name = "femilaa_merged.pdf"
         name = name.replace("/", "_").replace("\\", "_")
         if (!name.endsWith(".pdf", ignoreCase = true)) name += ".pdf"
         val renamed = File(hakunaaCacheDir(), name)
@@ -2825,7 +2825,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         showSavedPdfDialog(file, savedUri, savedName, savedSize)
                     } else if (savedUri != null) {
                         savingMerge = false
-                        toast("Saved to Documents/Hakunaa")
+                        toast("Saved to Documents/Femilaa")
                     } else {
                         savingMerge = false
                         toast("Save failed — try again")
@@ -2919,7 +2919,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val root = if (splitOverlay == null) {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(getColor(R.color.hakunaa_surface))
+                setBackgroundColor(getColor(R.color.femilaa_surface))
                 // v0.1.151, Fix #7: the overlay sits above the activity's
                 // insets, so it adds the status-bar height itself —
                 // otherwise the header overlaps the status bar.
@@ -2951,7 +2951,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeavePdf { dismissSplitOverlay() } }
         }
@@ -2959,7 +2959,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Split PDF"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -2969,7 +2969,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val fileLine = TextView(this).apply {
             text = "${input.name} • $total page(s)"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
@@ -3012,7 +3012,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "How do you want to split it?"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(16) }
@@ -3056,12 +3056,12 @@ class PdfToolsActivity : AppCompatActivity() {
                 text = optTitle
                 textSize = 15f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
             }
             val tvOptSub = TextView(this).apply {
                 text = optSub
                 textSize = 12f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             }
             textCol.addView(tvOptTitle)
             textCol.addView(tvOptSub)
@@ -3069,7 +3069,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 text = "✓"
                 textSize = 20f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_blue))
+                setTextColor(getColor(R.color.femilaa_blue))
                 visibility = View.GONE
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -3162,7 +3162,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 cornerRadius = 12f * density
                 if (isSel) {
                     setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
-                    setStroke((2 * density).toInt(), getColor(R.color.hakunaa_blue))
+                    setStroke((2 * density).toInt(), getColor(R.color.femilaa_blue))
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
                     setStroke((1 * density).toInt(), AppTheme.border(Color.parseColor("#CFD8DC")))
@@ -3255,7 +3255,7 @@ class PdfToolsActivity : AppCompatActivity() {
                             if (!jobAlive(job)) return@Thread
                             val first = range.minOrNull() ?: continue
                             val last = range.maxOrNull() ?: continue
-                            val out = File(outDir, "hakunaa_split_$first-$last.pdf")
+                            val out = File(outDir, "femilaa_split_$first-$last.pdf")
                             if (PdfTools.extractPages(input, out, range) > 0) created.add(out)
                             else failed++
                         }
@@ -3271,7 +3271,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         while (start <= total) {
                             if (!jobAlive(job)) return@Thread
                             val end = minOf(start.toLong() + n - 1, total.toLong()).toInt()
-                            val out = File(outDir, "hakunaa_split_$start-$end.pdf")
+                            val out = File(outDir, "femilaa_split_$start-$end.pdf")
                             if (PdfTools.extractPages(input, out, (start..end).toSet()) > 0) created.add(out)
                             else failed++
                             start = end + 1
@@ -3302,7 +3302,7 @@ class PdfToolsActivity : AppCompatActivity() {
                             }
                             for (page in pages.sorted()) {
                                 if (!jobAlive(job)) return@Thread
-                                val out = File(outDir, "hakunaa_page_$page.pdf")
+                                val out = File(outDir, "femilaa_page_$page.pdf")
                                 if (PdfTools.extractPages(input, out, setOf(page)) > 0) created.add(out)
                                 else failed++
                             }
@@ -3387,7 +3387,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeavePdf { dismissSplitOverlay() } }
         }
@@ -3395,7 +3395,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Split result"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -3405,7 +3405,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val countLine = TextView(this).apply {
             text = "${files.size} file(s) created"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
@@ -3506,7 +3506,7 @@ class PdfToolsActivity : AppCompatActivity() {
             cornerRadius = 12f * density
             if (selected) {
                 setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
-                setStroke((2 * density).toInt(), getColor(R.color.hakunaa_blue))
+                setStroke((2 * density).toInt(), getColor(R.color.femilaa_blue))
             } else {
                 setColor(AppTheme.bg(Color.WHITE))
                 setStroke((1 * density).toInt(), AppTheme.border(Color.parseColor("#CFD8DC")))
@@ -3548,14 +3548,14 @@ class PdfToolsActivity : AppCompatActivity() {
             text = file.name
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val tvSize = TextView(this).apply {
             text = FileUtils.formatSize(file.length())
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         }
         left.addView(tvName)
         left.addView(tvSize)
@@ -3569,7 +3569,7 @@ class PdfToolsActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(getColor(R.color.hakunaa_blue))
+                setColor(getColor(R.color.femilaa_blue))
             }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(8) }
@@ -3607,7 +3607,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         dismissSplitOverlay()
                         toast(
                             if (failed > 0) "Saved $saved of ${chosen.size} file(s) — $failed failed"
-                            else "Done — $saved file(s) saved to Documents/Hakunaa"
+                            else "Done — $saved file(s) saved to Documents/Femilaa"
                         )
                     } else {
                         toast("Save failed — try again")
@@ -3642,7 +3642,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         dismissSplitOverlay()
                         toast(
                             if (failed > 0) "Saved $saved of ${splitResultFiles.size} file(s) — $failed failed"
-                            else "Done — $saved file(s) saved to Documents/Hakunaa"
+                            else "Done — $saved file(s) saved to Documents/Femilaa"
                         )
                     } else {
                         toast("Save failed — try again")
@@ -3708,7 +3708,7 @@ class PdfToolsActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(getColor(R.color.hakunaa_surface))
+            setBackgroundColor(getColor(R.color.femilaa_surface))
             setPadding(dp(16), statusBarHeightPx() + dp(16), dp(16), dp(16))
             // 2026-12-07: bottom bar above the nav bar
             // (3-button nav is tall — see StatusBar doc).
@@ -3727,7 +3727,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeavePdf { dismissLosslessOverlay() } }
         }
@@ -3735,7 +3735,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Lossless Compress"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -3745,7 +3745,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val fileLine = TextView(this).apply {
             text = "${input.name} • ${FileUtils.formatSize(before)}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
@@ -3768,7 +3768,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val explain = TextView(this).apply {
             text = "Lossless Compress squeezes out wasted space without touching quality — no image is re-compressed, every pixel stays exactly the same."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3789,7 +3789,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val tvStatus = TextView(this).apply {
             text = "Compressing…"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -3836,7 +3836,7 @@ class PdfToolsActivity : AppCompatActivity() {
             try {
                 val thumb = PdfTools.renderFirstPageThumb(input, 480)
                 val pages = PdfTools.pageInfo(input, 0)?.first
-                val out = File(hakunaaCacheDir(), "hakunaa_compressed_${System.currentTimeMillis()}.pdf")
+                val out = File(hakunaaCacheDir(), "femilaa_compressed_${System.currentTimeMillis()}.pdf")
                 val savedBytes = PdfTools.compressLossless(input, out)
                 safeUi {
                     if (!jobAlive(job) || losslessOverlay == null) return@safeUi
@@ -3874,7 +3874,7 @@ class PdfToolsActivity : AppCompatActivity() {
                                 text = "Already optimized"
                                 textSize = 17f
                                 setTypeface(null, android.graphics.Typeface.BOLD)
-                                setTextColor(getColor(R.color.hakunaa_text))
+                                setTextColor(getColor(R.color.femilaa_text))
                                 gravity = Gravity.CENTER
                                 layoutParams = LinearLayout.LayoutParams(
                                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -3890,7 +3890,7 @@ class PdfToolsActivity : AppCompatActivity() {
                                 // real saving. Say only what is known.
                                 text = "Lossless checked this PDF and found nothing more it could squeeze without losing quality:"
                                 textSize = 13f
-                                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                                setTextColor(getColor(R.color.femilaa_text_secondary))
                                 gravity = Gravity.CENTER
                                 layoutParams = LinearLayout.LayoutParams(
                                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -3901,7 +3901,7 @@ class PdfToolsActivity : AppCompatActivity() {
                             val tvBullets = TextView(this).apply {
                                 text = "• Nothing more could be squeezed losslessly"
                                 textSize = 13f
-                                setTextColor(getColor(R.color.hakunaa_text))
+                                setTextColor(getColor(R.color.femilaa_text))
                                 gravity = Gravity.START
                                 layoutParams = LinearLayout.LayoutParams(
                                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -3963,7 +3963,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 12f * resources.displayMetrics.density
                 setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
-                setStroke(dp(1), getColor(R.color.hakunaa_blue))
+                setStroke(dp(1), getColor(R.color.femilaa_blue))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -3979,12 +3979,12 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "${FileUtils.formatSize(before)} → ${FileUtils.formatSize(after)}"
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val tvSaved = TextView(this).apply {
             text = "saved ${FileUtils.savedPercent(before, after)} • quality 100% the same"
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         }
         resultText.addView(tvResult)
         resultText.addView(tvSaved)
@@ -4009,7 +4009,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         safeUi {
                             savingLossless = false
                             if (savedUri != null && losslessOverlay == null) {
-                                toast("Saved to Documents/Hakunaa")
+                                toast("Saved to Documents/Femilaa")
                             } else if (savedUri != null) {
                                 dismissLosslessOverlay()
                                 showSavedPdfDialog(result, savedUri)
@@ -4147,7 +4147,7 @@ class PdfToolsActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 13f * resources.displayMetrics.density
-                setColor(getColor(R.color.hakunaa_blue))
+                setColor(getColor(R.color.femilaa_blue))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)
@@ -4408,7 +4408,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
                         cornerRadius = 9f * resources.displayMetrics.density
-                        setColor(getColor(R.color.hakunaa_blue))
+                        setColor(getColor(R.color.femilaa_blue))
                     }
                     layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.WRAP_CONTENT, dp(18)
@@ -4431,7 +4431,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         textSize = 17f
                         setTypeface(null, android.graphics.Typeface.BOLD)
                         gravity = Gravity.CENTER
-                        setTextColor(getColor(R.color.hakunaa_text))
+                        setTextColor(getColor(R.color.femilaa_text))
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.RECTANGLE
                             cornerRadius = 10f * resources.displayMetrics.density
@@ -4454,7 +4454,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 card.addView(btnRow)
                 val tvPage = TextView(parent.context).apply {
                     textSize = 13f
-                    setTextColor(getColor(R.color.hakunaa_text_secondary))
+                    setTextColor(getColor(R.color.femilaa_text_secondary))
                     gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -4543,13 +4543,13 @@ class PdfToolsActivity : AppCompatActivity() {
             val selBg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 11f * resources.displayMetrics.density
-                setColor(getColor(R.color.hakunaa_blue))
+                setColor(getColor(R.color.femilaa_blue))
             }
             val clearBg = ColorDrawable(Color.TRANSPARENT)
             segAll.background = if (mode == 0) selBg else clearBg
             segSingle.background = if (mode == 1) selBg else clearBg
-            segAll.setTextColor(if (mode == 0) Color.WHITE else getColor(R.color.hakunaa_text))
-            segSingle.setTextColor(if (mode == 1) Color.WHITE else getColor(R.color.hakunaa_text))
+            segAll.setTextColor(if (mode == 0) Color.WHITE else getColor(R.color.femilaa_text))
+            segSingle.setTextColor(if (mode == 1) Color.WHITE else getColor(R.color.femilaa_text))
             allBox.visibility = if (mode == 0) View.VISIBLE else View.GONE
             perBox.visibility = if (mode == 1) View.VISIBLE else View.GONE
         }
@@ -4577,7 +4577,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 val job = startPdfJob()
                 Thread {
                     try {
-                        val out = File(hakunaaCacheDir(), "hakunaa_rotated_${System.currentTimeMillis()}.pdf")
+                        val out = File(hakunaaCacheDir(), "femilaa_rotated_${System.currentTimeMillis()}.pdf")
                         val ok = PdfTools.rotate(input, out, allDegrees, null)
                         safeUi {
                             rotateRunning = false
@@ -4610,7 +4610,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 val job = startPdfJob()
                 Thread {
                     try {
-                        val out = File(hakunaaCacheDir(), "hakunaa_rotated_${System.currentTimeMillis()}.pdf")
+                        val out = File(hakunaaCacheDir(), "femilaa_rotated_${System.currentTimeMillis()}.pdf")
                         val ok = PdfTools.rotatePages(input, out, rotations)
                         safeUi {
                             rotateRunning = false
@@ -4752,7 +4752,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val tvOpacity = TextView(this).apply {
             text = "35%"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4856,7 +4856,7 @@ class PdfToolsActivity : AppCompatActivity() {
             val job = startPdfJob()
             Thread {
                 try {
-                    val out = File(hakunaaCacheDir(), "hakunaa_watermarked_${System.currentTimeMillis()}.pdf")
+                    val out = File(hakunaaCacheDir(), "femilaa_watermarked_${System.currentTimeMillis()}.pdf")
                     // (P-M8): the real stamped count, not the
                     // assumed range size (to - from + 1).
                     val stamped = PdfTools.watermark(input, out, text, opts)
@@ -5130,7 +5130,7 @@ class PdfToolsActivity : AppCompatActivity() {
             val job = startPdfJob()
             Thread {
                 try {
-                    val out = File(hakunaaCacheDir(), "hakunaa_numbered_${System.currentTimeMillis()}.pdf")
+                    val out = File(hakunaaCacheDir(), "femilaa_numbered_${System.currentTimeMillis()}.pdf")
                     val ok = PdfTools.pageNumbers(input, out, opts)
                     safeUi {
                         pageNumbersRunning = false
@@ -5184,7 +5184,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val preview = toolPreviewBox()
         root.addView(preview)
         loadToolPreview(preview, input)
-        root.addView(toolExplain("Tick the images you want, then save only those to Pictures/Hakunaa."))
+        root.addView(toolExplain("Tick the images you want, then save only those to Pictures/Femilaa."))
         val status = toolStatusLine("Extracting images…")
         root.addView(status)
         data class ExtractedImage(val file: File, val bitmap: Bitmap, var selected: Boolean = true)
@@ -5221,7 +5221,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     setTextColor(Color.WHITE)
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(parent.context.getColor(R.color.hakunaa_blue))
+                        setColor(parent.context.getColor(R.color.femilaa_blue))
                     }
                     layoutParams = FrameLayout.LayoutParams(dp(28), dp(28)).apply {
                         gravity = Gravity.END or Gravity.TOP
@@ -5243,7 +5243,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 cell.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(10).toFloat()
-                    if (item.selected) setStroke(dp(2), cell.context.getColor(R.color.hakunaa_blue))
+                    if (item.selected) setStroke(dp(2), cell.context.getColor(R.color.femilaa_blue))
                     else setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                 }
                 cell.setOnClickListener {
@@ -5310,7 +5310,7 @@ class PdfToolsActivity : AppCompatActivity() {
                             // failed instead of reporting clean success.
                             val failed = chosen.size - published
                             dismissGenericOverlay()
-                            SavedDialog.show(this@PdfToolsActivity, firstFile, firstUri, ImageCompressor.formatOf(firstFile), thumbFile = firstFile, accentRes = R.color.hakunaa_blue)
+                            SavedDialog.show(this@PdfToolsActivity, firstFile, firstUri, ImageCompressor.formatOf(firstFile), thumbFile = firstFile, accentRes = R.color.femilaa_blue)
                             if (failed > 0) toast("Saved $published of ${chosen.size} image(s) — $failed failed")
                         } else {
                             savingImages = false
@@ -5413,7 +5413,7 @@ class PdfToolsActivity : AppCompatActivity() {
         // WITHOUT moving the files to Cache first, so the converted
         // JPGs were stranded (Done then dismissed with an empty
         // list). Move them FIRST, exactly like Merge/Split Back —
-        // moveUnsavedToCache renames them hakunaa_* into Cache,
+        // moveUnsavedToCache renames them femilaa_* into Cache,
         // so they land exactly once and stay visible there.
         for (f in genericImageResultFiles) {
             if (!publishedUris.containsKey(f)) {
@@ -5428,7 +5428,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val preview = toolPreviewBox()
         root.addView(preview)
         loadToolPreview(preview, input)
-        root.addView(toolExplain("Turn every page into a JPG image. Each page is saved as its own photo in Pictures/Hakunaa."))
+        root.addView(toolExplain("Turn every page into a JPG image. Each page is saved as its own photo in Pictures/Femilaa."))
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -5493,7 +5493,7 @@ class PdfToolsActivity : AppCompatActivity() {
         // used to strand them in pdf/jpg_<ts>/).
         genericImageResultFiles = files
         root.addView(toolFileLine("${input.name} • $total page(s)"))
-        root.addView(toolExplain("Tick the images you want, then save only those to Pictures/Hakunaa."))
+        root.addView(toolExplain("Tick the images you want, then save only those to Pictures/Femilaa."))
         val status = toolStatusLine("${files.size} image(s) — all selected")
         root.addView(status)
         data class JpgImage(val file: File, val bitmap: Bitmap, var selected: Boolean = true)
@@ -5538,7 +5538,7 @@ class PdfToolsActivity : AppCompatActivity() {
                             // failed instead of reporting clean success.
                             val failed = chosen.size - published
                             dismissGenericOverlay()
-                            SavedDialog.show(this@PdfToolsActivity, firstFile, firstUri, ImageCompressor.formatOf(firstFile), thumbFile = firstFile, accentRes = R.color.hakunaa_blue)
+                            SavedDialog.show(this@PdfToolsActivity, firstFile, firstUri, ImageCompressor.formatOf(firstFile), thumbFile = firstFile, accentRes = R.color.femilaa_blue)
                             if (failed > 0) toast("Saved $published of ${chosen.size} image(s) — $failed failed")
                         } else {
                             savingJpg = false
@@ -5575,7 +5575,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     setTextColor(Color.WHITE)
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(parent.context.getColor(R.color.hakunaa_blue))
+                        setColor(parent.context.getColor(R.color.femilaa_blue))
                     }
                     layoutParams = FrameLayout.LayoutParams(dp(28), dp(28)).apply {
                         gravity = Gravity.END or Gravity.TOP
@@ -5597,7 +5597,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 cell.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(10).toFloat()
-                    if (item.selected) setStroke(dp(2), cell.context.getColor(R.color.hakunaa_blue))
+                    if (item.selected) setStroke(dp(2), cell.context.getColor(R.color.femilaa_blue))
                     else setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                 }
                 cell.setOnClickListener {
@@ -5912,7 +5912,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(12).toFloat()
                 setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
-                setStroke(dp(1), getColor(R.color.hakunaa_blue))
+                setStroke(dp(1), getColor(R.color.femilaa_blue))
             }
             setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
@@ -5923,11 +5923,11 @@ class PdfToolsActivity : AppCompatActivity() {
         val infoTitle = TextView(this).apply {
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val infoLines = TextView(this).apply {
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, dp(4), 0, 0)
         }
         infoBox.addView(infoTitle)
@@ -5968,7 +5968,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     cornerRadius = dp(12).toFloat()
                     if (sel && !disabled) {
                         setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
-                        setStroke(dp(2), getColor(R.color.hakunaa_blue))
+                        setStroke(dp(2), getColor(R.color.femilaa_blue))
                     } else {
                         setColor(AppTheme.bg(Color.WHITE))
                         setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
@@ -6005,12 +6005,12 @@ class PdfToolsActivity : AppCompatActivity() {
                 text = title
                 textSize = 15f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
             })
             col.addView(TextView(this).apply {
                 text = desc
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 setPadding(0, dp(2), 0, 0)
             })
             card.addView(col)
@@ -6057,7 +6057,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Show"
             textSize = 13f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_blue))
+            setTextColor(getColor(R.color.femilaa_blue))
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(12), dp(4), dp(12))
             isClickable = true
@@ -6198,7 +6198,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     safeUi { if (jobAlive(job)) toast("This PDF is already locked") }
                     return@Thread
                 }
-                val out = File(hakunaaCacheDir(), "hakunaa_protected_${System.currentTimeMillis()}.pdf")
+                val out = File(hakunaaCacheDir(), "femilaa_protected_${System.currentTimeMillis()}.pdf")
                 val ok = PdfTools.protect(input, out, password)
                 safeUi {
                     if (!jobAlive(job) || genericOverlay == null) return@safeUi
@@ -6224,7 +6224,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     safeUi { if (jobAlive(job)) toast("This PDF is not locked") }
                     return@Thread
                 }
-                val out = File(hakunaaCacheDir(), "hakunaa_unlocked_${System.currentTimeMillis()}.pdf")
+                val out = File(hakunaaCacheDir(), "femilaa_unlocked_${System.currentTimeMillis()}.pdf")
                 val ok = PdfTools.unlock(input, out, password)
                 // C-1 (2026-12-06): a locked input opened with an
                 // unknown page count (total = 0) — read the real
@@ -6434,7 +6434,7 @@ class PdfToolsActivity : AppCompatActivity() {
             val job = startPdfJob()
             Thread {
                 try {
-                    val out = File(hakunaaCacheDir(), "hakunaa_organized_${System.currentTimeMillis()}.pdf")
+                    val out = File(hakunaaCacheDir(), "femilaa_organized_${System.currentTimeMillis()}.pdf")
                     val ok = PdfTools.rebuildPages(items, out)
                     val pageCount = items.size
                     safeUi {
@@ -6480,7 +6480,7 @@ class PdfToolsActivity : AppCompatActivity() {
             text = "Results"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -6498,7 +6498,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 2
             progress = 0
-            progressTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_blue))
+            progressTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
             progressBackgroundTintList = ColorStateList.valueOf(AppTheme.progressTrack(Color.parseColor("#E3EAF2")))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
@@ -6507,7 +6507,7 @@ class PdfToolsActivity : AppCompatActivity() {
         val tvProgress = TextView(this).apply {
             text = "Preparing Compressed and Small…"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -6544,7 +6544,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 12f * resources.displayMetrics.density
                     setColor(AppTheme.bg(Color.WHITE))
-                    if (sel) setStroke(dp(2), getColor(R.color.hakunaa_blue))
+                    if (sel) setStroke(dp(2), getColor(R.color.femilaa_blue))
                     else setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                 }
                 rowChecks[i].visibility = if (sel) View.VISIBLE else View.INVISIBLE
@@ -6585,12 +6585,12 @@ class PdfToolsActivity : AppCompatActivity() {
                 text = label
                 textSize = 14f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
             }
             val tvSize = TextView(this).apply {
                 text = sizeText
                 textSize = 12f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             }
             left.addView(tvLabel)
             left.addView(tvSize)
@@ -6600,7 +6600,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 text = "✓"
                 textSize = 20f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_blue))
+                setTextColor(getColor(R.color.femilaa_blue))
                 visibility = View.INVISIBLE
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -6633,7 +6633,7 @@ class PdfToolsActivity : AppCompatActivity() {
                     safeUi {
                         if (savedUri != null && genericOverlay == null) {
                             saving = false
-                            toast("Saved to Documents/Hakunaa")
+                            toast("Saved to Documents/Femilaa")
                         } else if (savedUri != null) {
                             dismissGenericOverlay()
                             showSavedPdfDialog(toSave, savedUri)
@@ -6659,8 +6659,8 @@ class PdfToolsActivity : AppCompatActivity() {
         val job = startPdfJob()
         Thread {
             val ts = System.currentTimeMillis()
-            val compFile = File(hakunaaCacheDir(), "hakunaa_organized_comp_$ts.pdf")
-            val smallFile = File(hakunaaCacheDir(), "hakunaa_organized_small_$ts.pdf")
+            val compFile = File(hakunaaCacheDir(), "femilaa_organized_comp_$ts.pdf")
+            val smallFile = File(hakunaaCacheDir(), "femilaa_organized_small_$ts.pdf")
             val compOk = try {
                 PdfTools.compressSmart(original, compFile, 150, 0.82f) >= 0 &&
                     compFile.exists() && compFile.length() > 0 &&
@@ -6744,7 +6744,7 @@ private fun deletePagesPdf() {
             text = "Results"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -6762,7 +6762,7 @@ private fun deletePagesPdf() {
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 2
             progress = 0
-            progressTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_blue))
+            progressTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
             progressBackgroundTintList = ColorStateList.valueOf(AppTheme.progressTrack(Color.parseColor("#E3EAF2")))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
@@ -6771,7 +6771,7 @@ private fun deletePagesPdf() {
         val tvProgress = TextView(this).apply {
             text = "Preparing Compressed and Small…"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -6808,7 +6808,7 @@ private fun deletePagesPdf() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 12f * resources.displayMetrics.density
                     setColor(AppTheme.bg(Color.WHITE))
-                    if (sel) setStroke(dp(2), getColor(R.color.hakunaa_blue))
+                    if (sel) setStroke(dp(2), getColor(R.color.femilaa_blue))
                     else setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                 }
                 rowChecks[i].visibility = if (sel) View.VISIBLE else View.INVISIBLE
@@ -6849,12 +6849,12 @@ private fun deletePagesPdf() {
                 text = label
                 textSize = 14f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
             }
             val tvSize = TextView(this).apply {
                 text = sizeText
                 textSize = 12f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             }
             left.addView(tvLabel)
             left.addView(tvSize)
@@ -6864,7 +6864,7 @@ private fun deletePagesPdf() {
                 text = "✓"
                 textSize = 20f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_blue))
+                setTextColor(getColor(R.color.femilaa_blue))
                 visibility = View.INVISIBLE
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -6897,7 +6897,7 @@ private fun deletePagesPdf() {
                     safeUi {
                         if (savedUri != null && genericOverlay == null) {
                             saving = false
-                            toast("Saved to Documents/Hakunaa")
+                            toast("Saved to Documents/Femilaa")
                         } else if (savedUri != null) {
                             dismissGenericOverlay()
                             showSavedPdfDialog(toSave, savedUri)
@@ -6921,8 +6921,8 @@ private fun deletePagesPdf() {
         val job = startPdfJob()
         Thread {
             val ts = System.currentTimeMillis()
-            val compFile = File(hakunaaCacheDir(), "hakunaa_numbered_comp_$ts.pdf")
-            val smallFile = File(hakunaaCacheDir(), "hakunaa_numbered_small_$ts.pdf")
+            val compFile = File(hakunaaCacheDir(), "femilaa_numbered_comp_$ts.pdf")
+            val smallFile = File(hakunaaCacheDir(), "femilaa_numbered_small_$ts.pdf")
             val compOk = try {
                 PdfTools.compressSmart(numbered, compFile, 150, 0.82f) >= 0 &&
                     compFile.exists() && compFile.length() > 0 &&
@@ -7038,7 +7038,7 @@ private fun deletePagesPdf() {
             val job = startPdfJob()
             Thread {
                 try {
-                    val out = File(hakunaaCacheDir(), "hakunaa_deleted_${System.currentTimeMillis()}.pdf")
+                    val out = File(hakunaaCacheDir(), "femilaa_deleted_${System.currentTimeMillis()}.pdf")
                     val removed = PdfTools.deletePages(input, out, sel.map { it + 1 }.toSet())
                     safeUi {
                         deleteRunning = false
@@ -7120,7 +7120,7 @@ private fun deletePagesPdf() {
             val job = startPdfJob()
             Thread {
                 try {
-                    val out = File(hakunaaCacheDir(), "hakunaa_repaired_${System.currentTimeMillis()}.pdf")
+                    val out = File(hakunaaCacheDir(), "femilaa_repaired_${System.currentTimeMillis()}.pdf")
                     val ok = PdfTools.repair(input, out)
                     val repairedTotal = PdfTools.pageInfo(out, 0)?.first ?: total
                     safeUi {
@@ -7188,13 +7188,13 @@ private fun deletePagesPdf() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(10).toFloat()
                 if (selected) {
-                    setColor(getColor(R.color.hakunaa_blue))
+                    setColor(getColor(R.color.femilaa_blue))
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
                     setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                 }
             }
-            setTextColor(if (selected) Color.WHITE else getColor(R.color.hakunaa_text))
+            setTextColor(if (selected) Color.WHITE else getColor(R.color.femilaa_text))
             setOnClickListener { onClick() }
         }
     }
@@ -7205,13 +7205,13 @@ private fun deletePagesPdf() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(10).toFloat()
             if (selected) {
-                setColor(getColor(R.color.hakunaa_blue))
+                setColor(getColor(R.color.femilaa_blue))
             } else {
                 setColor(AppTheme.bg(Color.WHITE))
                 setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
             }
         }
-        chip.setTextColor(if (selected) Color.WHITE else getColor(R.color.hakunaa_text))
+        chip.setTextColor(if (selected) Color.WHITE else getColor(R.color.femilaa_text))
     }
 
     /** A self-managing single-select chip row. [onPick] fires with
@@ -7295,7 +7295,7 @@ private fun deletePagesPdf() {
             textSize = 13f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -7385,7 +7385,7 @@ private fun deletePagesPdf() {
                 this.hint = hint
                 inputType = InputType.TYPE_CLASS_NUMBER
                 textSize = 14f
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 setHintTextColor(AppTheme.text(Color.parseColor("#90A4AE")))
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
@@ -7413,13 +7413,13 @@ private fun deletePagesPdf() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(10).toFloat()
                     if (selected) {
-                        setColor(getColor(R.color.hakunaa_blue))
+                        setColor(getColor(R.color.femilaa_blue))
                     } else {
                         setColor(AppTheme.bg(Color.WHITE))
                         setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                     }
                 }
-                chip.setTextColor(if (selected) Color.WHITE else getColor(R.color.hakunaa_text))
+                chip.setTextColor(if (selected) Color.WHITE else getColor(R.color.femilaa_text))
             }
             customBox.visibility = if (resizeSizes[selectedSize].name == "Custom") View.VISIBLE else View.GONE
         }
@@ -7446,13 +7446,13 @@ private fun deletePagesPdf() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(10).toFloat()
                     if (selected) {
-                        setColor(getColor(R.color.hakunaa_blue))
+                        setColor(getColor(R.color.femilaa_blue))
                     } else {
                         setColor(AppTheme.bg(Color.WHITE))
                         setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                     }
                 }
-                chip.setTextColor(if (selected) Color.WHITE else getColor(R.color.hakunaa_text))
+                chip.setTextColor(if (selected) Color.WHITE else getColor(R.color.femilaa_text))
             }
         }
         orientChips.add(resizeChip("Portrait", true) {
@@ -7478,13 +7478,13 @@ private fun deletePagesPdf() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(10).toFloat()
                     if (selected) {
-                        setColor(getColor(R.color.hakunaa_blue))
+                        setColor(getColor(R.color.femilaa_blue))
                     } else {
                         setColor(AppTheme.bg(Color.WHITE))
                         setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                     }
                 }
-                chip.setTextColor(if (selected) Color.WHITE else getColor(R.color.hakunaa_text))
+                chip.setTextColor(if (selected) Color.WHITE else getColor(R.color.femilaa_text))
             }
         }
         fitChips.add(resizeChip("Fit to page", true) {
@@ -7601,7 +7601,7 @@ private fun deletePagesPdf() {
             val job = startPdfJob()
             Thread {
                 try {
-                    val out = File(hakunaaCacheDir(), "hakunaa_resized_${System.currentTimeMillis()}.pdf")
+                    val out = File(hakunaaCacheDir(), "femilaa_resized_${System.currentTimeMillis()}.pdf")
                     val ok = PdfTools.resizePages(input, out, target, fitContent)
                     safeUi {
                         resizeRunning = false
@@ -7645,7 +7645,7 @@ private fun deletePagesPdf() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(getColor(R.color.hakunaa_surface))
+            setBackgroundColor(getColor(R.color.femilaa_surface))
             // v0.1.151, Fix #7: the overlay sits above the activity's
             // insets, so it adds the status-bar height itself —
             // otherwise the header overlaps the status bar.
@@ -7671,7 +7671,7 @@ private fun deletePagesPdf() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeavePdf { dismissSmartOverlay() } }
         }
@@ -7679,7 +7679,7 @@ private fun deletePagesPdf() {
             text = "Smart Compress"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -7707,7 +7707,7 @@ private fun deletePagesPdf() {
         val fileLine = TextView(this).apply {
             text = "Original: ${input.name} • ${FileUtils.formatSize(smartOriginalSize)}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
@@ -7718,7 +7718,7 @@ private fun deletePagesPdf() {
             text = "Results"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
@@ -7738,7 +7738,7 @@ private fun deletePagesPdf() {
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 5
             progress = 0
-            progressTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_blue))
+            progressTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
             progressBackgroundTintList = ColorStateList.valueOf(AppTheme.progressTrack(Color.parseColor("#E3EAF2")))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
@@ -7747,7 +7747,7 @@ private fun deletePagesPdf() {
         tvSmartComputing = TextView(this).apply {
             text = "Computing 5 levels…"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -7935,7 +7935,7 @@ private fun deletePagesPdf() {
                     } else {
                         bestIdx = smallestIdx
                     }
-                    addSmartTag(smartRows[bestIdx], "Best", getColor(R.color.hakunaa_blue))
+                    addSmartTag(smartRows[bestIdx], "Best", getColor(R.color.femilaa_blue))
                     // v0.1.260 (audit M-P5): when Best and Small
                     // land on the SAME row, the second tag used to
                     // overwrite the first (one shared pill) — the
@@ -7992,12 +7992,12 @@ private fun deletePagesPdf() {
             text = label
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val tvSize = TextView(this).apply {
             text = sizeText
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         }
         left.addView(tvLabel)
         left.addView(tvSize)
@@ -8032,7 +8032,7 @@ private fun deletePagesPdf() {
             text = "✓"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_blue))
+            setTextColor(getColor(R.color.femilaa_blue))
             visibility = View.INVISIBLE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -8091,7 +8091,7 @@ private fun deletePagesPdf() {
                 cornerRadius = 12f * density
                 if (selected) {
                     setColor(AppTheme.bg(0xFFF5F8FF.toInt()))
-                    setStroke((2 * density).toInt(), getColor(R.color.hakunaa_blue))
+                    setStroke((2 * density).toInt(), getColor(R.color.femilaa_blue))
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
                     setStroke((1 * density).toInt(), AppTheme.border(Color.parseColor("#CFD8DC")))
@@ -8129,7 +8129,7 @@ private fun deletePagesPdf() {
                 safeUi {
                     if (savedUri != null && smartOverlay == null) {
                         savingSmart = false
-                        toast("Saved to Documents/Hakunaa")
+                        toast("Saved to Documents/Femilaa")
                     } else if (savedUri != null) {
                         savingSmart = false
                         dismissSmartOverlay()
@@ -8175,14 +8175,14 @@ private fun deletePagesPdf() {
             text = "Custom size"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
         }
         card.addView(title)
         val hintText = TextView(this).apply {
             text = "Type a target size — Smart finds the best quality that fits in it."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -8241,7 +8241,7 @@ private fun deletePagesPdf() {
         card.addView(inputRow)
         tvSmartCustomResult = TextView(this).apply {
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
@@ -8259,7 +8259,7 @@ private fun deletePagesPdf() {
         tvCustomResultSize = TextView(this).apply {
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -8348,13 +8348,13 @@ private fun deletePagesPdf() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 if (selected) {
-                    setColor(getColor(R.color.hakunaa_blue))
+                    setColor(getColor(R.color.femilaa_blue))
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
-                    setStroke(dp(1), getColor(R.color.hakunaa_blue))
+                    setStroke(dp(1), getColor(R.color.femilaa_blue))
                 }
             }
-            pill.setTextColor(if (selected) Color.WHITE else getColor(R.color.hakunaa_blue))
+            pill.setTextColor(if (selected) Color.WHITE else getColor(R.color.femilaa_blue))
         }
     }
 
@@ -8385,7 +8385,7 @@ private fun deletePagesPdf() {
                 safeUi {
                     savingSmartCustom = false
                     if (savedUri != null && smartOverlay == null) {
-                        toast("Saved to Documents/Hakunaa")
+                        toast("Saved to Documents/Femilaa")
                     } else if (savedUri != null) {
                         dismissSmartOverlay()
                         showSavedPdfDialog(file, savedUri)
@@ -8677,7 +8677,7 @@ private fun deletePagesPdf() {
         fun selectedSigBorder(): GradientDrawable {
             return GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setStroke(dp(2), getColor(R.color.hakunaa_blue))
+                setStroke(dp(2), getColor(R.color.femilaa_blue))
             }
         }
 
@@ -8745,7 +8745,7 @@ private fun deletePagesPdf() {
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(getColor(R.color.hakunaa_blue))
+                    setColor(getColor(R.color.femilaa_blue))
                 }
             }
             handle.layoutParams = FrameLayout.LayoutParams(dp(28), dp(28)).apply {
@@ -9008,7 +9008,7 @@ private fun deletePagesPdf() {
             val job = startPdfJob()
             Thread {
                 try {
-                    val out = File(hakunaaCacheDir(), "hakunaa_signed_${System.currentTimeMillis()}.pdf")
+                    val out = File(hakunaaCacheDir(), "femilaa_signed_${System.currentTimeMillis()}.pdf")
                     val ok = PdfTools.signMultiple(input, out, placements)
                     safeUi {
                         if (!jobAlive(job) || genericOverlay == null) return@safeUi
@@ -9112,7 +9112,7 @@ private fun deletePagesPdf() {
         val sizeLabel = TextView(this).apply {
             text = "Signature size"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -9176,7 +9176,7 @@ private fun deletePagesPdf() {
                     cornerRadius = 8f * resources.displayMetrics.density
                     setColor(AppTheme.bg(Color.parseColor("#F1F3F4")))
                     if (i == signPageIndex) {
-                        setStroke(dp(2), getColor(R.color.hakunaa_blue))
+                        setStroke(dp(2), getColor(R.color.femilaa_blue))
                     }
                 }
             }
@@ -9251,7 +9251,7 @@ private fun deletePagesPdf() {
             text = "Draw your signature"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         padBox.addView(padLabel)
         val pad = SignaturePadView(this).apply {
@@ -9288,7 +9288,7 @@ private fun deletePagesPdf() {
                 this.text = text
                 textSize = 12f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             }
         }
         controlsCard.addView(sectionLabel("Stroke"))
@@ -9335,7 +9335,7 @@ private fun deletePagesPdf() {
             pill.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(8).toFloat()
-                if (active) setColor(getColor(R.color.hakunaa_blue))
+                if (active) setColor(getColor(R.color.femilaa_blue))
                 else if (tool) {
                     // v0.1.258 (redesign v6, user: "Erasor and Undo
                     // Button differ katanum"): tools are NOT width
@@ -9347,7 +9347,7 @@ private fun deletePagesPdf() {
                     setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                 }
             }
-            pill.setTextColor(if (active) Color.WHITE else getColor(R.color.hakunaa_text))
+            pill.setTextColor(if (active) Color.WHITE else getColor(R.color.femilaa_text))
             pill.alpha = if (enabled) 1f else 0.4f
         }
         lateinit var widthPills: List<TextView>
@@ -9428,7 +9428,7 @@ private fun deletePagesPdf() {
                     shape = GradientDrawable.OVAL
                     setColor(penColors[i])
                     if (penColors[i] == signSigColor) {
-                        setStroke(dp(2), getColor(R.color.hakunaa_blue))
+                        setStroke(dp(2), getColor(R.color.femilaa_blue))
                     }
                 }
             }
@@ -9622,7 +9622,7 @@ private fun deletePagesPdf() {
                 text = "Use saved signature"
                 textSize = 13f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_blue))
+                setTextColor(getColor(R.color.femilaa_blue))
                 gravity = Gravity.CENTER
                 setPadding(dp(8), dp(10), dp(8), dp(10))
                 isClickable = true

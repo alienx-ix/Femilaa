@@ -31,7 +31,7 @@ import androidx.core.content.FileProvider
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -479,9 +479,9 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         savedUri = uri
         savedMime = mime
         val folder = when (kind) {
-            Kind.VIDEO -> "Movies/Hakunaa"
-            Kind.IMAGE -> "Pictures/Hakunaa"
-            Kind.PDF -> "Documents/Hakunaa"
+            Kind.VIDEO -> "Movies/Femilaa"
+            Kind.IMAGE -> "Pictures/Femilaa"
+            Kind.PDF -> "Documents/Femilaa"
         }
         findViewById<TextView>(R.id.tvSaved).apply {
             text = folder
@@ -492,7 +492,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
     }
 
     /** Look for a row the (dead) save thread already wrote for this
-     *  result: same display name in the kind's Hakunaa folder.
+     *  result: same display name in the kind's Femilaa folder.
      *  Returns the row URI + whether it is still pending (copy in
      *  flight), or null when no such row exists / the query fails.
      *  RELATIVE_PATH needs API 29 — below that the query throws,
@@ -512,9 +512,9 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                 )
             }
             val folder = when (kind) {
-                Kind.VIDEO -> "Movies/Hakunaa/"
-                Kind.IMAGE -> "Pictures/Hakunaa/"
-                Kind.PDF -> "Documents/Hakunaa/"
+                Kind.VIDEO -> "Movies/Femilaa/"
+                Kind.IMAGE -> "Pictures/Femilaa/"
+                Kind.PDF -> "Documents/Femilaa/"
             }
             contentResolver.query(
                 collection,
@@ -773,7 +773,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             cardElevation = 8f * density
             strokeWidth = (1 * density).toInt().coerceAtLeast(1)
             strokeColor = com.hakunaa.app.core.AppTheme.liteBorder()
-            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(getColor(R.color.femilaa_surface))
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -818,7 +818,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                     )
                 } else {
                     setTextColor(accent)
-                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
+                    backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_surface))
                     strokeColor = ColorStateList.valueOf(accent)
                     strokeWidth = (1 * density).toInt()
                 }
@@ -1346,7 +1346,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             )
             return
         }
-        val out = File(cacheDir, "hakunaa_wa_video_${System.currentTimeMillis()}.mp4")
+        val out = File(cacheDir, "femilaa_wa_video_${System.currentTimeMillis()}.mp4")
         encodeOutFile = out
         markEncodeOutIfExists()
         try {
@@ -1556,7 +1556,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                 // Step 2: best quality first — try JPEG/WebP 85/70/60 and
                 // keep the smallest. If it fits the target, that is the
                 // best result: smallest file at the highest quality.
-                val best = ImageCompressor.compressBest(working, File(cacheDir, "hakunaa_wa_img_best_${System.currentTimeMillis()}"))
+                val best = ImageCompressor.compressBest(working, File(cacheDir, "femilaa_wa_img_best_${System.currentTimeMillis()}"))
                 if (best != null && best.first.length() <= IMAGE_TARGET_BYTES) {
                     val (bestFile, format, note) = best
                     runOnUiThread {
@@ -1572,7 +1572,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                 }
                 // Step 3: still over target — binary-search the JPEG
                 // quality to hit it.
-                val out = File(cacheDir, "hakunaa_wa_img_${System.currentTimeMillis()}.jpg")
+                val out = File(cacheDir, "femilaa_wa_img_${System.currentTimeMillis()}.jpg")
                 val targetResult = ImageCompressor.compressToTargetSize(working, out, IMAGE_TARGET_BYTES)
                 runOnUiThread {
                     // 2026-12-06: dead screen — delete every orphan
@@ -1618,7 +1618,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             // strand the screen on "Optimizing…" forever.
             try {
                 val inputSize = file.length()
-                val out = File(cacheDir, "hakunaa_wa_pdf_${System.currentTimeMillis()}.pdf")
+                val out = File(cacheDir, "femilaa_wa_pdf_${System.currentTimeMillis()}.pdf")
                 // 2026-12-06 (P-M3): the old code ignored the return
                 // value — a FAILED MOVE (a smaller result existed but
                 // could not be moved to [out]) fell into the else
@@ -1895,9 +1895,9 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             }
             val mime = mimeForExt(resultExt, kind)
             val folder = when (kind) {
-                Kind.VIDEO -> "Movies/Hakunaa"
-                Kind.IMAGE -> "Pictures/Hakunaa"
-                Kind.PDF -> "Documents/Hakunaa"
+                Kind.VIDEO -> "Movies/Femilaa"
+                Kind.IMAGE -> "Pictures/Femilaa"
+                Kind.PDF -> "Documents/Femilaa"
             }
             val uri = try {
                 // 2026-12-06 (L-5): pass the explicit MIME — save()

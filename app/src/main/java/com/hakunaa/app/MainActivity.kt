@@ -1,5 +1,7 @@
 package com.hakunaa.app
 
+import com.femilaa.app.R
+
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -318,7 +320,7 @@ class MainActivity : AppCompatActivity() {
 
         // Title only (user correction: no version text on Home;
         // version stays in Profile). 24sp bold = tool-screen scale.
-        col.addView(textView("Hakunaa", 24f, MainColors.text, bold = true))
+        col.addView(textView("Femilaa", 24f, MainColors.text, bold = true))
 
         col.addView(buildHomeSearchBar())
 
@@ -1598,7 +1600,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(16) }
         }
-        appTexts.addView(textView("Hakunaa", 20f, MainColors.text, bold = true))
+        appTexts.addView(textView("Femilaa", 20f, MainColors.text, bold = true))
         appTexts.addView(textView(
             if (versionName.isNotBlank()) "Version $versionName" else "Version",
             13f, MainColors.secondary
@@ -1657,7 +1659,7 @@ class MainActivity : AppCompatActivity() {
             ProfileRow(R.drawable.ic_main_add_box, "#E1F3E6", Color.parseColor("#137333"),
                 "Request a Tool", null) { openRequestToolMail() },
             ProfileRow(R.drawable.ic_main_share, "#E0F3FD", Color.parseColor("#0288D1"),
-                "Share Hakunaa", null) { shareApp() },
+                "Share Femilaa", null) { shareApp() },
             ProfileRow(R.drawable.ic_main_star, "#FFF3D6", MainColors.star,
                 "Rate us", null) { rateApp() }
         )))
@@ -1806,7 +1808,7 @@ class MainActivity : AppCompatActivity() {
         })
         card.addView(header)
         card.addView(textView(
-            "Choose how Hakunaa looks", 12.5f, MainColors.secondary
+            "Choose how Femilaa looks", 12.5f, MainColors.secondary
         ).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -2046,7 +2048,7 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(Intent.ACTION_SENDTO).apply {
             data = Uri.parse("mailto:")
             putExtra(Intent.EXTRA_EMAIL, arrayOf("black.ix.dev@gmail.com"))
-            putExtra(Intent.EXTRA_SUBJECT, "Hakunaa Tool Request")
+            putExtra(Intent.EXTRA_SUBJECT, "Femilaa Tool Request")
             putExtra(Intent.EXTRA_TEXT, body)
         }
         try {
@@ -2063,15 +2065,15 @@ class MainActivity : AppCompatActivity() {
     private fun shareApp() {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Hakunaa")
+            putExtra(Intent.EXTRA_SUBJECT, "Femilaa")
             putExtra(
                 Intent.EXTRA_TEXT,
-                "Hakunaa — PDF, image and video tools that run 100% on your device. " +
+                "Femilaa — PDF, image and video tools that run 100% on your device. " +
                     "No account needed."
             )
         }
         try {
-            startActivity(Intent.createChooser(send, "Share Hakunaa"))
+            startActivity(Intent.createChooser(send, "Share Femilaa"))
         } catch (_: Throwable) {
             Toast.makeText(this, "No app found to share with", Toast.LENGTH_SHORT).show()
         }
@@ -2095,7 +2097,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val PREFS = "hakunaa_main"
+        private const val PREFS = "femilaa_main"
         private const val KEY_FAVORITES = "favorite_tool_ids"
         private const val KEY_FAVORITES_INIT = "favorite_tool_ids_initialized"
         private const val KEY_THEME = "theme_choice"

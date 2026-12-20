@@ -16,7 +16,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -135,7 +135,7 @@ class ImageEditActivity : AppCompatActivity() {
                     return@Thread
                 }
                 if (ImageCompressor.formatOf(file) == ImageCompressor.Format.HEIC) {
-                    val png = File(cacheDir, "hakunaa_heic_${System.currentTimeMillis()}.png")
+                    val png = File(cacheDir, "femilaa_heic_${System.currentTimeMillis()}.png")
                     if (ImageCompressor.decodeHeicToPng(file, png)) {
                         try { file.delete() } catch (_: Throwable) { }
                         file = png
@@ -272,7 +272,7 @@ class ImageEditActivity : AppCompatActivity() {
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             background = chipBackground(selected = false)
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -293,7 +293,7 @@ class ImageEditActivity : AppCompatActivity() {
                 val selected = i == selectedTool
                 setTextColor(
                     if (selected) getColor(android.R.color.white)
-                    else getColor(R.color.hakunaa_text)
+                    else getColor(R.color.femilaa_text)
                 )
                 background = chipBackground(selected)
                 val lp = LinearLayout.LayoutParams(
@@ -614,7 +614,7 @@ class ImageEditActivity : AppCompatActivity() {
                         else { try { rotated.delete() } catch (_: Throwable) { } }
                     }
                 }
-                val out = File(cacheDir, "hakunaa_edited_${System.currentTimeMillis()}.jpg")
+                val out = File(cacheDir, "femilaa_edited_${System.currentTimeMillis()}.jpg")
                 val ok = ImageCompressor.adjustFull(working, out, params)
                 if (working != input) {
                     try { working.delete() } catch (_: Throwable) { }
@@ -631,7 +631,7 @@ class ImageEditActivity : AppCompatActivity() {
                             this, out, MediaStoreSaver.Kind.IMAGE, out.name,
                             ImageCompressor.formatOf(out).mime
                         )
-                        status.text = if (saved != null) "Done — edited image saved to Pictures/Hakunaa"
+                        status.text = if (saved != null) "Done — edited image saved to Pictures/Femilaa"
                         else "Done, but couldn't save to Pictures — please try again"
                     } else {
                         status.text = "Save failed — try again"

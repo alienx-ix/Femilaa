@@ -3,17 +3,17 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/hakunaa_background"
+    android:background="@color/femilaa_background"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/hakunaa_surface"
+        android:background="@color/femilaa_surface"
         android:elevation="2dp"
         android:title="Video Compress"
-        android:titleTextColor="@color/hakunaa_text"
+        android:titleTextColor="@color/femilaa_text"
         app:navigationIcon="@drawable/ic_arrow_back" />
 
     <ScrollView
@@ -43,7 +43,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="FILE"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -60,7 +60,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/ready"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -83,7 +83,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="WHAT TO DO"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -142,7 +142,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="QUALITY"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -185,7 +185,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
                         android:text="CODEC"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -239,7 +239,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="CONVERT TO"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -298,7 +298,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="ROTATE"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -358,7 +358,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="RESOLUTION"
-                        android:textColor="@color/hakunaa_text_secondary"
+                        android:textColor="@color/femilaa_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -406,7 +406,7 @@
                 android:layout_marginTop="16dp"
                 android:visibility="gone"
                 app:indicatorColor="#EC407A"
-                app:trackColor="@color/hakunaa_progress_track"
+                app:trackColor="@color/femilaa_progress_track"
                 app:trackStopIndicatorSize="0dp" />
 
             <!-- Status -->
@@ -429,7 +429,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ready"
-                        android:textColor="@color/hakunaa_text"
+                        android:textColor="@color/femilaa_text"
                         android:textSize="14sp" />
 
                     <TextView
@@ -437,7 +437,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:textColor="@color/hakunaa_success"
+                        android:textColor="@color/femilaa_success"
                         android:textSize="14sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

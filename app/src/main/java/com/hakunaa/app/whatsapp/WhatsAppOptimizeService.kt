@@ -26,7 +26,7 @@ import androidx.core.app.NotificationCompat
  * runs on FFmpegKit's async thread in WhatsAppOptimizeActivity).
  * Scoped, not reused, because SingleCompressService's tap target is
  * VideoToolsActivity — wrong for WhatsApp; this one taps back to
- * WhatsAppOptimizeActivity. Own channel ("hakunaa_whatsapp_compress")
+ * WhatsAppOptimizeActivity. Own channel ("femilaa_whatsapp_compress")
  * and own notification id (4104 — 4101 Multi, 4102 Single, 4103
  * Video Tools done, so no collision).
  *
@@ -39,7 +39,7 @@ import androidx.core.app.NotificationCompat
 class WhatsAppOptimizeService : Service() {
 
     companion object {
-        const val CHANNEL_ID = "hakunaa_whatsapp_compress"
+        const val CHANNEL_ID = "femilaa_whatsapp_compress"
         const val NOTIF_ID = 4104
         const val EXTRA_TEXT = "text"
         private var instance: WhatsAppOptimizeService? = null
@@ -135,7 +135,7 @@ class WhatsAppOptimizeService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Hakunaa — WhatsApp Optimize")
+            .setContentTitle("Femilaa — WhatsApp Optimize")
             .setContentText(text)
             .setContentIntent(pending)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPending)

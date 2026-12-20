@@ -56,7 +56,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -333,10 +333,10 @@ class VideoToolsActivity : AppCompatActivity() {
         // Dark Mode header (colour only): title + back arrow follow
         // the night-aware text colour, bar follows the surface —
         // never a dark title/arrow on the dark header.
-        toolbar.setBackgroundColor(getColor(R.color.hakunaa_surface))
-        toolbar.setTitleTextColor(getColor(R.color.hakunaa_text))
+        toolbar.setBackgroundColor(getColor(R.color.femilaa_surface))
+        toolbar.setTitleTextColor(getColor(R.color.femilaa_text))
         toolbar.navigationIcon?.mutate()
-            ?.setTint(AppTheme.tint(getColor(R.color.hakunaa_text)))
+            ?.setTint(AppTheme.tint(getColor(R.color.femilaa_text)))
 
         buildMenu()
 
@@ -497,7 +497,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
             }
         }
-        tv.setTextColor(if (selected) AppTheme.text(Color.WHITE) else getColor(R.color.hakunaa_text))
+        tv.setTextColor(if (selected) AppTheme.text(Color.WHITE) else getColor(R.color.femilaa_text))
     }
 
     /** A chip group that wraps into several rows (max 5 chips per
@@ -576,7 +576,7 @@ class VideoToolsActivity : AppCompatActivity() {
             this.text = text
             textSize = 12f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -642,12 +642,12 @@ class VideoToolsActivity : AppCompatActivity() {
             text = title
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val d = TextView(this).apply {
             text = detail
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         }
         texts.addView(t)
         texts.addView(d)
@@ -701,7 +701,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = label
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val valView = TextView(this).apply {
@@ -892,7 +892,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 pickVideoThen { showRotateScreen() }
             },
             Tool("Video to Audio", "Video to MP3", VideoIconView.Kind.AUDIO,
-                "• Pull the audio out of a video\n• MP3, M4A, WAV, OGG, FLAC\n• Saved to Music/Hakunaa") {
+                "• Pull the audio out of a video\n• MP3, M4A, WAV, OGG, FLAC\n• Saved to Music/Femilaa") {
                 resetAudioDefaults()
                 pickVideoThen { showAudioScreen() }
             },
@@ -970,7 +970,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = tool.name
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             maxLines = 1
             TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
@@ -986,7 +986,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val sub = TextView(this).apply {
             text = tool.subtitle
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             includeFontPadding = false
             layoutParams = LinearLayout.LayoutParams(
@@ -1049,7 +1049,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = tool.name
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1060,7 +1060,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val explain = TextView(this).apply {
             text = tool.explain
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.START
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1148,7 +1148,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeaveVideo { dismissToolOverlay() } }
         }
@@ -1156,7 +1156,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = title
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -1215,7 +1215,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "✕"
             textSize = 22f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding(dp(4), dp(4), dp(16), dp(4))
             setOnClickListener { attemptLeaveVideo { dismissToolOverlay() } }
         }
@@ -1223,7 +1223,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = title
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(close)
@@ -1526,7 +1526,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Leave this tool?"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1538,7 +1538,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val msg = TextView(this).apply {
             text = "Your work will be discarded."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1675,7 +1675,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = inputName
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val p = probeInfo
         val details = StringBuilder(FileUtils.formatSize(inputSize))
@@ -1687,7 +1687,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val info = TextView(this).apply {
             text = details.toString()
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         }
         card.addView(name)
         card.addView(info)
@@ -1721,7 +1721,7 @@ class VideoToolsActivity : AppCompatActivity() {
         }
         inputUri?.let { preview.setVideoURI(it) }
         // In-app playback (user 2026-11-24): tap toggles play /
-        // pause inside Hakunaa — no external app, no error dialog.
+        // pause inside Femilaa — no external app, no error dialog.
         preview.onPrepared = {
             try {
                 preview.seekTo(1000)
@@ -1747,7 +1747,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = inputName
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -1761,7 +1761,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val meta = TextView(this).apply {
             text = details.toString()
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1770,7 +1770,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val hint = TextView(this).apply {
             text = "Tap preview to open"
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1803,7 +1803,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val status = TextView(this).apply {
             text = "Ready"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1811,7 +1811,7 @@ class VideoToolsActivity : AppCompatActivity() {
         }
         val result = TextView(this).apply {
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_success))
+            setTextColor(getColor(R.color.femilaa_success))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1917,7 +1917,7 @@ class VideoToolsActivity : AppCompatActivity() {
             cardElevation = 8f * density
             strokeWidth = (1 * density).toInt().coerceAtLeast(1)
             strokeColor = com.hakunaa.app.core.AppTheme.liteBorder()
-            setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(getColor(R.color.femilaa_surface))
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1935,7 +1935,7 @@ class VideoToolsActivity : AppCompatActivity() {
             setTextColor(AppTheme.text(Color.WHITE))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(getColor(R.color.hakunaa_success))
+                setColor(getColor(R.color.femilaa_success))
             }
             layoutParams = LinearLayout.LayoutParams(
                 (48 * density).toInt(), (48 * density).toInt()
@@ -1945,7 +1945,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Saved"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (16 * density).toInt(), 0, 0)
         }
@@ -1956,7 +1956,7 @@ class VideoToolsActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(getColor(R.color.hakunaa_outline))
+                setColor(getColor(R.color.femilaa_outline))
                 cornerRadius = 12f * density
             }
             clipToOutline = true
@@ -1967,14 +1967,14 @@ class VideoToolsActivity : AppCompatActivity() {
             text = displayName ?: outFile.name
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (12 * density).toInt(), 0, 0)
         }
         val details = TextView(this).apply {
             text = "$location  •  ${FileUtils.formatSize(outFile.length())}  •  $formatLabel"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (4 * density).toInt(), 0, 0)
         }
@@ -2054,8 +2054,8 @@ class VideoToolsActivity : AppCompatActivity() {
 
     // v0.1.250: saved files must get a CLEAN name, not the internal
     // temp name. saveVideoAndShow used outFile.name — the cache temp
-    // file is named hakunaa_smart_720p_1796276619264.mp4, so the saved
-    // file in Movies/Hakunaa got that ugly name and the Files tab
+    // file is named femilaa_smart_720p_1796276619264.mp4, so the saved
+    // file in Movies/Femilaa got that ugly name and the Files tab
     // showed it (user 2026-12-03: "edhumyae ila. Worst"). Clean name
     // = original video name + "_compressed" + extension (same pattern
     // as Multi's multiOutputName). Falls back to the readable part of
@@ -2066,13 +2066,13 @@ class VideoToolsActivity : AppCompatActivity() {
             .replace(Regex("[^A-Za-z0-9._-]+"), "_")
             .takeIf { it.isNotEmpty() }
         if (base != null) return "${base}_compressed.$ext"
-        val readable = outFile.name.removePrefix("hakunaa_")
+        val readable = outFile.name.removePrefix("femilaa_")
             .substringBeforeLast(".")
             .replace(Regex("_?\\d{10,}.*$"), "").trim('_')
             .replace("_", " ")
             .takeIf { it.isNotBlank() }
         if (readable != null) return "$readable.$ext"
-        return "Hakunaa_${System.currentTimeMillis()}.$ext"
+        return "Femilaa_${System.currentTimeMillis()}.$ext"
     }
 
     private fun saveVideoAndShow(
@@ -2100,10 +2100,10 @@ class VideoToolsActivity : AppCompatActivity() {
         saveInFlight = true
         val displayName = cleanSaveName(outFile)
         val location = when (kind) {
-            MediaStoreSaver.Kind.VIDEO -> "Movies/Hakunaa"
-            MediaStoreSaver.Kind.AUDIO -> "Music/Hakunaa"
-            MediaStoreSaver.Kind.IMAGE -> "Pictures/Hakunaa"
-            else -> "Hakunaa"
+            MediaStoreSaver.Kind.VIDEO -> "Movies/Femilaa"
+            MediaStoreSaver.Kind.AUDIO -> "Music/Femilaa"
+            MediaStoreSaver.Kind.IMAGE -> "Pictures/Femilaa"
+            else -> "Femilaa"
         }
         // V-H6: MediaStoreSaver.save streams the WHOLE file — on
         // the main thread a multi-hundred-MB result froze the UI
@@ -2370,7 +2370,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "How Smart works"
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         val howSteps = listOf(
             "Smart tries different settings on your video",
@@ -2402,7 +2402,7 @@ class VideoToolsActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 text = step
                 textSize = 14f
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 layoutParams = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 )
@@ -2426,7 +2426,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val priorityHint = TextView(this).apply {
             text = "Smart will select the best result for you."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2487,8 +2487,8 @@ class VideoToolsActivity : AppCompatActivity() {
             // onSaveResult the status stayed "Saving…" forever
             // after the Saved dialog (and a failed save left no
             // status at all, only a toast).
-            saveVideoAndShow(sel.file, "Movies/Hakunaa", "MP4", "video/mp4") { savedOk ->
-                pv.status.text = if (savedOk) "Done — saved to Movies/Hakunaa"
+            saveVideoAndShow(sel.file, "Movies/Femilaa", "MP4", "video/mp4") { savedOk ->
+                pv.status.text = if (savedOk) "Done — saved to Movies/Femilaa"
                 else "Done, but couldn't save"
             }
         }.apply {
@@ -2643,7 +2643,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "H.265 may not play everywhere"
             textSize = 19f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2653,7 +2653,7 @@ class VideoToolsActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             text = "H.265 makes smaller files, but some phones can't play H.265 videos.\n\nIf you're not sure about this, use H.264 — it works on every phone."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2688,7 +2688,7 @@ class VideoToolsActivity : AppCompatActivity() {
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 12f * resources.displayMetrics.density
@@ -2916,7 +2916,7 @@ class VideoToolsActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 text = "•  $line"
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2973,13 +2973,13 @@ class VideoToolsActivity : AppCompatActivity() {
             text = titleText
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
         }
         val status = TextView(this).apply {
             text = statusText
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -3061,7 +3061,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // no status write, no done notification).
         val runGen = singleRunGeneration
         resultBox.removeAllViews()
-        val out = File(cacheDir, "hakunaa_quick_${System.currentTimeMillis()}.mp4")
+        val out = File(cacheDir, "femilaa_quick_${System.currentTimeMillis()}.mp4")
         // v0.1.248 (user 2026-12-02 19:13 IST): Cancel button in
         // the Quick popup — same pattern as Convert (v0.1.199) and
         // Advanced (v0.1.236). Stops the encode + closes the popup;
@@ -3250,7 +3250,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "${FileUtils.formatSize(inputSize)}  →  ${FileUtils.formatSize(after)}"
             textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
         }
         val saved = TextView(this).apply {
@@ -3259,7 +3259,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 setTextColor(AppTheme.text(Color.parseColor("#D32F2F")))
             } else {
                 text = FileUtils.savedPercent(inputSize, after)
-                setTextColor(getColor(R.color.hakunaa_success))
+                setTextColor(getColor(R.color.femilaa_success))
             }
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -3272,7 +3272,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val detail = TextView(this).apply {
             text = "CRF ${if (effectiveCrf > 0) effectiveCrf else quickCrf}  •  ${quickCodec.name}  •  ${quickRes.label}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -3310,7 +3310,7 @@ class VideoToolsActivity : AppCompatActivity() {
                     .apply { marginEnd = dp(6) }
             }
             val saveBtn = popupPillButton("Save", true) {
-                saveVideoAndShow(out, "Movies/Hakunaa", "MP4", "video/mp4")
+                saveVideoAndShow(out, "Movies/Femilaa", "MP4", "video/mp4")
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
                     .apply { marginStart = dp(6) }
@@ -3375,12 +3375,12 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Smart Compressing…"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         val smartStatus = TextView(this).apply {
             text = "Starting…"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3642,7 +3642,7 @@ class VideoToolsActivity : AppCompatActivity() {
             smartStatus.text = "Making $label version… (${index + 1}/${specs.size})"
             smartBar.progress = 0
             smartPct.text = "0%"
-            val out = File(cacheDir, "hakunaa_smart_${label}_${System.currentTimeMillis()}.mp4")
+            val out = File(cacheDir, "femilaa_smart_${label}_${System.currentTimeMillis()}.mp4")
             // (audit M-V5): "medium", like Quick / Advanced — NOT
             // Presets.VIDEO_PRESET ("fast"). "fast" made an
             // already-compressed video BIGGER (11.7 MB → 12.0 MB,
@@ -3743,7 +3743,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 text = "${r.label}  •  ${FileUtils.formatSize(r.size)}"
                 textSize = 15f
                 setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             top.addView(label)
@@ -3767,7 +3767,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 // size is unknown — so it is never negative here.
                 text = "${r.savedPct}% smaller"
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_success))
+                setTextColor(getColor(R.color.femilaa_success))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val play = popupPillButton("▶ Play", false) {
@@ -3854,7 +3854,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = title
             textSize = 12f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3869,7 +3869,7 @@ class VideoToolsActivity : AppCompatActivity() {
             this.text = text
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4015,12 +4015,12 @@ class VideoToolsActivity : AppCompatActivity() {
             // Label + subtitle are soft (subPink on pink, grey on
             // white); the value is the hero (white on pink, dark
             // on white).
-            crfTitle.setTextColor(if (advUseBitrate) getColor(R.color.hakunaa_text_secondary) else AppTheme.text(subPink))
-            crfValue.setTextColor(if (advUseBitrate) getColor(R.color.hakunaa_text) else AppTheme.text(onPink))
-            crfSub.setTextColor(if (advUseBitrate) getColor(R.color.hakunaa_text_secondary) else AppTheme.text(subPink))
-            brTitle.setTextColor(if (advUseBitrate) AppTheme.text(subPink) else getColor(R.color.hakunaa_text_secondary))
-            brValue.setTextColor(if (advUseBitrate) AppTheme.text(onPink) else getColor(R.color.hakunaa_text))
-            brSub.setTextColor(if (advUseBitrate) AppTheme.text(subPink) else getColor(R.color.hakunaa_text_secondary))
+            crfTitle.setTextColor(if (advUseBitrate) getColor(R.color.femilaa_text_secondary) else AppTheme.text(subPink))
+            crfValue.setTextColor(if (advUseBitrate) getColor(R.color.femilaa_text) else AppTheme.text(onPink))
+            crfSub.setTextColor(if (advUseBitrate) getColor(R.color.femilaa_text_secondary) else AppTheme.text(subPink))
+            brTitle.setTextColor(if (advUseBitrate) AppTheme.text(subPink) else getColor(R.color.femilaa_text_secondary))
+            brValue.setTextColor(if (advUseBitrate) AppTheme.text(onPink) else getColor(R.color.femilaa_text))
+            brSub.setTextColor(if (advUseBitrate) AppTheme.text(subPink) else getColor(R.color.femilaa_text_secondary))
             crfValue.text = advCrf.toString()
             // v0.1.213: "- Mbps" until the user enters a bitrate.
             brValue.text = if (advBitrateEntered) "${formatMbps(advBitrateMbps)} Mbps" else "- Mbps"
@@ -4258,12 +4258,12 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "CRF"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         card.addView(TextView(this).apply {
             text = "Lower = better quality, bigger file. Higher = smaller file, lower quality."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4303,7 +4303,7 @@ class VideoToolsActivity : AppCompatActivity() {
                     setStroke(dp(1), com.hakunaa.app.core.AppTheme.liteBorder())
                     setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                 }
-                row.setTextColor(getColor(R.color.hakunaa_text))
+                row.setTextColor(getColor(R.color.femilaa_text))
             }
             row.setOnClickListener {
                 advCrf = v
@@ -4396,12 +4396,12 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Resolution"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         card.addView(TextView(this).apply {
             text = "Smaller resolution = smaller file. Original keeps the video's own size."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4441,7 +4441,7 @@ class VideoToolsActivity : AppCompatActivity() {
                     setStroke(dp(1), com.hakunaa.app.core.AppTheme.liteBorder())
                     setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                 }
-                row.setTextColor(getColor(R.color.hakunaa_text))
+                row.setTextColor(getColor(R.color.femilaa_text))
             }
             row.setOnClickListener {
                 val pickedH = label.removeSuffix("p").toIntOrNull() ?: 0
@@ -4530,13 +4530,13 @@ class VideoToolsActivity : AppCompatActivity() {
             text = title
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         if (description != null) {
             card.addView(TextView(this).apply {
                 text = description
                 textSize = 14f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4580,7 +4580,7 @@ class VideoToolsActivity : AppCompatActivity() {
             val infoText = TextView(this).apply {
                 textSize = 13f
                 gravity = Gravity.CENTER
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             }
             infoBox.addView(infoText)
 
@@ -4602,7 +4602,7 @@ class VideoToolsActivity : AppCompatActivity() {
                             setStroke(dp(1), com.hakunaa.app.core.AppTheme.liteBorder())
                             setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                         }
-                        row.setTextColor(getColor(R.color.hakunaa_text))
+                        row.setTextColor(getColor(R.color.femilaa_text))
                     }
                 }
                 infoText.text = descriptions?.getOrNull(currentSelected) ?: ""
@@ -4723,7 +4723,7 @@ class VideoToolsActivity : AppCompatActivity() {
                         setStroke(dp(1), com.hakunaa.app.core.AppTheme.liteBorder())
                         setStroke(dp(1), AppTheme.border(Color.parseColor("#CFD8DC")))
                     }
-                    row.setTextColor(getColor(R.color.hakunaa_text))
+                    row.setTextColor(getColor(R.color.femilaa_text))
                 }
                 row.setOnClickListener {
                     onPick(i)
@@ -4736,7 +4736,7 @@ class VideoToolsActivity : AppCompatActivity() {
                         text = desc
                         textSize = 13f
                         gravity = Gravity.CENTER
-                        setTextColor(getColor(R.color.hakunaa_text_secondary))
+                        setTextColor(getColor(R.color.femilaa_text_secondary))
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4821,12 +4821,12 @@ class VideoToolsActivity : AppCompatActivity() {
             text = title
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         card.addView(TextView(this).apply {
             text = message
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4858,7 +4858,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = value
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val box = LinearLayout(this).apply {
@@ -4877,7 +4877,7 @@ class VideoToolsActivity : AppCompatActivity() {
         box.addView(TextView(this).apply {
             text = label
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         })
         val valueRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4953,7 +4953,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Bitrate"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         card.addView(TextView(this).apply {
             text = if (originalMbps > 0) {
@@ -4963,7 +4963,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 "Original bitrate unknown — try 1–5 Mbps for a smaller file."
             }
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4989,7 +4989,7 @@ class VideoToolsActivity : AppCompatActivity() {
             // TYPE_NUMBER_FLAG_DECIMAL lets the user type decimals.
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             textSize = 16f
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             background = inputBoxBackground()
             setPadding(dp(12), dp(12), dp(12), dp(12))
             layoutParams = LinearLayout.LayoutParams(
@@ -5001,7 +5001,7 @@ class VideoToolsActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             text = "Mbps"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -5036,7 +5036,7 @@ class VideoToolsActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             text = "Two-pass: ~5–10% better quality at the same size, but takes about twice as long."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -5156,7 +5156,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "${FileUtils.formatSize(inputSize)}  →  ${FileUtils.formatSize(after)}"
             textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
         }
         val saved = TextView(this).apply {
@@ -5165,7 +5165,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 setTextColor(AppTheme.text(Color.parseColor("#D32F2F")))
             } else {
                 text = FileUtils.savedPercent(inputSize, after)
-                setTextColor(getColor(R.color.hakunaa_success))
+                setTextColor(getColor(R.color.femilaa_success))
             }
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -5179,7 +5179,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val detail = TextView(this).apply {
             text = "$modeText  •  ${advCodec.name}  •  ${advRes.label}  •  ${ext.uppercase()}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -5235,7 +5235,7 @@ class VideoToolsActivity : AppCompatActivity() {
                     .apply { marginEnd = dp(6) }
             }
             val saveBtn = popupPillButton("Save", true) {
-                saveVideoAndShow(out, "Movies/Hakunaa", ext.uppercase(), mime)
+                saveVideoAndShow(out, "Movies/Femilaa", ext.uppercase(), mime)
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
                     .apply { marginStart = dp(6) }
@@ -5369,12 +5369,12 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Compressing…"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         progCard.addView(TextView(this).apply {
             text = "$modeText  •  ${advCodec.name}  •  ${advRes.label}  •  ${advFormat.uppercase()}"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -5441,7 +5441,7 @@ class VideoToolsActivity : AppCompatActivity() {
             advDenoise, advSharpen, advAudioFormat, advAudioChannels
         )
         val ext = advFormat.lowercase()
-        val out = File(cacheDir, "hakunaa_adv_${System.currentTimeMillis()}.$ext")
+        val out = File(cacheDir, "femilaa_adv_${System.currentTimeMillis()}.$ext")
         VideoToolsEngine.advanced(
             input.absolutePath, out.absolutePath, opts, cacheDir,
             { p ->
@@ -5583,7 +5583,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = inputName
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -5597,7 +5597,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val meta = TextView(this).apply {
             text = details.toString()
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -5687,12 +5687,12 @@ class VideoToolsActivity : AppCompatActivity() {
             text = convertFormat.label
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val detailsText = TextView(this).apply {
             text = convertFormat.details
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -5770,7 +5770,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // fails; a new run clears it (see runConvert).
         val convertStatus = TextView(this).apply {
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -5798,7 +5798,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // mid-convert, onDone must do nothing.
         val runGen = singleRunGeneration
         val fmt = convertFormat
-        val out = File(cacheDir, "hakunaa_convert_${System.currentTimeMillis()}.${fmt.extension}")
+        val out = File(cacheDir, "femilaa_convert_${System.currentTimeMillis()}.${fmt.extension}")
         // v0.1.199: Convert ONLY gets a Cancel button (user
         // 2026-11-27). Tapping it stops the FFmpeg session and the
         // dialog; onDone then returns silently (not a failure).
@@ -5917,7 +5917,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "${FileUtils.formatSize(inputSize)}  →  ${FileUtils.formatSize(after)}"
             textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
         }
         val saved = TextView(this).apply {
@@ -5926,7 +5926,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 setTextColor(AppTheme.text(Color.parseColor("#D32F2F")))
             } else {
                 text = FileUtils.savedPercent(inputSize, after)
-                setTextColor(getColor(R.color.hakunaa_success))
+                setTextColor(getColor(R.color.femilaa_success))
             }
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -5941,7 +5941,7 @@ class VideoToolsActivity : AppCompatActivity() {
             // hardcodes fps=12,scale=480) — label the real 480p.
             text = "${fmt.label}  •  ${if (fmt.isGif) "480p" else convertRes.label}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -5980,9 +5980,9 @@ class VideoToolsActivity : AppCompatActivity() {
             }
             val saveBtn = popupPillButton("Save", true) {
                 if (fmt.isGif) {
-                    saveVideoAndShow(out, "Pictures/Hakunaa", "GIF", fmt.mime, MediaStoreSaver.Kind.IMAGE)
+                    saveVideoAndShow(out, "Pictures/Femilaa", "GIF", fmt.mime, MediaStoreSaver.Kind.IMAGE)
                 } else {
-                    saveVideoAndShow(out, "Movies/Hakunaa", fmt.label, fmt.mime)
+                    saveVideoAndShow(out, "Movies/Femilaa", fmt.label, fmt.mime)
                 }
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
@@ -6040,7 +6040,7 @@ class VideoToolsActivity : AppCompatActivity() {
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val d = resources.displayMetrics.density
-            val col = if (selected) pinkDark else getColor(R.color.hakunaa_text)
+            val col = if (selected) pinkDark else getColor(R.color.femilaa_text)
             val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = AppTheme.tint(col)
                 style = Paint.Style.STROKE
@@ -6253,7 +6253,7 @@ class VideoToolsActivity : AppCompatActivity() {
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -6266,7 +6266,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // fails; a new run clears it (see runRotate).
         val rotateStatus = TextView(this).apply {
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -6360,7 +6360,7 @@ class VideoToolsActivity : AppCompatActivity() {
                     }
                 }
                 glyph.setSelectedState(sel)
-                lab.setTextColor(if (sel) AppTheme.text(pinkDark) else getColor(R.color.hakunaa_text))
+                lab.setTextColor(if (sel) AppTheme.text(pinkDark) else getColor(R.color.femilaa_text))
             }
         }
         fun refreshRotateUI() {
@@ -6452,20 +6452,20 @@ class VideoToolsActivity : AppCompatActivity() {
         fineEnds.addView(TextView(this).apply {
             text = "-45 deg"
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         fineEnds.addView(TextView(this).apply {
             text = "+45 deg"
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         })
         content.addView(fineEnds)
         val hint = TextView(this).apply {
             text = "Tap a button to rotate  |  Slide to fine-tune"
             textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -6556,7 +6556,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // V-H1: capture the run generation — if the user leaves
         // mid-rotate, onDone must do nothing.
         val runGen = singleRunGeneration
-        val out = File(cacheDir, "hakunaa_rotate_${System.currentTimeMillis()}.mp4")
+        val out = File(cacheDir, "femilaa_rotate_${System.currentTimeMillis()}.mp4")
         val label = rotateTransformLabel()
         // v0.1.248 (user 2026-12-02 19:13 IST): Cancel button in
         // the Rotate popup — same pattern as Convert (v0.1.199) and
@@ -6715,7 +6715,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "${FileUtils.formatSize(inputSize)}  →  ${FileUtils.formatSize(after)}"
             textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         val detail = TextView(this).apply {
             if (isBigger) {
@@ -6724,7 +6724,7 @@ class VideoToolsActivity : AppCompatActivity() {
             } else {
                 val saved = FileUtils.savedPercent(inputSize, after)
                 text = "${rotateTransformLabel()}  •  $saved saved"
-                setTextColor(getColor(R.color.hakunaa_success))
+                setTextColor(getColor(R.color.femilaa_success))
             }
             textSize = 13f
             layoutParams = LinearLayout.LayoutParams(
@@ -6752,7 +6752,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // (audit M-V1): no Save for a bigger file — Back only.
         if (!isBigger) {
             val saveBtn = actionButton("Save") {
-                saveVideoAndShow(out, "Movies/Hakunaa", "MP4", "video/mp4")
+                saveVideoAndShow(out, "Movies/Femilaa", "MP4", "video/mp4")
             }
             content.addView(saveBtn)
         }
@@ -6775,7 +6775,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val note = TextView(this).apply {
             text = "MP3 plays everywhere. FLAC and WAV are lossless (bigger files)."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -6801,7 +6801,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // 2026-12-02 18:47 IST: notification in ALL tools).
         showSingleCompressNotification("Extracting audio…")
         val fmt = audioFormat
-        val out = File(cacheDir, "hakunaa_audio_${System.currentTimeMillis()}.${fmt.extension}")
+        val out = File(cacheDir, "femilaa_audio_${System.currentTimeMillis()}.${fmt.extension}")
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-extract, onDone must do nothing (no result
         // screen popping back over the menu).
@@ -6888,14 +6888,14 @@ class VideoToolsActivity : AppCompatActivity() {
             text = cleanSaveName(out)
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val meta = TextView(this).apply {
             text = "${fmt.label}  •  ${FileUtils.formatSize(out.length())}  •  ${formatDuration(durationMs)}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -6957,13 +6957,13 @@ class VideoToolsActivity : AppCompatActivity() {
             text = formatClock(0L)
             textSize = 13f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val tvTotal = TextView(this).apply {
             text = formatClock(durationMs)
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         }
         timeRow.addView(tvCur)
         timeRow.addView(tvTotal)
@@ -6974,7 +6974,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val note = TextView(this).apply {
             text = "Preview the audio, then press Save."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -7066,7 +7066,7 @@ class VideoToolsActivity : AppCompatActivity() {
         }
         content.addView(backBtn)
         val saveBtn = actionButton("Save") {
-            saveVideoAndShow(out, "Music/Hakunaa", fmt.label, fmt.mime, MediaStoreSaver.Kind.AUDIO)
+            saveVideoAndShow(out, "Music/Femilaa", fmt.label, fmt.mime, MediaStoreSaver.Kind.AUDIO)
         }
         content.addView(saveBtn)
     }
@@ -7154,7 +7154,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 textSize = 13f
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(24).toFloat()
@@ -7236,7 +7236,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Start  00:00"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val tvClip = TextView(this).apply {
@@ -7251,7 +7251,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "End  ${formatClock(durationMs)}"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -7366,7 +7366,7 @@ class VideoToolsActivity : AppCompatActivity() {
             try {
                 val input = inputFile
                 if (input != null && durationMs > 0) {
-                    val thumbDir = File(cacheDir, "hakunaa_trim_${System.currentTimeMillis()}").apply { mkdirs() }
+                    val thumbDir = File(cacheDir, "femilaa_trim_${System.currentTimeMillis()}").apply { mkdirs() }
                     VideoToolsEngine.extractThumbnails(input.absolutePath, thumbDir, 8, durationMs) { files ->
                         runOnUiThread {
                             try {
@@ -7444,7 +7444,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // switched apps, could be killed mid-cut with no signal.
         // Same protection as the other tools now.
         showSingleCompressNotification("Cutting clip…")
-        val out = File(cacheDir, "hakunaa_cut_${System.currentTimeMillis()}.mp4")
+        val out = File(cacheDir, "femilaa_cut_${System.currentTimeMillis()}.mp4")
         val durationMs = probeInfo?.durationMs ?: 0L
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-cut, onDone must not open the result screen
@@ -7475,7 +7475,7 @@ class VideoToolsActivity : AppCompatActivity() {
                         // v0.1.260 (audit H3, user 2026-12-04 11:46 IST:
                         // "cutter la, auto save not allow... professional
                         // preview and save"): Cut used to save straight
-                        // to Movies/Hakunaa with no preview and no Save
+                        // to Movies/Femilaa with no preview and no Save
                         // tap — the one video tool breaking the
                         // preview-first / save-only-on-Save-tap rule.
                         // Now it opens a result screen first, like
@@ -7549,13 +7549,13 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Cut clip  •  ${formatClock(cutEndMs - cutStartMs)}"
             textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
         }
         val detail = TextView(this).apply {
             text = "${FileUtils.formatSize(after)}  •  ${formatClock(cutStartMs)} – ${formatClock(cutEndMs)}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -7581,7 +7581,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 .apply { marginEnd = dp(6) }
         }
         val saveBtn = popupPillButton("Save", true) {
-            saveVideoAndShow(out, "Movies/Hakunaa", "MP4", "video/mp4")
+            saveVideoAndShow(out, "Movies/Femilaa", "MP4", "video/mp4")
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
                 .apply { marginStart = dp(6) }
@@ -7637,7 +7637,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Frame at ${formatClock(thumbFrameMs)}"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -7706,14 +7706,14 @@ class VideoToolsActivity : AppCompatActivity() {
                 textSize = 15f
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 setPadding(0, dp(4), 0, 0)
             })
             col.addView(TextView(this).apply {
                 text = sub
                 textSize = 12f
                 gravity = Gravity.CENTER
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             })
             card.addView(col)
             if (isNew) {
@@ -7726,7 +7726,7 @@ class VideoToolsActivity : AppCompatActivity() {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
                         cornerRadius = dp(9).toFloat()
-                        setColor(getColor(R.color.hakunaa_success))
+                        setColor(getColor(R.color.femilaa_success))
                     }
                     setPadding(dp(7), dp(3), dp(7), dp(3))
                     layoutParams = FrameLayout.LayoutParams(
@@ -7773,7 +7773,7 @@ class VideoToolsActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(getColor(R.color.hakunaa_outline))
+                setColor(getColor(R.color.femilaa_outline))
                 cornerRadius = dp(12).toFloat()
             }
             clipToOutline = true
@@ -7825,7 +7825,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 Thread {
                     try {
                         val picked = FileUtils.copyUriToCache(
-                            this, uri, "hakunaa_cover_pick_${System.currentTimeMillis()}.jpg"
+                            this, uri, "femilaa_cover_pick_${System.currentTimeMillis()}.jpg"
                         )
                         if (picked == null) {
                             runOnUiThread { toast("Could not read that photo") }
@@ -7839,7 +7839,7 @@ class VideoToolsActivity : AppCompatActivity() {
                             val bmp = BitmapFactory.decodeFile(picked.absolutePath)
                             if (bmp != null) {
                                 val longEdge = Math.max(bmp.width, bmp.height)
-                                val out = File(cacheDir, "hakunaa_cover_scaled_${System.currentTimeMillis()}.jpg")
+                                val out = File(cacheDir, "femilaa_cover_scaled_${System.currentTimeMillis()}.jpg")
                                 if (longEdge <= maxEdge) {
                                     java.io.FileOutputStream(out).use {
                                         bmp.compress(Bitmap.CompressFormat.JPEG, 90, it)
@@ -7908,11 +7908,11 @@ class VideoToolsActivity : AppCompatActivity() {
         singleRunActive = true
         // (v0.1.277 L-2): Capture had NO running notification —
         // same protection as Cutter / Attach now (hidden in onDone
-        // below, in every path; same 4102 / "hakunaa_compress"
+        // below, in every path; same 4102 / "femilaa_compress"
         // channel via showSingleCompressNotification).
         showSingleCompressNotification("Capturing frame…")
         pv.status.text = "Capturing frame at ${formatClock(thumbFrameMs)}…"
-        val frame = File(cacheDir, "hakunaa_frame_${System.currentTimeMillis()}.jpg")
+        val frame = File(cacheDir, "femilaa_frame_${System.currentTimeMillis()}.jpg")
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-capture, onDone must not set thumbFrameFile
         // (a discarded run's frame must not be reused later).
@@ -7968,10 +7968,10 @@ class VideoToolsActivity : AppCompatActivity() {
         // V-H5: Attach had NO running notification and NO
         // foreground service — same protection as the other tools.
         showSingleCompressNotification("Setting cover…")
-        val out = File(cacheDir, "hakunaa_cover_${System.currentTimeMillis()}.mp4")
+        val out = File(cacheDir, "femilaa_cover_${System.currentTimeMillis()}.mp4")
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-save, onDone must NOT save the discarded
-        // cover (saveVideoAndShow publishes to Movies/Hakunaa).
+        // cover (saveVideoAndShow publishes to Movies/Femilaa).
         val runGen = singleRunGeneration
         VideoToolsEngine.attachCover(
             input.absolutePath, cover.absolutePath, out.absolutePath
@@ -7995,14 +7995,14 @@ class VideoToolsActivity : AppCompatActivity() {
                     // are set ONLY inside the save callback below —
                     // saveVideoAndShow can still fail, and a
                     // premature "Done — saved" would be false.
-                    saveVideoAndShow(out, "Movies/Hakunaa", "MP4", "video/mp4", thumbBitmap = thumbBmp) { savedOk ->
+                    saveVideoAndShow(out, "Movies/Femilaa", "MP4", "video/mp4", thumbBitmap = thumbBmp) { savedOk ->
                         if (savedOk) {
-                            pv.status.text = "Done — saved to Movies/Hakunaa"
+                            pv.status.text = "Done — saved to Movies/Femilaa"
                             // v0.1.199: the result line is GONE in the fixed
                             // Thumbnail layout until a cover is set.
                             pv.result.visibility = View.VISIBLE
                             pv.result.text = "Cover set: ${FileUtils.formatSize(out.length())}"
-                            notifyEncodeDoneIfBackground("Cover set", "Saved to Movies/Hakunaa")
+                            notifyEncodeDoneIfBackground("Cover set", "Saved to Movies/Femilaa")
                         } else {
                             pv.status.text = "Done, but couldn't save"
                         }
@@ -8079,7 +8079,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val previewBox = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(getColor(R.color.hakunaa_outline))
+                setColor(getColor(R.color.femilaa_outline))
                 cornerRadius = dp(12).toFloat()
             }
             clipToOutline = true
@@ -8112,13 +8112,13 @@ class VideoToolsActivity : AppCompatActivity() {
         outputLeft.addView(TextView(this).apply {
             text = "Output"
             textSize = 12f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         })
         val outputValue = TextView(this).apply {
             text = if (vw > 0 && vh > 0) "$vw × $vh" else "—"
             textSize = 20f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         }
         outputLeft.addView(outputValue)
         outputRow.addView(outputLeft)
@@ -8195,7 +8195,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Drag the frame to move  |  Drag a corner to resize"
             textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -8212,7 +8212,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 val duration = probeInfo?.durationMs ?: 0L
                 if (input != null && duration > 0) {
                     val frameFile = File(
-                        cacheDir, "hakunaa_crop_frame_${System.currentTimeMillis()}.jpg"
+                        cacheDir, "femilaa_crop_frame_${System.currentTimeMillis()}.jpg"
                     )
                     VideoToolsEngine.extractFrame(
                         input.absolutePath, frameFile.absolutePath, duration / 4
@@ -8320,10 +8320,10 @@ class VideoToolsActivity : AppCompatActivity() {
         // v0.1.245: notification during Crop (user 2026-12-02
         // 18:47 IST: notification in ALL tools).
         showSingleCompressNotification("Cropping video…")
-        val out = File(cacheDir, "hakunaa_crop_${System.currentTimeMillis()}.mp4")
+        val out = File(cacheDir, "femilaa_crop_${System.currentTimeMillis()}.mp4")
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-crop, onDone must NOT save the discarded
-        // crop (saveVideoAndShow publishes to Movies/Hakunaa).
+        // crop (saveVideoAndShow publishes to Movies/Femilaa).
         val runGen = singleRunGeneration
         VideoToolsEngine.crop(
             input.absolutePath, out.absolutePath, r[2], r[3], r[0], r[1],
@@ -8349,11 +8349,11 @@ class VideoToolsActivity : AppCompatActivity() {
                         // set ONLY inside the save callback below —
                         // saveVideoAndShow can still fail, and a
                         // premature "Done — saved" would be false.
-                        saveVideoAndShow(out, "Movies/Hakunaa", "MP4", "video/mp4") { savedOk ->
+                        saveVideoAndShow(out, "Movies/Femilaa", "MP4", "video/mp4") { savedOk ->
                             if (savedOk) {
-                                pv.status.text = "Done — saved to Movies/Hakunaa"
+                                pv.status.text = "Done — saved to Movies/Femilaa"
                                 pv.result.text = "Cropped: ${FileUtils.formatSize(out.length())}"
-                                notifyEncodeDoneIfBackground("Crop complete", "Saved to Movies/Hakunaa")
+                                notifyEncodeDoneIfBackground("Crop complete", "Saved to Movies/Femilaa")
                             } else {
                                 pv.status.text = "Done, but couldn't save"
                             }
@@ -8762,7 +8762,7 @@ class VideoToolsActivity : AppCompatActivity() {
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(dp(6), dp(4), dp(6), dp(4))
             isClickable = true
             isFocusable = true
@@ -8779,7 +8779,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = multiCountText()
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -8874,7 +8874,7 @@ class VideoToolsActivity : AppCompatActivity() {
             box.addView(TextView(this).apply {
                 text = "No videos yet — tap “Add more videos” to pick some."
                 textSize = 14f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 gravity = Gravity.CENTER
                 setPadding(dp(12), dp(24), dp(12), dp(24))
             })
@@ -8900,14 +8900,14 @@ class VideoToolsActivity : AppCompatActivity() {
             text = item.name
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val metaText = TextView(this).apply {
             text = multiMetaLine(item)
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -8966,7 +8966,7 @@ class VideoToolsActivity : AppCompatActivity() {
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { topMargin = dp(8) }
             isClickable = true
             isFocusable = true
@@ -9122,7 +9122,7 @@ class VideoToolsActivity : AppCompatActivity() {
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -9213,7 +9213,7 @@ class VideoToolsActivity : AppCompatActivity() {
             brow.addView(TextView(this).apply {
                 text = b
                 textSize = 14f
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -9313,7 +9313,7 @@ class VideoToolsActivity : AppCompatActivity() {
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -9479,12 +9479,12 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "SPEED"
             textSize = 12f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
         })
         speedHead.addView(TextView(this).apply {
             text = "•  Slow = Best Result"
             textSize = 11f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -9544,7 +9544,7 @@ class VideoToolsActivity : AppCompatActivity() {
             // (8dp down). ONLY this text — nothing else touched.
             text = "These settings apply to all videos. To give one video its own settings, use Per Video below."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -9583,7 +9583,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Per Video — set each video's own options"
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         perVideoRow.addView(TextView(this).apply {
@@ -9622,7 +9622,7 @@ class VideoToolsActivity : AppCompatActivity() {
         content.addView(TextView(this).apply {
             text = "Tap the menu button on a video to set its own Quality, Resolution and Codec. Videos with no override use the global settings."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -9685,14 +9685,14 @@ class VideoToolsActivity : AppCompatActivity() {
             text = item.name
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val metaText = TextView(this).apply {
             text = multiMetaLine(item)
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -9756,7 +9756,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = item.name
             textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -9764,7 +9764,7 @@ class VideoToolsActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             text = multiMetaLine(item)
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
@@ -9803,7 +9803,7 @@ class VideoToolsActivity : AppCompatActivity() {
         card.addView(sectionLabel("Quality"))
         val qualityDetail = TextView(this).apply {
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             // v0.1.222: detail in a soft pink box — the selected
             // quality's effect, highlighted professionally.
             background = GradientDrawable().apply {
@@ -10051,7 +10051,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "0 of ${multiItems.count { !it.removed }} done • 0%"
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -10212,14 +10212,14 @@ class VideoToolsActivity : AppCompatActivity() {
             text = item.name
             textSize = 15f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val metaText = TextView(this).apply {
             text = multiMetaLine(item)
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -10227,7 +10227,7 @@ class VideoToolsActivity : AppCompatActivity() {
             text = "Waiting…"
             textSize = 13f
             setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -10249,7 +10249,7 @@ class VideoToolsActivity : AppCompatActivity() {
             textSize = 16f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.END
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(dp(4), dp(0), dp(4), dp(2))
             isClickable = true
             isFocusable = true
@@ -10305,7 +10305,7 @@ class VideoToolsActivity : AppCompatActivity() {
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -10342,7 +10342,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 bg.setStroke(dp(1), AppTheme.border(Color.parseColor("#E0E0E0")))
                 fill.visibility = View.GONE
                 label.text = "0%"
-                label.setTextColor(getColor(R.color.hakunaa_text))
+                label.setTextColor(getColor(R.color.femilaa_text))
                 btn.setOnClickListener(null)
                 btn.isClickable = false
             }
@@ -10354,7 +10354,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 // no fake "0%" on the button either ("…" until
                 // the first real tick sets a %).
                 label.text = if (item.durationMs <= 0L && item.progress <= 0) "…" else "${item.progress}%"
-                label.setTextColor(getColor(R.color.hakunaa_text))
+                label.setTextColor(getColor(R.color.femilaa_text))
                 btn.setOnClickListener(null)
                 btn.isClickable = false
             }
@@ -10366,7 +10366,7 @@ class VideoToolsActivity : AppCompatActivity() {
                     bg.setStroke(dp(1), AppTheme.border(Color.parseColor("#E0E0E0")))
                     fill.visibility = View.GONE
                     label.text = "Saving…"
-                    label.setTextColor(getColor(R.color.hakunaa_text_secondary))
+                    label.setTextColor(getColor(R.color.femilaa_text_secondary))
                     btn.setOnClickListener(null)
                     btn.isClickable = false
                 } else if (item.saved) {
@@ -10413,7 +10413,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 bg.setStroke(dp(1), AppTheme.border(Color.parseColor("#E0E0E0")))
                 fill.visibility = View.GONE
                 label.text = "Retry"
-                label.setTextColor(getColor(R.color.hakunaa_text_secondary))
+                label.setTextColor(getColor(R.color.femilaa_text_secondary))
                 btn.isClickable = true
                 btn.setOnClickListener { multiRetryItem(item) }
             }
@@ -10459,7 +10459,7 @@ class VideoToolsActivity : AppCompatActivity() {
             when (item.status) {
                 MultiStatus.WAITING -> {
                     rv.statusText.text = "Waiting…"
-                    rv.statusText.setTextColor(getColor(R.color.hakunaa_text_secondary))
+                    rv.statusText.setTextColor(getColor(R.color.femilaa_text_secondary))
                 }
                 MultiStatus.COMPRESSING -> {
                     // v0.1.224 (user 2026-12-02): ONE attempt per
@@ -10486,7 +10486,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 }
                 MultiStatus.CANCELLED -> {
                     rv.statusText.text = "Cancelled"
-                    rv.statusText.setTextColor(getColor(R.color.hakunaa_text_secondary))
+                    rv.statusText.setTextColor(getColor(R.color.femilaa_text_secondary))
                 }
                 else -> {}
             }
@@ -10666,7 +10666,7 @@ class VideoToolsActivity : AppCompatActivity() {
             // the user ALWAYS sees the progress; background
             // protection is lost in that case, but visibility
             // is not. The failure is also logged for diagnosis.
-            android.util.Log.e("Hakunaa", "SingleCompressService start failed, falling back to plain notification", t)
+            android.util.Log.e("Femilaa", "SingleCompressService start failed, falling back to plain notification", t)
             singleNotifFallback = true
             postPlainSingleNotification(text)
         }
@@ -10693,7 +10693,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val showing = nm.activeNotifications.any { it.id == 4102 }
                 if (!showing) {
-                    android.util.Log.e("Hakunaa", "Single notification not showing after 2s, posting plain fallback")
+                    android.util.Log.e("Femilaa", "Single notification not showing after 2s, posting plain fallback")
                     singleNotifFallback = true
                     postPlainSingleNotification(singleNotifText)
                 }
@@ -10723,7 +10723,7 @@ class VideoToolsActivity : AppCompatActivity() {
             )
             val notif = NotificationCompat.Builder(this, MultiCompressService.CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Hakunaa — Multi Compress")
+                .setContentTitle("Femilaa — Multi Compress")
                 .setContentText(multiNotifText)
                 .setContentIntent(pi)
                 .setOngoing(true)
@@ -10745,7 +10745,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val showing = nm.activeNotifications.any { it.id == MultiCompressService.NOTIF_ID }
                 if (!showing) {
-                    android.util.Log.e("Hakunaa", "Multi notification not showing after 2s, posting plain fallback")
+                    android.util.Log.e("Femilaa", "Multi notification not showing after 2s, posting plain fallback")
                     multiNotifFallback = true
                     postPlainMultiNotification()
                 }
@@ -10787,7 +10787,7 @@ class VideoToolsActivity : AppCompatActivity() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
-                    "hakunaa_compress", "Compress",
+                    "femilaa_compress", "Compress",
                     NotificationManager.IMPORTANCE_DEFAULT
                 )
                 nm.createNotificationChannel(channel)
@@ -10799,9 +10799,9 @@ class VideoToolsActivity : AppCompatActivity() {
                 this, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notif = NotificationCompat.Builder(this, "hakunaa_compress")
+            val notif = NotificationCompat.Builder(this, "femilaa_compress")
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Hakunaa — Compress Video")
+                .setContentTitle("Femilaa — Compress Video")
                 .setContentText(text)
                 .setContentIntent(pi)
                 .setOngoing(true)
@@ -10827,7 +10827,7 @@ class VideoToolsActivity : AppCompatActivity() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
-                    "hakunaa_compress", "Compress",
+                    "femilaa_compress", "Compress",
                     NotificationManager.IMPORTANCE_DEFAULT
                 )
                 nm.createNotificationChannel(channel)
@@ -10839,7 +10839,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 this, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notif = NotificationCompat.Builder(this, "hakunaa_compress")
+            val notif = NotificationCompat.Builder(this, "femilaa_compress")
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -10872,7 +10872,7 @@ class VideoToolsActivity : AppCompatActivity() {
             MultiCompressService.start(this)
             multiNotifFallback = false
         } catch (t: Throwable) {
-            android.util.Log.e("Hakunaa", "MultiCompressService start failed, falling back to plain notification", t)
+            android.util.Log.e("Femilaa", "MultiCompressService start failed, falling back to plain notification", t)
             multiNotifFallback = true
             postPlainMultiNotification()
         }
@@ -10962,7 +10962,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val codec = multiEffectiveCodec(item)
         val res = multiEffectiveRes(item)
         val ext = if (codec == VideoCompressor.Codec.H265) "mkv" else "mp4"
-        val outFile = File(cacheDir, "hakunaa_multi_${System.currentTimeMillis()}_${System.nanoTime() % 100000}.$ext")
+        val outFile = File(cacheDir, "femilaa_multi_${System.currentTimeMillis()}_${System.nanoTime() % 100000}.$ext")
         var doneOk = false
         var doneNote = ""
         var leaveCancelSent = false
@@ -11244,7 +11244,7 @@ class VideoToolsActivity : AppCompatActivity() {
                     item.saved = true
                     multiUpdateRow(item)
                     multiUpdateOverall()
-                    toast("Saved to Movies/Hakunaa")
+                    toast("Saved to Movies/Femilaa")
                 } else {
                     multiUpdateRow(item)
                     toast("Couldn't save — please try again")
@@ -11298,7 +11298,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 multiUpdateOverall()
                 multiRefreshBottomBar()
                 val extra = if (already > 0) " ($already already saved — skipped)" else ""
-                toast("Saved $savedCount video${if (savedCount == 1) "" else "s"} to Movies/Hakunaa$extra")
+                toast("Saved $savedCount video${if (savedCount == 1) "" else "s"} to Movies/Femilaa$extra")
             }
         }.start()
     }

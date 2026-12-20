@@ -45,7 +45,7 @@ import java.util.WeakHashMap
  */
 object AppTheme {
 
-    private const val PREFS = "hakunaa_main"
+    private const val PREFS = "femilaa_main"
     private const val KEY_THEME = "theme_choice"
     private const val KEY_THEME_MIGRATED = "theme_default_light_migrated"
     private const val SCANNER_PACKAGE = "com.hakunaa.app.scanner"

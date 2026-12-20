@@ -27,7 +27,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -121,7 +121,7 @@ class ImageToPdfActivity : AppCompatActivity() {
     private fun cleanupOrphanedVariants() {
         val files = try {
             cacheDir.listFiles { f ->
-                f.name.startsWith("hakunaa_pdf_") && f.name.endsWith(".pdf")
+                f.name.startsWith("femilaa_pdf_") && f.name.endsWith(".pdf")
             }.orEmpty()
         } catch (_: Throwable) {
             emptyArray<File>()
@@ -174,7 +174,7 @@ class ImageToPdfActivity : AppCompatActivity() {
     // v0.1.176: theme-aware accent — blue when opened from the PDF
     // menu (blueTheme extra), teal when opened from the Image menu.
     private val blueTheme by lazy { intent.getBooleanExtra("blueTheme", false) }
-    private fun accent() = getColor(if (blueTheme) R.color.hakunaa_blue else R.color.hakunaa_teal)
+    private fun accent() = getColor(if (blueTheme) R.color.femilaa_blue else R.color.femilaa_teal)
     private fun accentBg() = AppTheme.bg(if (blueTheme) 0xFFF5F8FF.toInt() else 0xFFE0F2F1.toInt())
 
     private val pickMultiple =
@@ -188,7 +188,7 @@ class ImageToPdfActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(getColor(R.color.hakunaa_background))
+            setBackgroundColor(getColor(R.color.femilaa_background))
         }
         // Top bar: X + title.
         val topBar = LinearLayout(this).apply {
@@ -205,7 +205,7 @@ class ImageToPdfActivity : AppCompatActivity() {
         }
         val close = ImageView(this).apply {
             setImageResource(R.drawable.ic_close)
-            setColorFilter(getColor(R.color.hakunaa_text))
+            setColorFilter(getColor(R.color.femilaa_text))
             setPadding(
                 (8 * density).toInt(), (8 * density).toInt(),
                 (8 * density).toInt(), (8 * density).toInt()
@@ -226,7 +226,7 @@ class ImageToPdfActivity : AppCompatActivity() {
             text = "Image to PDF"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             setPadding((12 * density).toInt(), 0, 0, 0)
         }
         topBar.addView(close)
@@ -255,7 +255,7 @@ class ImageToPdfActivity : AppCompatActivity() {
         tvCount = TextView(this).apply {
             text = ""
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(
                 (16 * density).toInt(), (12 * density).toInt(),
                 (16 * density).toInt(), (4 * density).toInt()
@@ -312,7 +312,7 @@ class ImageToPdfActivity : AppCompatActivity() {
         tvEmpty = TextView(this).apply {
             text = "No pages yet — tap Add images to pick photos"
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(
                 (16 * density).toInt(), (32 * density).toInt(),
@@ -341,12 +341,12 @@ class ImageToPdfActivity : AppCompatActivity() {
             text = "Choose PDF size"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
         })
         sizeStep.addView(TextView(this).apply {
             text = "Tap a size to select it, then press Save Selected."
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, (4 * density).toInt(), 0, (8 * density).toInt())
         })
         // v0.1.193: a preview of the first page at the top of the
@@ -372,7 +372,7 @@ class ImageToPdfActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 12f * density
-                setColor(getColor(R.color.hakunaa_surface))
+                setColor(getColor(R.color.femilaa_surface))
             }
             clipToOutline = true
         }
@@ -430,7 +430,7 @@ class ImageToPdfActivity : AppCompatActivity() {
         val addBtn = MaterialButton(this).apply {
             text = "Add images"
             setTextColor(accent())
-            backgroundTintList = ColorStateList.valueOf(getColor(R.color.hakunaa_surface))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.femilaa_surface))
             strokeColor = ColorStateList.valueOf(accent())
             strokeWidth = (2 * density).toInt()
             cornerRadius = (12 * density).toInt()
@@ -582,7 +582,7 @@ class ImageToPdfActivity : AppCompatActivity() {
             text = label
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 (104 * density).toInt(),
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -627,7 +627,7 @@ class ImageToPdfActivity : AppCompatActivity() {
                     cornerRadius = 20f * density
                     if (selected) setColor(accent())
                     else {
-                        setColor(getColor(R.color.hakunaa_surface))
+                        setColor(getColor(R.color.femilaa_surface))
                         setStroke((1 * density).toInt(), accent())
                     }
                 }
@@ -791,9 +791,9 @@ class ImageToPdfActivity : AppCompatActivity() {
             try {
                 val stamp = System.currentTimeMillis()
                 val variants = listOf(
-                    "Normal" to File(cacheDir, "hakunaa_pdf_normal_$stamp.pdf"),
-                    "Compress" to File(cacheDir, "hakunaa_pdf_compress_$stamp.pdf"),
-                    "Extreme" to File(cacheDir, "hakunaa_pdf_extreme_$stamp.pdf")
+                    "Normal" to File(cacheDir, "femilaa_pdf_normal_$stamp.pdf"),
+                    "Compress" to File(cacheDir, "femilaa_pdf_compress_$stamp.pdf"),
+                    "Extreme" to File(cacheDir, "femilaa_pdf_extreme_$stamp.pdf")
                 )
                 val done = mutableListOf<Pair<String, File>>()
                 // 2026-12-06 (audit I-M5): imageToPdfQuality now
@@ -866,11 +866,11 @@ class ImageToPdfActivity : AppCompatActivity() {
                 row.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 12f * density
-                    setColor(getColor(R.color.hakunaa_surface))
+                    setColor(getColor(R.color.femilaa_surface))
                     if (isSelected) {
                         setStroke((2 * density).toInt(), accent())
                     } else {
-                        setStroke((1 * density).toInt(), getColor(R.color.hakunaa_outline))
+                        setStroke((1 * density).toInt(), getColor(R.color.femilaa_outline))
                     }
                 }
             }
@@ -916,12 +916,12 @@ class ImageToPdfActivity : AppCompatActivity() {
                 text = name
                 textSize = 16f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
             })
             left.addView(TextView(this).apply {
                 text = notes[name] ?: ""
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 setPadding(0, (2 * density).toInt(), 0, 0)
             })
             row.addView(left)
@@ -946,7 +946,7 @@ class ImageToPdfActivity : AppCompatActivity() {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 12f * density
-                    setColor(getColor(R.color.hakunaa_surface))
+                    setColor(getColor(R.color.femilaa_surface))
                     setStroke((1 * density).toInt(), accent())
                 }
                 layoutParams = LinearLayout.LayoutParams(
@@ -1116,7 +1116,7 @@ class ImageToPdfActivity : AppCompatActivity() {
             text = "Leave this tool?"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1127,7 +1127,7 @@ class ImageToPdfActivity : AppCompatActivity() {
         val message = TextView(this).apply {
             text = "Your unsaved work will be moved to Cache."
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             setPadding(0, (12 * density).toInt(), 0, 0)
         }
         val btnRow = LinearLayout(this).apply {
@@ -1208,7 +1208,7 @@ class ImageToPdfActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 20f * density
-                setColor(getColor(R.color.hakunaa_surface))
+                setColor(getColor(R.color.femilaa_surface))
                 setStroke((1 * density).toInt().coerceAtLeast(1), com.hakunaa.app.core.AppTheme.liteBorder())
             }
             elevation = 8f * density
@@ -1237,14 +1237,14 @@ class ImageToPdfActivity : AppCompatActivity() {
             text = "Saved"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (12 * density).toInt(), 0, (2 * density).toInt())
         })
         card.addView(TextView(this).apply {
             text = file.name
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             // v0.1.193: long names used to wrap mid-word — at most
             // 2 lines, then "…" at the end.
@@ -1252,9 +1252,9 @@ class ImageToPdfActivity : AppCompatActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
         card.addView(TextView(this).apply {
-            text = "Documents/Hakunaa  •  ${FileUtils.formatSize(file.length())}"
+            text = "Documents/Femilaa  •  ${FileUtils.formatSize(file.length())}"
             textSize = 13f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (4 * density).toInt(), 0, (8 * density).toInt())
         })
@@ -1353,7 +1353,7 @@ class ImageToPdfActivity : AppCompatActivity() {
             val card = MaterialCardView(parent.context).apply {
                 radius = 12f * density
                 cardElevation = 2f * density
-                setCardBackgroundColor(getColor(R.color.hakunaa_surface))
+                setCardBackgroundColor(getColor(R.color.femilaa_surface))
                 layoutParams = RecyclerView.LayoutParams(
                     RecyclerView.LayoutParams.MATCH_PARENT,
                     RecyclerView.LayoutParams.WRAP_CONTENT
@@ -1371,7 +1371,7 @@ class ImageToPdfActivity : AppCompatActivity() {
                 text = "⋮⋮"
                 textSize = 20f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 gravity = Gravity.CENTER
                 tag = "drag"
                 setPadding(
@@ -1385,7 +1385,7 @@ class ImageToPdfActivity : AppCompatActivity() {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(getColor(R.color.hakunaa_outline))
+                    setColor(getColor(R.color.femilaa_outline))
                     cornerRadius = 8f * density
                 }
                 clipToOutline = true
@@ -1404,12 +1404,12 @@ class ImageToPdfActivity : AppCompatActivity() {
                 tag = "title"
                 textSize = 16f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(getColor(R.color.hakunaa_text))
+                setTextColor(getColor(R.color.femilaa_text))
             })
             textCol.addView(TextView(parent.context).apply {
                 tag = "sub"
                 textSize = 13f
-                setTextColor(getColor(R.color.hakunaa_text_secondary))
+                setTextColor(getColor(R.color.femilaa_text_secondary))
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, (2 * density).toInt(), 0, 0)
@@ -1431,7 +1431,7 @@ class ImageToPdfActivity : AppCompatActivity() {
             val removeIv = ImageView(parent.context).apply {
                 tag = "remove"
                 setImageResource(R.drawable.ic_close)
-                setColorFilter(getColor(R.color.hakunaa_text_secondary))
+                setColorFilter(getColor(R.color.femilaa_text_secondary))
                 setPadding(
                     (8 * density).toInt(), (8 * density).toInt(),
                     (8 * density).toInt(), (8 * density).toInt()
@@ -1463,13 +1463,13 @@ class ImageToPdfActivity : AppCompatActivity() {
                 if (page.selected) {
                     setColor(accent())
                 } else {
-                    setColor(getColor(R.color.hakunaa_surface))
-                    setStroke((1 * density2).toInt(), getColor(R.color.hakunaa_outline))
+                    setColor(getColor(R.color.femilaa_surface))
+                    setStroke((1 * density2).toInt(), getColor(R.color.femilaa_outline))
                 }
             }
             holder.check.setTextColor(
                 if (page.selected) getColor(android.R.color.white)
-                else getColor(R.color.hakunaa_text_secondary)
+                else getColor(R.color.femilaa_text_secondary)
             )
             // Tap the card to select / deselect (drag handle and
             // remove keep their own actions).

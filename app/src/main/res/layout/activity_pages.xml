@@ -2,16 +2,16 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/hakunaa_background"
+    android:background="@color/femilaa_background"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/hakunaa_surface"
+        android:background="@color/femilaa_surface"
         android:elevation="2dp"
-        android:titleTextColor="@color/hakunaa_text">
+        android:titleTextColor="@color/femilaa_text">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -26,14 +26,14 @@
                 android:background="@android:color/transparent"
                 android:contentDescription="Back"
                 android:src="@drawable/ic_arrow_back"
-                android:tint="@color/hakunaa_text" />
+                android:tint="@color/femilaa_text" />
 
             <TextView
                 android:id="@+id/tvTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Scanned Pages"
-                android:textColor="@color/hakunaa_text"
+                android:textColor="@color/femilaa_text"
                 android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -53,7 +53,7 @@
         android:gravity="center"
         android:padding="8dp"
         android:text="Long-press a page and drag to reorder"
-        android:textColor="@color/hakunaa_text_secondary"
+        android:textColor="@color/femilaa_text_secondary"
         android:textSize="13sp" />
 
     <LinearLayout

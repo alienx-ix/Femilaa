@@ -32,7 +32,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.FileUtils
 import java.io.File
 import java.io.FileOutputStream
@@ -453,7 +453,7 @@ class BookScannerActivity : AppCompatActivity() {
             findViewById(R.id.bookRightStrip),
             includeLeft = false, includeRight = true
         )
-        docName = "Hakunaa Book " + SimpleDateFormat("dd-MM-yyyy HH.mm", Locale.US).format(Date())
+        docName = "Femilaa Book " + SimpleDateFormat("dd-MM-yyyy HH.mm", Locale.US).format(Date())
 
         findViewById<ImageButton>(R.id.btnClose).setOnClickListener { attemptLeave() }
         findViewById<ImageButton>(R.id.btnTorch).setOnClickListener { toggleTorch() }

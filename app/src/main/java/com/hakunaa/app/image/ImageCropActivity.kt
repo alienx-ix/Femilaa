@@ -15,7 +15,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
@@ -156,7 +156,7 @@ class ImageCropActivity : AppCompatActivity() {
                     return@Thread
                 }
                 if (ImageCompressor.formatOf(file) == ImageCompressor.Format.HEIC) {
-                    val png = File(cacheDir, "hakunaa_heic_${System.currentTimeMillis()}.png")
+                    val png = File(cacheDir, "femilaa_heic_${System.currentTimeMillis()}.png")
                     if (ImageCompressor.decodeHeicToPng(file, png)) {
                         try { file.delete() } catch (_: Throwable) { }
                         file = png
@@ -505,7 +505,7 @@ class ImageCropActivity : AppCompatActivity() {
                         runOnUiThread { tvStatus.text = "Crop failed — try again"; saving = false }
                         return@Thread
                     }
-                    val tmp = File(cacheDir, "hakunaa_rotated_${System.currentTimeMillis()}.png")
+                    val tmp = File(cacheDir, "femilaa_rotated_${System.currentTimeMillis()}.png")
                     FileOutputStream(tmp).use { out ->
                         rotatedBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
                     }
@@ -517,9 +517,9 @@ class ImageCropActivity : AppCompatActivity() {
                     // Color save as JPG (smaller).
                     val ext =
                         if (dpBackground == ImageCompressor.DpBackground.TRANSPARENT) "png" else "jpg"
-                    File(cacheDir, "hakunaa_dp_${System.currentTimeMillis()}.$ext")
+                    File(cacheDir, "femilaa_dp_${System.currentTimeMillis()}.$ext")
                 } else {
-                    File(cacheDir, "hakunaa_cropped_${System.currentTimeMillis()}.jpg")
+                    File(cacheDir, "femilaa_cropped_${System.currentTimeMillis()}.jpg")
                 }
                 val ok = if (circleMode) {
                     // 2026-12-06 (audit I-H2): the rect is already

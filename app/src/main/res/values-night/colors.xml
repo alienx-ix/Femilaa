@@ -5,19 +5,19 @@
          muted poor). Minimal near-neutral card faces, visible
          icon tiles, readable text. Mirrors core/AppTheme.kt.
          Colour only — same names as values/colors.xml. -->
-    <color name="hakunaa_primary">#2584D6</color>
-    <color name="hakunaa_primary_dark">#1D6FB8</color>
-    <color name="hakunaa_on_primary">#FFFFFF</color>
-    <color name="hakunaa_surface">#171C22</color>
-    <color name="hakunaa_background">#0F1216</color>
-    <color name="hakunaa_text">#E8ECEF</color>
-    <color name="hakunaa_text_secondary">#9AA7B4</color>
-    <color name="hakunaa_outline">#2A333F</color>
-    <color name="hakunaa_success">#7FB98A</color>
-    <color name="hakunaa_teal">#11B7A0</color>
+    <color name="femilaa_primary">#2584D6</color>
+    <color name="femilaa_primary_dark">#1D6FB8</color>
+    <color name="femilaa_on_primary">#FFFFFF</color>
+    <color name="femilaa_surface">#171C22</color>
+    <color name="femilaa_background">#0F1216</color>
+    <color name="femilaa_text">#E8ECEF</color>
+    <color name="femilaa_text_secondary">#9AA7B4</color>
+    <color name="femilaa_outline">#2A333F</color>
+    <color name="femilaa_success">#7FB98A</color>
+    <color name="femilaa_teal">#11B7A0</color>
     <color name="scanner_sky_blue">#03A9F4</color>
-    <color name="hakunaa_teal_dark">#11B7A0</color>
-    <color name="hakunaa_blue">#71A4F4</color>
+    <color name="femilaa_teal_dark">#11B7A0</color>
+    <color name="femilaa_blue">#71A4F4</color>
     <color name="whatsapp_green">#25D366</color>
     <!-- Bright green for text/icons/chevrons on dark cards
          (2026-12-11: #128C7E was dull/invisible in Dark).
@@ -28,10 +28,10 @@
          #16211A card face (was #151C17, level with the card,
          so tiles vanished). -->
     <color name="whatsapp_green_bg">#254734</color>
-    <color name="hakunaa_warning_bg">#332A17</color>
-    <color name="hakunaa_warning_text">#E3C878</color>
+    <color name="femilaa_warning_bg">#332A17</color>
+    <color name="femilaa_warning_text">#E3C878</color>
     <color name="image_card_bg">#151C1B</color>
-    <color name="hakunaa_progress_track">#4A586B</color>
+    <color name="femilaa_progress_track">#4A586B</color>
 
     <!-- WhatsApp Optimize Dark (2026-12-12, mockup whatsapp-dark-neutral.png):
          neutral professional dark, green ONLY as small accent

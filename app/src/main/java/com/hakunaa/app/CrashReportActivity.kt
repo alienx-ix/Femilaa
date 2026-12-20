@@ -11,7 +11,7 @@ import com.hakunaa.app.core.StatusBar
 /**
  * Shows the exact crash error on screen (plain Activity, no Material,
  * no layout file) so the user can screenshot it and tell us what
- * broke. Opened by [com.hakunaa.app.core.HakunaaApp]'s crash handler
+ * broke. Opened by [com.hakunaa.app.core.FemilaaApp]'s crash handler
  * instead of restarting the home screen.
  */
 class CrashReportActivity : Activity() {
@@ -23,7 +23,7 @@ class CrashReportActivity : Activity() {
         super.onCreate(savedInstanceState)
         val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "No details captured."
         val text = TextView(this).apply {
-            text = "Hakunaa crashed. Please screenshot this screen and send it.\n\n$detail"
+            text = "Femilaa crashed. Please screenshot this screen and send it.\n\n$detail"
             textSize = 14f
             // Dark: deep-amber page + light text (black-on-yellow
             // identity kept exact in Light; white-on-yellow would

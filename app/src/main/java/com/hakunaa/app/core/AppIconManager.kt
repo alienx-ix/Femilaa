@@ -8,7 +8,7 @@ import android.app.ActivityManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import com.hakunaa.app.R
+import com.femilaa.app.R
 
 /** App Icon picker (v0.1.331): 5 launcher icons via activity-alias.
  *  Prism Morph is the default. "Later" stores a pending choice and
@@ -25,14 +25,14 @@ object AppIconManager {
     )
 
     val options: List<IconOption> = listOf(
-        IconOption("prism", "Prism Morph", "com.hakunaa.app.MainActivityPrism", R.mipmap.ic_icon_prism),
-        IconOption("butterfly", "Butterfly Heart", "com.hakunaa.app.MainActivityButterfly", R.mipmap.ic_icon_butterfly),
-        IconOption("feather", "Feather Heart", "com.hakunaa.app.MainActivityFeather", R.mipmap.ic_icon_feather),
-        IconOption("anglefish", "Angle Fish", "com.hakunaa.app.MainActivityAngleFish", R.mipmap.ic_icon_anglefish),
-        IconOption("anglemagic", "Angle Magic", "com.hakunaa.app.MainActivityAngleMagic", R.mipmap.ic_icon_anglemagic)
+        IconOption("prism", "Prism Morph", "com.femilaa.app.MainActivityPrism", R.mipmap.ic_icon_prism),
+        IconOption("butterfly", "Butterfly Heart", "com.femilaa.app.MainActivityButterfly", R.mipmap.ic_icon_butterfly),
+        IconOption("feather", "Feather Heart", "com.femilaa.app.MainActivityFeather", R.mipmap.ic_icon_feather),
+        IconOption("anglefish", "Angle Fish", "com.femilaa.app.MainActivityAngleFish", R.mipmap.ic_icon_anglefish),
+        IconOption("anglemagic", "Angle Magic", "com.femilaa.app.MainActivityAngleMagic", R.mipmap.ic_icon_anglemagic)
     )
 
-    private const val PREFS = "hakunaa_main"
+    private const val PREFS = "femilaa_main"
     private const val KEY_CURRENT = "app_icon_current"
     private const val KEY_PENDING = "app_icon_pending"
     private const val KEY_APPLYING = "app_icon_applying"

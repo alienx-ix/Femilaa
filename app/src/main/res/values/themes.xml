@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Hakunaa" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">@color/hakunaa_primary</item>
-        <item name="colorPrimaryDark">@color/hakunaa_primary_dark</item>
-        <item name="colorOnPrimary">@color/hakunaa_on_primary</item>
-        <item name="android:windowBackground">@color/hakunaa_background</item>
-        <item name="colorSurface">@color/hakunaa_surface</item>
-        <item name="android:textColorPrimary">@color/hakunaa_text</item>
-        <item name="android:textColorSecondary">@color/hakunaa_text_secondary</item>
+    <style name="Theme.Femilaa" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/femilaa_primary</item>
+        <item name="colorPrimaryDark">@color/femilaa_primary_dark</item>
+        <item name="colorOnPrimary">@color/femilaa_on_primary</item>
+        <item name="android:windowBackground">@color/femilaa_background</item>
+        <item name="colorSurface">@color/femilaa_surface</item>
+        <item name="android:textColorPrimary">@color/femilaa_text</item>
+        <item name="android:textColorSecondary">@color/femilaa_text_secondary</item>
     </style>
     <!-- Scanner is always dark by design (user rule): pin the exact
          light Material theme it has always had so Dark Mode changes
          nothing there, dialogs included. -->
-    <style name="Theme.Hakunaa.ScannerFixed" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Theme.Femilaa.ScannerFixed" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">#0B57D0</item>
         <item name="colorPrimaryDark">#0842A0</item>
         <item name="colorOnPrimary">#FFFFFF</item>

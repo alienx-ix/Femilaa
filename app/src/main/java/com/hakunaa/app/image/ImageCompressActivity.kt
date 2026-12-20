@@ -16,7 +16,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.card.MaterialCardView
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.StatusBar
@@ -259,14 +259,14 @@ class ImageCompressActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(12).toFloat()
                 if (filled) {
-                    setColor(AppTheme.bg(getColor(R.color.hakunaa_teal)))
+                    setColor(AppTheme.bg(getColor(R.color.femilaa_teal)))
                 } else {
                     setColor(AppTheme.bg(Color.WHITE))
-                    setStroke(dp(1), AppTheme.border(getColor(R.color.hakunaa_teal)))
+                    setStroke(dp(1), AppTheme.border(getColor(R.color.femilaa_teal)))
                 }
             }
             setTextColor(
-                if (filled) Color.WHITE else getColor(R.color.hakunaa_teal_dark)
+                if (filled) Color.WHITE else getColor(R.color.femilaa_teal_dark)
             )
             setOnClickListener { onClick() }
         }
@@ -321,7 +321,7 @@ class ImageCompressActivity : AppCompatActivity() {
             text = tool.title
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(getColor(R.color.hakunaa_text))
+            setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -332,7 +332,7 @@ class ImageCompressActivity : AppCompatActivity() {
         val explain = TextView(this).apply {
             text = tool.explain
             textSize = 14f
-            setTextColor(getColor(R.color.hakunaa_text_secondary))
+            setTextColor(getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.START
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,

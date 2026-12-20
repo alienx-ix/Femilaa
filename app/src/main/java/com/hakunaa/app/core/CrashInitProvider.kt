@@ -13,7 +13,7 @@ import android.net.Uri
  */
 class CrashInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
-        context?.applicationContext?.let { HakunaaApp.install(it) }
+        context?.applicationContext?.let { FemilaaApp.install(it) }
         return true
     }
 

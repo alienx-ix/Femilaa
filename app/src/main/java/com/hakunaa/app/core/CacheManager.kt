@@ -5,11 +5,11 @@ import java.io.File
 import java.util.Collections
 
 /**
- * Intelligent cache handling for Hakunaa (v0.1.249).
+ * Intelligent cache handling for Femilaa (v0.1.249).
  *
  * User 2026-12-03: "Cache a intelligent a handle pananum" + Home Files
  * section with a Cache tab. Every tool writes its result to a temp file
- * in the app cache first (hakunaa_*), then the user saves ONE — the rest
+ * in the app cache first (femilaa_*), then the user saves ONE — the rest
  * stay in the cache. Those unsaved results live here until they expire.
  *
  * Rules (professional, user-approved):
@@ -24,13 +24,13 @@ import java.util.Collections
  *   than the chosen time are removed. Restore moves a file to Files.
  * - v0.1.260 (audit H20): the cache is the app's PRIVATE temp area —
  *   EVERYTHING in it is a temp file, so cleaning covers ALL files
- *   (recursive, any name), not just hakunaa_* in the root. WhatsApp
+ *   (recursive, any name), not just femilaa_* in the root. WhatsApp
  *   picks (wa_pick_), resize intermediates (wa_img_resize_), two-pass
  *   logs, thumbnails, edit/scan/book temps, download temps and the
  *   pdf/ subdir outputs all leaked forever before this. */
 object CacheManager {
 
-    private const val PREFS = "hakunaa_cache"
+    private const val PREFS = "femilaa_cache"
     private const val KEY_DURATION_MINS = "duration_mins"
 
     /** Cache durations the user can pick (minutes). Default is 5. */
@@ -90,7 +90,7 @@ object CacheManager {
     }
 
     /** A tool output sitting in the cache — listed in the Cache tab.
-     *  v0.1.260 (audit H20): hakunaa_* outputs AND wa_* WhatsApp
+     *  v0.1.260 (audit H20): femilaa_* outputs AND wa_* WhatsApp
      *  files (picked file + resize intermediate), anywhere under the
      *  cache dir. Internal-only temps (two-pass logs, thumbnails)
      *  are cleaned but not listed.
@@ -100,7 +100,7 @@ object CacheManager {
      *  noise. They are still CLEANED by cleanExpired (it walks
      *  allCacheFiles directly, not this filter) and the picked
      *  file is still protected mid-job by the in-use registry.
-     *  Only hakunaa_wa_* results still list for WhatsApp. */
+     *  Only femilaa_wa_* results still list for WhatsApp. */
     private fun isCacheFile(file: File): Boolean {
         if (!file.isFile) return false
         val name = file.name
@@ -110,30 +110,30 @@ object CacheManager {
         // without this prefix they never listed in the Cache tab and
         // could never be restored, while cleanExpired still deleted
         // them on expiry (and refreshStorage under-reported cache).
-        return name.startsWith("hakunaa_") || name.startsWith("wa_") ||
+        return name.startsWith("femilaa_") || name.startsWith("hakunaa_") || name.startsWith("wa_") ||
             name.startsWith("export_")
     }
 
-    /** Human tool name from a cache filename, e.g. hakunaa_multi_… → "Multi".
+    /** Human tool name from a cache filename, e.g. femilaa_multi_… → "Multi".
      *  v0.1.260 (audit M-W3): nearly every PDF / image output fell
      *  through to "Video Tools" — only the video prefixes were
-     *  mapped. Every real hakunaa_* prefix in the codebase is now
+     *  mapped. Every real femilaa_* prefix in the codebase is now
      *  mapped (verified against the filename list), PDF outputs
      *  say so, and "rotated" is disambiguated by extension
      *  (video / image / PDF rotates are three different tools).
-     *  Unknown prefixes get the neutral "Hakunaa Tools", never a
+     *  Unknown prefixes get the neutral "Femilaa Tools", never a
      *  wrong tool name. */
     fun toolNameFor(fileName: String): String {
-        // WhatsApp files carry no hakunaa_ prefix (wa_pick_) or
-        // carry it as hakunaa_wa_* — both are WhatsApp Optimize.
-        if (fileName.startsWith("wa_") || fileName.startsWith("hakunaa_wa_")) {
+        // WhatsApp files carry no femilaa_ prefix (wa_pick_) or
+        // carry it as femilaa_wa_* — both are WhatsApp Optimize.
+        if (fileName.startsWith("wa_") || fileName.startsWith("femilaa_wa_") || fileName.startsWith("hakunaa_wa_")) {
             return "WhatsApp Optimize"
         }
         val ext = fileName.substringAfterLast(".", "").lowercase()
-        // Strip repeated hakunaa_ prefixes (M-W1 double-prefixed
-        // files are hakunaa_hakunaa_*) before reading the tool word.
+        // Strip repeated femilaa_ prefixes (M-W1 double-prefixed
+        // files are femilaa_femilaa_*) before reading the tool word.
         var rest = fileName
-        while (rest.startsWith("hakunaa_")) rest = rest.removePrefix("hakunaa_")
+        while (rest.startsWith("femilaa_") || rest.startsWith("hakunaa_")) rest = rest.removePrefix("femilaa_").removePrefix("hakunaa_")
         // "crf28" is the CRF tool — drop trailing digits from the
         // tool word so prefixed numbers don't miss the mapping.
         val tool = rest.substringBefore("_").lowercase().trimEnd { it.isDigit() }
@@ -184,11 +184,11 @@ object CacheManager {
             "edited" -> "Image Edit"
             "image" -> "Extract Images"
             "min" -> "Image Compress"
-            else -> "Hakunaa Tools"
+            else -> "Femilaa Tools"
         }
     }
 
-    /** Clean display name, e.g. hakunaa_smart_720p_1701500000.mp4 → "Smart Compress • 720p.mp4".
+    /** Clean display name, e.g. femilaa_smart_720p_1701500000.mp4 → "Smart Compress • 720p.mp4".
      *  v0.1.260 (audit M-W2): the old code appended " .$ext" with a
      *  leading space (every row read " .pdf"), and its timestamp
      *  regex only stripped 10+-digit runs, so short numeric
@@ -213,9 +213,9 @@ object CacheManager {
                 // 2026-12-06 (W-H2): strip the export_ prefix too, so
                 // "export_original_….pdf" reads "Scanner Export •
                 // original.pdf" instead of repeating the tool name.
-                while (rest.startsWith("hakunaa_") || rest.startsWith("wa_") ||
+                while (rest.startsWith("femilaa_") || rest.startsWith("hakunaa_") || rest.startsWith("wa_") ||
                     rest.startsWith("export_")) {
-                    rest = rest.removePrefix("hakunaa_").removePrefix("wa_")
+                    rest = rest.removePrefix("femilaa_").removePrefix("hakunaa_").removePrefix("wa_")
                         .removePrefix("export_")
                 }
                 rest = rest.substringBeforeLast(".")
@@ -294,7 +294,7 @@ object CacheManager {
      *  dir is the app's private temp area, so EVERY expired file in
      *  it is cleaned (wa_pick_ / wa_img_resize_ intermediates,
      *  two-pass logs, thumbnails, edit/scan/book temps, download
-     *  temps, and the pdf/ subdir outputs), not just hakunaa_* in
+     *  temps, and the pdf/ subdir outputs), not just femilaa_* in
      *  the root. Empty directories left behind are removed too. */
     fun cleanExpired(context: Context): Int {
         val durationMs = getDurationMs(context)
@@ -336,12 +336,12 @@ object CacheManager {
         }
     }
 
-    /** The cache file's own readable name: strip the hakunaa_ /
+    /** The cache file's own readable name: strip the femilaa_ /
      *  wa_ prefixes (twice — M-W1 double-prefixed files are
-     *  hakunaa_hakunaa_*) and any trailing timestamp / numeric
+     *  femilaa_femilaa_*) and any trailing timestamp / numeric
      *  suffix (4+ digits, same rule as displayNameFor), so
-     *  "hakunaa_compressed_1701500000000.pdf" → "compressed" and
-     *  "hakunaa_smart_720p_1701500000000.mp4" → "smart_720p".
+     *  "femilaa_compressed_1701500000000.pdf" → "compressed" and
+     *  "femilaa_smart_720p_1701500000000.mp4" → "smart_720p".
      *  Short meaningful numbers survive ("720p", "split 1-5").
      *  Returns "" when nothing readable is left. */
     private fun cleanCacheBaseName(name: String): String {
@@ -350,12 +350,12 @@ object CacheManager {
         // already strips it (W-H2), so a Scanner export restored
         // as "export_original" here while displaying as "original"
         // there. Same loop shape as displayNameFor (repeated
-        // prefixes strip repeatedly, e.g. hakunaa_hakunaa_); only
+        // prefixes strip repeatedly, e.g. femilaa_femilaa_); only
         // a LEADING prefix is ever removed, so a name like
         // "my_export_file" is untouched.
-        while (base.startsWith("hakunaa_") || base.startsWith("wa_") ||
+        while (base.startsWith("femilaa_") || base.startsWith("wa_") ||
             base.startsWith("export_")) {
-            base = base.removePrefix("hakunaa_").removePrefix("wa_")
+            base = base.removePrefix("femilaa_").removePrefix("wa_")
                 .removePrefix("export_")
         }
         base = base.replace(Regex("_?\\d{4,}.*$"), "").trim('_')
@@ -365,14 +365,14 @@ object CacheManager {
     /** Kind + display name for restoring a cache file to Files.
      *  v0.1.260 (audit M-W9): the restore used to discard the
      *  original name entirely — every restore became
-     *  Hakunaa_<timestamp>.<ext>, unidentifiable in Files. The
+     *  Femilaa_<timestamp>.<ext>, unidentifiable in Files. The
      *  cleaned original name is now reused (see
-     *  [cleanCacheBaseName]); the generic Hakunaa_<timestamp>
+     *  [cleanCacheBaseName]); the generic Femilaa_<timestamp>
      *  name is only the fallback when nothing readable is left
      *  (e.g. a bare timestamp file).
      *  2026-12-06 (W-M1): the IMAGE set gains bmp/gif/heic/
      *  tif/tiff and the AUDIO set gains aac/opus/oga — before,
-     *  those restored into Movies/Hakunaa as VIDEO with a video
+     *  those restored into Movies/Femilaa as VIDEO with a video
      *  fallback MIME. Known video extensions are now an explicit
      *  set; anything else unknown goes to DOCUMENT (the generic
      *  Files collection) instead of wrongly claiming VIDEO. */
@@ -384,17 +384,17 @@ object CacheManager {
         val base = cleanCacheBaseName(file.name).ifBlank { null }
         return when (ext) {
             "mp3", "m4a", "wav", "ogg", "flac", "aac", "opus", "oga" ->
-                MediaStoreSaver.Kind.AUDIO to "${base ?: "Hakunaa_audio_$stamp"}.$ext"
+                MediaStoreSaver.Kind.AUDIO to "${base ?: "Femilaa_audio_$stamp"}.$ext"
             "jpg", "jpeg", "png", "webp", "avif", "bmp", "gif", "heic", "tif", "tiff" ->
-                MediaStoreSaver.Kind.IMAGE to "${base ?: "Hakunaa_image_$stamp"}.$ext"
+                MediaStoreSaver.Kind.IMAGE to "${base ?: "Femilaa_image_$stamp"}.$ext"
             "pdf" ->
-                MediaStoreSaver.Kind.DOCUMENT to "${base ?: "Hakunaa_$stamp"}.$ext"
+                MediaStoreSaver.Kind.DOCUMENT to "${base ?: "Femilaa_$stamp"}.$ext"
             "mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v", "ts", "mts", "flv", "wmv",
             "mpg", "m2ts" ->
-                MediaStoreSaver.Kind.VIDEO to "${base ?: "Hakunaa_video_$stamp"}.$ext"
+                MediaStoreSaver.Kind.VIDEO to "${base ?: "Femilaa_video_$stamp"}.$ext"
             else ->
                 MediaStoreSaver.Kind.DOCUMENT to
-                    "${base ?: "Hakunaa_$stamp"}${if (ext.isBlank()) "" else ".$ext"}"
+                    "${base ?: "Femilaa_$stamp"}${if (ext.isBlank()) "" else ".$ext"}"
         }
     }
 

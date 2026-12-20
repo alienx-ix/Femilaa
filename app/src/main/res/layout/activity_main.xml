@@ -8,4 +8,4 @@
     android:id="@+id/mainRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/hakunaa_surface" />
+    android:background="@color/femilaa_surface" />

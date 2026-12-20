@@ -1,5 +1,7 @@
 package com.hakunaa.app
 
+import com.femilaa.app.R
+
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -45,7 +47,7 @@ import com.hakunaa.app.ui.dpF
  * - Open Source Licenses lists the ACTUAL libraries declared in
  *   app/build.gradle with their real licences; tapping one expands
  *   a summary plus project / licence / source links. The FFmpeg
- *   full-GPL build (libx264/libx265) is GPL v3 — the public Hakunaa
+ *   full-GPL build (libx264/libx265) is GPL v3 — the public Femilaa
  *   repository is linked as the corresponding-source offer.
  *
  * Colours are chosen AT CREATION through [AppTheme.pick] light/dark
@@ -82,11 +84,11 @@ class PrivacyAboutActivity : AppCompatActivity() {
                 "(full-GPL build, including the libx264 and libx265 " +
                 "encoders), which is licensed under the GNU General " +
                 "Public License version 3 (GPL v3). The corresponding " +
-                "source code for Hakunaa is available in its public " +
+                "source code for Femilaa is available in its public " +
                 "repository, and FFmpeg source is available from the " +
                 "FFmpeg project — both linked below.",
             links = listOf(
-                "Hakunaa source code" to HAKUNAA_REPO_URL,
+                "Femilaa source code" to FEMILAA_REPO_URL,
                 "FFmpeg source code" to "https://ffmpeg.org/download.html",
                 "GPL v3 licence" to "https://www.gnu.org/licenses/gpl-3.0.html"
             )
@@ -161,7 +163,7 @@ class PrivacyAboutActivity : AppCompatActivity() {
             meta = "Apache 2.0 · Language runtime",
             initial = "K",
             badgeColor = Color.parseColor("#6A4CFF"),
-            summary = "Hakunaa is written in Kotlin and uses the Kotlin " +
+            summary = "Femilaa is written in Kotlin and uses the Kotlin " +
                 "standard library. $apacheSummary",
             links = listOf(
                 "Kotlin project" to "https://kotlinlang.org/",
@@ -386,7 +388,7 @@ class PrivacyAboutActivity : AppCompatActivity() {
             Color.parseColor("#DFF2EA"), Color.parseColor("#12332A"),
             Color.parseColor("#0E7C6B"), Color.parseColor("#2FBF9B"),
             "Open Source Licenses",
-            "Libraries used in Hakunaa",
+            "Libraries used in Femilaa",
             chevron = true
         ) { showLicenses() })
         linksCard.addView(divider(79))
@@ -500,7 +502,7 @@ class PrivacyAboutActivity : AppCompatActivity() {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
             ).apply { marginStart = dp(16) }
         }
-        texts.addView(tv("Hakunaa", 21f, textColor, bold = true))
+        texts.addView(tv("Femilaa", 21f, textColor, bold = true))
         texts.addView(tv(
             if (version.isNotBlank()) "Version $version" else "Version",
             13.5f, secondaryColor
@@ -560,7 +562,7 @@ class PrivacyAboutActivity : AppCompatActivity() {
             )
         }
         titles.addView(tv("Open Source Licenses", 24f, textColor, bold = true))
-        titles.addView(tv("Libraries used in Hakunaa · Tap to view", 13f, secondaryColor))
+        titles.addView(tv("Libraries used in Femilaa · Tap to view", 13f, secondaryColor))
         header.addView(titles)
         col.addView(header)
 
@@ -723,6 +725,6 @@ class PrivacyAboutActivity : AppCompatActivity() {
             "https://alienx-ix.github.io/Hakunaa/privacy.html"
 
         /** Public source repository (GPL corresponding-source offer). */
-        const val HAKUNAA_REPO_URL = "https://github.com/alienx-ix/Hakunaa"
+        const val FEMILAA_REPO_URL = "https://github.com/alienx-ix/Hakunaa"
     }
 }

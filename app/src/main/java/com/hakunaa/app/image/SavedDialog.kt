@@ -16,7 +16,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import com.hakunaa.app.core.FileUtils
 import java.io.File
 
@@ -39,8 +39,8 @@ object SavedDialog {
         thumbFile: File? = null,
         onDismiss: (() -> Unit)? = null,
         // v0.1.176: theme accent — teal by default (Image tools);
-        // PDF tools pass R.color.hakunaa_blue.
-        accentRes: Int = R.color.hakunaa_teal
+        // PDF tools pass R.color.femilaa_blue.
+        accentRes: Int = R.color.femilaa_teal
     ) {
         // C-4 (2026-12-06): never post a dialog to a finished
         // activity — the callers are worker threads with no
@@ -61,7 +61,7 @@ object SavedDialog {
             cardElevation = 8f * density
             strokeWidth = (1 * density).toInt().coerceAtLeast(1)
             strokeColor = com.hakunaa.app.core.AppTheme.liteBorder()
-            setCardBackgroundColor(activity.getColor(R.color.hakunaa_surface))
+            setCardBackgroundColor(activity.getColor(R.color.femilaa_surface))
         }
         val inner = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -89,7 +89,7 @@ object SavedDialog {
             text = "Saved"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(activity.getColor(R.color.hakunaa_text))
+            setTextColor(activity.getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (16 * density).toInt(), 0, 0)
         }
@@ -100,7 +100,7 @@ object SavedDialog {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(activity.getColor(R.color.hakunaa_outline))
+                setColor(activity.getColor(R.color.femilaa_outline))
                 cornerRadius = 12f * density
             }
             clipToOutline = true
@@ -143,14 +143,14 @@ object SavedDialog {
             text = outFile.name
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(activity.getColor(R.color.hakunaa_text))
+            setTextColor(activity.getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
             setPadding(0, (12 * density).toInt(), 0, 0)
         }
         val details = TextView(activity).apply {
-            text = "Pictures/Hakunaa • ${FileUtils.formatSize(outFile.length())} • ${format.name}"
+            text = "Pictures/Femilaa • ${FileUtils.formatSize(outFile.length())} • ${format.name}"
             textSize = 13f
-            setTextColor(activity.getColor(R.color.hakunaa_text_secondary))
+            setTextColor(activity.getColor(R.color.femilaa_text_secondary))
             gravity = Gravity.CENTER
             setPadding(0, (4 * density).toInt(), 0, 0)
         }
@@ -176,7 +176,7 @@ object SavedDialog {
                     backgroundTintList = ColorStateList.valueOf(activity.getColor(accentRes))
                 } else {
                     setTextColor(activity.getColor(accentRes))
-                    backgroundTintList = ColorStateList.valueOf(activity.getColor(R.color.hakunaa_surface))
+                    backgroundTintList = ColorStateList.valueOf(activity.getColor(R.color.femilaa_surface))
                     strokeColor = ColorStateList.valueOf(activity.getColor(accentRes))
                     strokeWidth = (1 * density).toInt()
                 }

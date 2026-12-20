@@ -10,14 +10,14 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.hakunaa.app.R
+import com.femilaa.app.R
 
 /**
  * In-app video player (ExoPlayer / Media3) — drop-in replacement
  * for VideoView in VideoToolsActivity. PlayerView (no controller)
  * + ExoPlayer: hardware-accelerated, ultra smooth, 0 lag, plays
  * far more formats than VideoView (MP4, MKV, WebM, MOV, 3GP...).
- * The video stays inside Hakunaa — no external app, no "Can't
+ * The video stays inside Femilaa — no external app, no "Can't
  * play this video" dialog. Same call shape as VideoView
  * (setVideoURI, start, pause, seekTo, stopPlayback) so every
  * play button in Video Tools works unchanged.

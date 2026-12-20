@@ -10,7 +10,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:name=".core.HakunaaApp"
+        android:name="com.hakunaa.app.core.FemilaaApp"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_icon_prism"
@@ -18,13 +18,13 @@
         android:extractNativeLibs="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Hakunaa">
+        android:theme="@style/Theme.Femilaa">
         <activity
-            android:name=".MainActivity"
+            android:name="com.hakunaa.app.MainActivity"
             android:exported="true" />
         <activity-alias
-            android:name=".MainActivityPrism"
-            android:targetActivity=".MainActivity"
+            android:name="com.femilaa.app.MainActivityPrism"
+            android:targetActivity="com.hakunaa.app.MainActivity"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_icon_prism"
@@ -36,8 +36,8 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityButterfly"
-            android:targetActivity=".MainActivity"
+            android:name="com.femilaa.app.MainActivityButterfly"
+            android:targetActivity="com.hakunaa.app.MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_icon_butterfly"
@@ -49,8 +49,8 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityFeather"
-            android:targetActivity=".MainActivity"
+            android:name="com.femilaa.app.MainActivityFeather"
+            android:targetActivity="com.hakunaa.app.MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_icon_feather"
@@ -62,8 +62,8 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityAngleFish"
-            android:targetActivity=".MainActivity"
+            android:name="com.femilaa.app.MainActivityAngleFish"
+            android:targetActivity="com.hakunaa.app.MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_icon_anglefish"
@@ -75,8 +75,8 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityAngleMagic"
-            android:targetActivity=".MainActivity"
+            android:name="com.femilaa.app.MainActivityAngleMagic"
+            android:targetActivity="com.hakunaa.app.MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_icon_anglemagic"
@@ -87,26 +87,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity android:name=".pdf.PdfToolsActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.pdf.PdfToolsActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".image.ImageCompressActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.image.ImageCompressActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".image.GovtFormActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.image.GovtFormActivity" android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".image.ImageToolActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.image.ImageToolActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".image.ImageCropActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.image.ImageCropActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".image.DpAdjustActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.image.DpAdjustActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".image.ImageToPdfActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.image.ImageToPdfActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".image.ImageEditActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.image.ImageEditActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".video.VideoCompressActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.video.VideoCompressActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".video.VideoToolsActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.video.VideoToolsActivity" android:exported="false"
             android:screenOrientation="portrait" />
         <!-- v0.1.225: portrait lock (Multi audit, CRITICAL) — rotation
              destroyed the activity (no onSaveInstanceState) and
@@ -117,7 +117,7 @@
              queue running when the app is in the background, with
              a progress + ETA notification. Tap returns to Video Tools. -->
         <service
-            android:name=".video.MultiCompressService"
+            android:name="com.hakunaa.app.video.MultiCompressService"
             android:exported="false"
             android:foregroundServiceType="mediaProcessing" />
         <!-- Single Compress background service (v0.1.267): keeps a
@@ -128,7 +128,7 @@
              died this way, user report 2026-12-04 19:24 IST).
              Same mediaProcessing type as Multi. -->
         <service
-            android:name=".video.SingleCompressService"
+            android:name="com.hakunaa.app.video.SingleCompressService"
             android:exported="false"
             android:foregroundServiceType="mediaProcessing" />
         <!-- WhatsApp Optimize background service (v0.1.276, H-10):
@@ -138,40 +138,40 @@
              mode as SingleCompressService, v0.1.267). Own channel/id
              (4104); tap returns to WhatsApp Optimize, not Video Tools. -->
         <service
-            android:name=".whatsapp.WhatsAppOptimizeService"
+            android:name="com.hakunaa.app.whatsapp.WhatsAppOptimizeService"
             android:exported="false"
             android:foregroundServiceType="mediaProcessing" />
-        <activity android:name=".whatsapp.WhatsAppOptimizeActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.whatsapp.WhatsAppOptimizeActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".files.FilesActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.files.FilesActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".scanner.ScannerActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false"
+        <activity android:name="com.hakunaa.app.scanner.ScannerActivity" android:theme="@style/Theme.Femilaa.ScannerFixed" android:exported="false"
             android:screenOrientation="portrait" />
         <activity
-            android:name=".scanner.BookScannerActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed"
+            android:name="com.hakunaa.app.scanner.BookScannerActivity" android:theme="@style/Theme.Femilaa.ScannerFixed"
             android:exported="false"
             android:screenOrientation="landscape" />
-        <activity android:name=".scanner.CropActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false" android:screenOrientation="portrait" />
-        <activity android:name=".scanner.EnhanceActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false" android:screenOrientation="portrait" />
-        <activity android:name=".scanner.PagesActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false" />
-        <activity android:name=".scanner.PagePreviewActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false" />
-        <activity android:name=".scanner.PdfExportActivity" android:theme="@style/Theme.Hakunaa.ScannerFixed" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name="com.hakunaa.app.scanner.CropActivity" android:theme="@style/Theme.Femilaa.ScannerFixed" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name="com.hakunaa.app.scanner.EnhanceActivity" android:theme="@style/Theme.Femilaa.ScannerFixed" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name="com.hakunaa.app.scanner.PagesActivity" android:theme="@style/Theme.Femilaa.ScannerFixed" android:exported="false" />
+        <activity android:name="com.hakunaa.app.scanner.PagePreviewActivity" android:theme="@style/Theme.Femilaa.ScannerFixed" android:exported="false" />
+        <activity android:name="com.hakunaa.app.scanner.PdfExportActivity" android:theme="@style/Theme.Femilaa.ScannerFixed" android:exported="false" android:screenOrientation="portrait" />
         <!-- Help & FAQ (2026-12-13): full-screen help from Profile,
              same app theme Light/Dark (not the Scanner pinned theme). -->
-        <activity android:name=".HelpFaqActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.HelpFaqActivity" android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
         <!-- Privacy & About (2026-12-13): full-screen privacy page +
              open source licenses from Profile, same app theme. -->
-        <activity android:name=".PrivacyAboutActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.PrivacyAboutActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".AppIconActivity" android:exported="false"
+        <activity android:name="com.hakunaa.app.AppIconActivity" android:exported="false"
             android:screenOrientation="portrait" />
-        <activity android:name=".CrashReportActivity" android:exported="false" />
+        <activity android:name="com.hakunaa.app.CrashReportActivity" android:exported="false" />
         <!-- Installs the crash handler before anything else starts,
              so even an early startup crash leaves a report. -->
         <provider
-            android:name=".core.CrashInitProvider"
+            android:name="com.hakunaa.app.core.CrashInitProvider"
             android:authorities="${applicationId}.crashinit"
             android:exported="false"
             android:initOrder="100" />

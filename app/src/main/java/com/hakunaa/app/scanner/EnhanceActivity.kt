@@ -27,7 +27,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.hakunaa.app.R
+import com.femilaa.app.R
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -40,7 +40,7 @@ import com.hakunaa.app.core.StatusBar
  * Enhance screen — the CamScanner-style enhance step after crop.
  *
  * - The straightened page, with an editable document name
- *   ("Hakunaa 11-12-2026 19.53" style).
+ *   ("Femilaa 11-12-2026 19.53" style).
  * - Filter thumbnails: Original, Lighten, Enhance, No Shadow, B&W…
  *   Tap one to preview it on the page — and an Adjust panel
  *   opens below the filters (Brightness / Contrast / Sharpness),
@@ -99,7 +99,7 @@ class EnhanceActivity : AppCompatActivity() {
         const val EXTRA_ENHANCED_PATHS = "enhanced_paths"
         const val EXTRA_ENHANCED_SOURCE_PATHS = "enhanced_source_paths"
         // The document name the caller already has (S-M4):
-        // Enhance used to invent a fresh "Hakunaa <date>"
+        // Enhance used to invent a fresh "Femilaa <date>"
         // on every entry, so a name typed in an earlier run
         // was lost on re-entry and the caller's name was
         // overwritten on save.
@@ -379,7 +379,7 @@ class EnhanceActivity : AppCompatActivity() {
             }
         }
 
-        // Default document name, CamScanner style: "Hakunaa 11-12-2026 19.53".
+        // Default document name, CamScanner style: "Femilaa 11-12-2026 19.53".
         // S-M4: keep a name that already exists — a name
         // restored after a rotation, or the caller's name
         // passed in — instead of inventing a fresh one on
@@ -387,7 +387,7 @@ class EnhanceActivity : AppCompatActivity() {
         // and overwrote the caller's name on save).
         val name = savedInstanceState?.getString(KEY_DOC_NAME)
             ?: intent.getStringExtra(EXTRA_DOC_NAME)
-            ?: "Hakunaa " + SimpleDateFormat("dd-MM-yyyy HH.mm", Locale.getDefault()).format(Date())
+            ?: "Femilaa " + SimpleDateFormat("dd-MM-yyyy HH.mm", Locale.getDefault()).format(Date())
         findViewById<EditText>(R.id.etDocName).setText(name)
 
         pagePaths = intent.getStringArrayListExtra(EXTRA_PAGE_PATHS) ?: emptyList()
@@ -1205,7 +1205,7 @@ class EnhanceActivity : AppCompatActivity() {
             val filter = item.tag as? ImageEnhancer.Filter ?: continue
             val selected = filter == selectedFilter
             item.findViewById<TextView>(R.id.tvFilterLabel).setTextColor(
-                if (selected) getColor(R.color.scanner_sky_blue) else getColor(R.color.hakunaa_text_secondary)
+                if (selected) getColor(R.color.scanner_sky_blue) else getColor(R.color.femilaa_text_secondary)
             )
             item.findViewById<ImageView>(R.id.ivFilterThumb).alpha = if (selected) 1f else 0.6f
             item.findViewById<View>(R.id.filterBorder).visibility =
@@ -2378,7 +2378,7 @@ class EnhanceActivity : AppCompatActivity() {
         // BEFORE the background thread starts — EditText is
         // not thread-safe, so the thread must never touch it.
         val docName = findViewById<EditText>(R.id.etDocName).text.toString()
-            .trim().ifEmpty { "Hakunaa Scan" }
+            .trim().ifEmpty { "Femilaa Scan" }
         val safeName = docName.replace(Regex("[^A-Za-z0-9 _.-]"), "_")
         // Keep the on-screen drawing in this page's slot
         // before the background thread reads it.

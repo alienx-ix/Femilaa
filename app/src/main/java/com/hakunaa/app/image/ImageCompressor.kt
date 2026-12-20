@@ -160,7 +160,7 @@ object ImageCompressor {
         var src = input
         return try {
             if (formatOf(input) == Format.HEIC) {
-                tempHeic = File(input.parent, "hakunaa_heic_${System.currentTimeMillis()}.png")
+                tempHeic = File(input.parent, "femilaa_heic_${System.currentTimeMillis()}.png")
                 if (!decodeHeicToPng(input, tempHeic)) return false
                 src = tempHeic
             }
@@ -401,7 +401,7 @@ object ImageCompressor {
                 }
                 temp = File(
                     input.parent,
-                    "hakunaa_avif_${System.currentTimeMillis()}.png"
+                    "femilaa_avif_${System.currentTimeMillis()}.png"
                 )
                 FileOutputStream(temp).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -1285,7 +1285,7 @@ object ImageCompressor {
      *  the comment was stale, so the comment is fixed, not the code. */
     fun minPossibleSize(input: File): Long {
         return try {
-            val out = File(input.parent, "hakunaa_min_${System.currentTimeMillis()}.jpg")
+            val out = File(input.parent, "femilaa_min_${System.currentTimeMillis()}.jpg")
             // Same downscale as Target (v0.1.126): the smallest the
             // photo can be is the downscaled JPEG-10 size.
             val ok = compress(input, out, 10, Format.JPEG, 2048)
@@ -1782,7 +1782,7 @@ object ImageCompressor {
             for (quality in listOf(90, 75)) {
                 val tmp = File(
                     output.parent,
-                    "hakunaa_clean_tmp_${System.currentTimeMillis()}.jpg"
+                    "femilaa_clean_tmp_${System.currentTimeMillis()}.jpg"
                 )
                 FileOutputStream(tmp).use { out ->
                     bitmap.compress(format, if (isPng) 100 else quality, out)
