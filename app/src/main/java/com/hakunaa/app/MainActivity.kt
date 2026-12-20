@@ -7,6 +7,7 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -236,7 +237,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    /** Splash Candy Pop fix (v0.1.344): ONE full-screen canvas
+    /** Splash Candy Pop fix (v0.1.345): ONE full-screen canvas
      *  view draws the current selected icon, the lowercase
      *  heavy-italic "femilaa" wordmark (all letters one colour)
      *  and the heart/sparkle accents, every position computed
@@ -331,21 +332,19 @@ class MainActivity : AppCompatActivity() {
             setShadowLayer(px(10f), 0f, px(5f), Color.argb(70, 15, 23, 42))
         }
         private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val wordPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            // Candy Pop wordmark: heavy weight + strong italic
-            // skew, lowercase, tight tracking — the approved
-            // mockup style, not plain bold-italic sans.
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            isFakeBoldText = true
-            textSkewX = -0.20f
-            letterSpacing = -0.02f
-            textSize = px(50f)
-            color = if (dark) Color.parseColor("#E8ECEF")
-                else Color.parseColor("#111827")
+        // Exact approved candy-final wordmark artwork (font,
+        // heart and sparkles as in the image Alien approved),
+        // light/dark variants; drawn scaled by screen width.
+        private val wordBitmap: Bitmap? = try {
+            BitmapFactory.decodeResource(
+                resources,
+                if (dark) R.drawable.splash_wordmark_dark
+                else R.drawable.splash_wordmark_light
+            )
+        } catch (_: Throwable) {
+            null
         }
-        private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
+        private val wordPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         fun setTime(ms: Float) {
             timeMs = ms
@@ -355,35 +354,6 @@ class MainActivity : AppCompatActivity() {
         private fun ease(t: Float): Float {
             val c = t.coerceIn(0f, 1f)
             return 1f - (1f - c) * (1f - c) * (1f - c)
-        }
-
-        private fun sparkle(cx: Float, cy: Float, r: Float, color: Int, alpha: Int, c: Canvas) {
-            val w = r * 0.22f
-            val path = Path().apply {
-                moveTo(cx, cy - r)
-                quadTo(cx + w, cy - w, cx + r, cy)
-                quadTo(cx + w, cy + w, cx, cy + r)
-                quadTo(cx - w, cy + w, cx - r, cy)
-                quadTo(cx - w, cy - w, cx, cy - r)
-                close()
-            }
-            accentPaint.color = color
-            accentPaint.alpha = alpha
-            c.drawPath(path, accentPaint)
-        }
-
-        private fun heart(cx: Float, cy: Float, s: Float, alpha: Int, c: Canvas) {
-            val path = Path().apply {
-                moveTo(cx, cy + s * 0.95f)
-                cubicTo(cx - s * 1.25f, cy + s * 0.1f, cx - s * 0.95f, cy - s * 0.95f, cx - s * 0.42f, cy - s * 0.95f)
-                cubicTo(cx - s * 0.12f, cy - s * 0.95f, cx, cy - s * 0.62f, cx, cy - s * 0.42f)
-                cubicTo(cx, cy - s * 0.62f, cx + s * 0.12f, cy - s * 0.95f, cx + s * 0.42f, cy - s * 0.95f)
-                cubicTo(cx + s * 0.95f, cy - s * 0.95f, cx + s * 1.25f, cy + s * 0.1f, cx, cy + s * 0.95f)
-                close()
-            }
-            accentPaint.color = Color.parseColor("#F43F6E")
-            accentPaint.alpha = alpha
-            c.drawPath(path, accentPaint)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -403,9 +373,13 @@ class MainActivity : AppCompatActivity() {
             val wordT = ease((timeMs - 170f) / 520f)
             val grow = 1f + 0.04f * (1f - outAlpha)
 
-            val iconSize = px(92f)
-            val gap = px(26f)
-            val wordH = px(56f)
+            // Candy-final proportions (1080-wide approved image):
+            // icon 278, gap 62, wordmark artwork 781x180.
+            val unit = minOf(w / 1080f, px(110f) / 278f)
+            val iconSize = 278f * unit
+            val gap = 62f * unit
+            val wordW = 781f * unit
+            val wordH = 180f * unit
             val blockH = iconSize + gap + wordH
             val cx = w / 2f
             val blockTop = h / 2f - blockH / 2f
@@ -432,25 +406,18 @@ class MainActivity : AppCompatActivity() {
                 canvas.drawBitmap(bmp, null, iconRect, iconPaint)
                 canvas.restore()
             }
-            // Wordmark: centred under icon, fade + gentle rise.
-            val word = "femilaa"
-            val bounds = Rect()
-            wordPaint.getTextBounds(word, 0, word.length, bounds)
-            val textW = wordPaint.measureText(word)
-            val baseline = blockTop + iconSize + gap + wordH * 0.78f +
-                px(12f) * (1f - wordT)
-            val textX = cx - textW / 2f - bounds.left
-            val wordAlpha = (255 * wordT * outAlpha).toInt()
-            wordPaint.alpha = wordAlpha
-            canvas.drawText(word, textX, baseline, wordPaint)
-            // Accents from measured word bounds (mockup spots).
-            val left = cx - textW / 2f
-            val right = cx + textW / 2f
-            sparkle(left - px(24f), baseline - px(18f), px(10f),
-                Color.parseColor(if (dark) "#A855F7" else "#8B2FE0"), wordAlpha, canvas)
-            heart(right + px(24f), baseline - px(44f), px(10f), wordAlpha, canvas)
-            sparkle(right + px(22f), baseline - px(8f), px(8f),
-                Color.parseColor("#F472B6"), wordAlpha, canvas)
+            // Wordmark artwork: centred under icon, fade + rise.
+            val wm = wordBitmap
+            if (wm != null) {
+                val rise = 14f * unit * (1f - wordT)
+                val top = blockTop + iconSize + gap + rise
+                wordPaint.alpha = (255 * wordT * outAlpha).toInt()
+                canvas.drawBitmap(
+                    wm, null,
+                    RectF(cx - wordW / 2f, top, cx + wordW / 2f, top + wordH),
+                    wordPaint
+                )
+            }
             canvas.restore()
         }
     }
