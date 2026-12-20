@@ -8,8 +8,8 @@
         <item name="colorSurface">@color/femilaa_surface</item>
         <item name="android:textColorPrimary">@color/femilaa_text</item>
         <item name="android:textColorSecondary">@color/femilaa_text_secondary</item>
-            <!-- Splash v5: Android 12+ system splash = clean theme
-             background only; the selected-icon grow animation
+            <!-- Splash v6 (v0.1.343): Android 12+ system splash = clean theme
+             background only; the Candy Pop splash
              is drawn in-app (MainActivity.showSplash). -->
         <item name="android:windowSplashScreenBackground">@color/femilaa_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>

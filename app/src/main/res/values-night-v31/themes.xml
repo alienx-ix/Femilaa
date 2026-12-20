@@ -23,8 +23,8 @@
         <item name="android:colorControlHighlight">#24E8ECEF</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-            <!-- Splash v5: Android 12+ system splash = clean theme
-             background only; the selected-icon grow animation
+            <!-- Splash v6 (v0.1.343): Android 12+ system splash = clean theme
+             background only; the Candy Pop splash
              is drawn in-app (MainActivity.showSplash). -->
         <item name="android:windowSplashScreenBackground">@color/femilaa_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>

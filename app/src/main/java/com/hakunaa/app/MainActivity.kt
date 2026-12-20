@@ -102,7 +102,7 @@ class MainActivity : AppCompatActivity() {
     private var cacheValue: TextView? = null
     private var notifValue: TextView? = null
     private var profileIcon: ImageView? = null
-    // Splash v5 (v0.1.342): cold/process-start overlay only.
+    // Splash v6 Candy Pop (v0.1.343): cold launcher overlay only.
     private var splashOverlay: View? = null
     private var splashDismiss: Runnable? = null
     private val splashHandler = Handler(Looper.getMainLooper())
@@ -174,7 +174,7 @@ class MainActivity : AppCompatActivity() {
         shell.addView(bottomNav.view)
         showTab(tabFromIntent(intent))
 
-        // Splash v5 (v0.1.342): ONLY a fresh launcher entry
+        // Splash v6 (v0.1.343): ONLY a fresh launcher entry
         // (cold start / new process / Restart Now via alias).
         // Warm resume never reaches onCreate; rotation, theme
         // recreate and process-death restore carry a saved
@@ -230,22 +230,57 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    /** Splash v5: small CURRENT SELECTED app icon (Later-pending
-     *  wins, same effective() logic as Profile/Privacy) centred,
-     *  ease-out grow 0.65 -> 1.0 + fade, then "Femilaa" fades
-     *  and rises below it. No tagline, no bottom line. Clean
-     *  light background in Light theme, professional dark
-     *  (#0F1216, AppTheme.BG) in Dark — follows the app theme
-     *  setting via AppTheme.isDark. ~1s total, then fades into
-     *  Home (already built underneath, so no extra delay).
-     *  Taps are consumed; Back exits (see onBackPressed). */
+    /** Splash v6 Candy Pop (v0.1.343, approved mockup
+     *  femilaa-candy-final.png): small CURRENT SELECTED app
+     *  icon (Later-pending wins via AppIconManager.effective)
+     *  above lowercase bold-italic "femilaa" — ALL letters one
+     *  colour — with a pink heart top-right of the word, a
+     *  purple sparkle left and a pink sparkle lower-right
+     *  (canvas-drawn, no emoji/asset). No tagline, no bottom
+     *  line. Clean #F6F7F9 in Light, #0F1216 (AppTheme.BG)
+     *  with a light word in Dark; accents identical.
+     *
+     *  No white flash: the window background is set to the
+     *  splash tone before the first frame (AppTheme also does
+     *  this for every activity; pure white there was the
+     *  v0.1.342 flash), the Main root background is
+     *  @color/femilaa_background, the Android 12+ system
+     *  splash background is the same tone (values-v31 /
+     *  values-night-v31) and its default exit animation is
+     *  removed instantly so it cannot fade over a different
+     *  colour. Platform limit: the system splash is drawn
+     *  before the app process starts, so it follows the
+     *  SYSTEM light/dark setting, not the in-app theme
+     *  choice; if those differ, that first tone differs.
+     *
+     *  Timing (identical Light/Dark, alpha/scale only =
+     *  hardware-accelerated, no layout work): icon grow/fade
+     *  560ms ease-out, word fade/rise/grow 170+520ms, brief
+     *  hold to 820ms, then a 280ms decelerate crossfade
+     *  (overlay fades, column scales 1.0 -> 1.04) into Home,
+     *  already built underneath. Total ~1.10s, no cut, no
+     *  lingering. Taps consumed;
+     *  Back exits (see onBackPressed). Cold launcher entry
+     *  only (caller checks savedInstanceState + ACTION_MAIN),
+     *  so warm resume / rotation / theme recreate /
+     *  process-death restore never replay it. */
     private fun showSplash(root: FrameLayout) {
         val dark = com.hakunaa.app.core.AppTheme.isDark(this)
+        val bg = if (dark) com.hakunaa.app.core.AppTheme.BG
+            else Color.parseColor("#F6F7F9")
+        // Match the window itself to the splash before the
+        // first frame, and kill the Android 12+ system-splash
+        // exit animation (its fade revealed the old white
+        // window background = the starting white flash).
+        try {
+            window.setBackgroundDrawable(ColorDrawable(bg))
+            if (Build.VERSION.SDK_INT >= 31) {
+                splashScreen.setOnExitAnimationListener { it.remove() }
+            }
+        } catch (_: Throwable) {
+        }
         val overlay = FrameLayout(this).apply {
-            setBackgroundColor(
-                if (dark) com.hakunaa.app.core.AppTheme.BG
-                else Color.parseColor("#F6F7F9")
-            )
+            setBackgroundColor(bg)
             isClickable = true
             isFocusable = true
             contentDescription = "Femilaa"
@@ -261,7 +296,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
-            )
+            ).apply { bottomMargin = dp(36) }
         }
         // Soft shadow: opaque rounded backing (icon background
         // colour) carries the elevation; the icon itself is
@@ -274,8 +309,8 @@ class MainActivity : AppCompatActivity() {
             }
             elevation = dp(6).toFloat()
             alpha = 0f
-            scaleX = 0.65f
-            scaleY = 0.65f
+            scaleX = 0.78f
+            scaleY = 0.78f
             layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
         }
         val icon = ImageView(this).apply {
@@ -299,23 +334,45 @@ class MainActivity : AppCompatActivity() {
         }
         iconBox.addView(icon)
         column.addView(iconBox)
+        // Wordmark box: padding reserves room for the accents
+        // (purple sparkle left, heart + pink sparkle right).
+        val wordBox = FrameLayout(this).apply {
+            alpha = 0f
+            translationY = dp(12).toFloat()
+            scaleX = 0.96f
+            scaleY = 0.96f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(20) }
+        }
         val name = TextView(this).apply {
-            text = "Femilaa"
-            textSize = 28f
-            setTypeface(typeface, Typeface.BOLD)
+            text = "femilaa"
+            textSize = 44f
+            typeface = Typeface.create(
+                "sans-serif", Typeface.BOLD_ITALIC
+            )
+            letterSpacing = -0.01f
+            includeFontPadding = false
             setTextColor(
                 if (dark) Color.parseColor("#E8ECEF")
                 else Color.parseColor("#111827")
             )
             gravity = Gravity.CENTER
-            alpha = 0f
-            translationY = dp(14).toFloat()
-            layoutParams = LinearLayout.LayoutParams(
+            setPadding(dp(30), dp(12), dp(34), dp(6))
+            layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(18) }
+            )
         }
-        column.addView(name)
+        wordBox.addView(name)
+        wordBox.addView(SplashAccentsView(this, dark).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        })
+        column.addView(wordBox)
         overlay.addView(column)
         root.addView(overlay)
         splashOverlay = overlay
@@ -327,13 +384,13 @@ class MainActivity : AppCompatActivity() {
             }
             iconBox.animate()
                 .alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(620)
+                .setDuration(560)
                 .setInterpolator(DecelerateInterpolator(1.6f))
                 .start()
-            name.animate()
-                .alpha(1f).translationY(0f)
-                .setStartDelay(260)
-                .setDuration(480)
+            wordBox.animate()
+                .alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(170)
+                .setDuration(520)
                 .setInterpolator(DecelerateInterpolator(1.6f))
                 .start()
         }
@@ -341,16 +398,99 @@ class MainActivity : AppCompatActivity() {
             if (splashOverlay !== overlay) return@Runnable
             splashOverlay = null
             splashDismiss = null
+            // Smooth crossfade into Home: overlay fades while
+            // the column gently grows, one decelerate curve.
+            column.animate()
+                .scaleX(1.04f).scaleY(1.04f)
+                .setDuration(280)
+                .setInterpolator(DecelerateInterpolator(1.4f))
+                .start()
             overlay.animate()
                 .alpha(0f)
-                .setDuration(180)
+                .setDuration(280)
+                .setInterpolator(DecelerateInterpolator(1.4f))
                 .withEndAction {
                     (overlay.parent as? ViewGroup)?.removeView(overlay)
                 }
                 .start()
         }
         splashDismiss = dismiss
-        splashHandler.postDelayed(dismiss, 900)
+        splashHandler.postDelayed(dismiss, 820)
+    }
+
+    /** Candy Pop accents drawn on canvas (no emoji, no new
+     *  asset): purple 4-point sparkle left of the word, pink
+     *  heart top-right, pink sparkle lower-right — mockup
+     *  proportions, same colours in Light and Dark. */
+    private class SplashAccentsView(context: Context, private val dark: Boolean) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val d = resources.displayMetrics.density
+        private fun px(v: Float) = v * d
+
+        private fun sparkle(cx: Float, cy: Float, r: Float, color: Int, c: Canvas) {
+            // 4-point star: tips on the axes, concave waist.
+            val w = r * 0.22f
+            val path = Path().apply {
+                moveTo(cx, cy - r)
+                quadTo(cx + w, cy - w, cx + r, cy)
+                quadTo(cx + w, cy + w, cx, cy + r)
+                quadTo(cx - w, cy + w, cx - r, cy)
+                quadTo(cx - w, cy - w, cx, cy - r)
+                close()
+            }
+            paint.color = color
+            c.drawPath(path, paint)
+        }
+
+        private fun heart(cx: Float, cy: Float, s: Float, color: Int, c: Canvas) {
+            // s = half-width; classic two-lobe bezier heart.
+            val path = Path().apply {
+                moveTo(cx, cy + s * 0.95f)
+                cubicTo(
+                    cx - s * 1.25f, cy + s * 0.1f,
+                    cx - s * 0.95f, cy - s * 0.95f,
+                    cx - s * 0.42f, cy - s * 0.95f
+                )
+                cubicTo(
+                    cx - s * 0.12f, cy - s * 0.95f,
+                    cx, cy - s * 0.62f,
+                    cx, cy - s * 0.42f
+                )
+                cubicTo(
+                    cx, cy - s * 0.62f,
+                    cx + s * 0.12f, cy - s * 0.95f,
+                    cx + s * 0.42f, cy - s * 0.95f
+                )
+                cubicTo(
+                    cx + s * 0.95f, cy - s * 0.95f,
+                    cx + s * 1.25f, cy + s * 0.1f,
+                    cx, cy + s * 0.95f
+                )
+                close()
+            }
+            paint.color = color
+            c.drawPath(path, paint)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            // Purple sparkle, left, mid-height of the word.
+            // Dark uses a brighter purple so it stays equally
+            // visible on #0F1216 (same hue family as Light).
+            sparkle(
+                px(14f), h * 0.58f, px(9f),
+                Color.parseColor(if (dark) "#A855F7" else "#8B2FE0"), canvas
+            )
+            // Pink heart, top-right above the last letter.
+            heart(w - px(16f), px(13f), px(9.5f), Color.parseColor("#F43F6E"), canvas)
+            // Pink sparkle, lower-right below the heart.
+            sparkle(w - px(13f), h - px(13f), px(7.5f), Color.parseColor("#F472B6"), canvas)
+        }
     }
 
     @Deprecated("Deprecated in Java")

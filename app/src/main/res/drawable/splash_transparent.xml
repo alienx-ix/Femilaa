@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Splash v5 (v0.1.342): transparent icon for the Android 12+
-     system splash, so only the in-app selected-icon splash
+<!-- Splash v6 (v0.1.343): transparent icon for the Android 12+
+     system splash, so only the in-app Candy Pop splash
      shows (no double icon). Background stays theme-matched. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">

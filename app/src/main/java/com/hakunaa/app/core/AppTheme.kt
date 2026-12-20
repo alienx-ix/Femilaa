@@ -132,7 +132,28 @@ object AppTheme {
     }
 
     /** Apply the saved choice to AppCompat night mode so
-     *  values-night resources (dialogs, menus, @color) match. */
+     *  values-night resources (dialogs, menus, @color) match.
+     *
+     *  Splash white-flash root fix (v0.1.343): AppCompat night
+     *  mode is in-process only, so the Android 12+ system
+     *  splash / starting window — drawn by the system BEFORE
+     *  the app process starts — resolved values vs values-night
+     *  from the SYSTEM light/dark setting. App Dark + system
+     *  Light therefore opened with a light (#F6F7F9, seen as
+     *  white) splash, then flipped dark; app Light + system
+     *  Dark flipped the other way. UiModeManager
+     *  .setApplicationNightMode (API 31+) registers the app's
+     *  own night mode WITH THE SYSTEM, which persists it and
+     *  applies it to the starting window/splash of the next
+     *  cold start — so the very first frame is already
+     *  dark-matched in Dark and light-matched in Light,
+     *  whichever way the system setting points. Called on
+     *  every app start and every theme switch (setChoice ->
+     *  applyNightMode), so it is always registered before the
+     *  next cold open. Limits: the first cold open after
+     *  installing this version (before it has run once) and
+     *  Android <12 starting windows can still follow the
+     *  system setting for that one frame. */
     fun applyNightMode(context: Context) {
         refresh(context)
         AppCompatDelegate.setDefaultNightMode(
@@ -142,6 +163,21 @@ object AppTheme {
                 else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
             }
         )
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            try {
+                val uiMode = context.getSystemService(
+                    android.app.UiModeManager::class.java
+                )
+                uiMode?.setApplicationNightMode(
+                    when (choice(context)) {
+                        "Dark" -> android.app.UiModeManager.MODE_NIGHT_YES
+                        "Light" -> android.app.UiModeManager.MODE_NIGHT_NO
+                        else -> android.app.UiModeManager.MODE_NIGHT_AUTO
+                    }
+                )
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -227,10 +263,13 @@ object AppTheme {
                     if (activity.javaClass.name.startsWith(SCANNER_PACKAGE)) return
                     // Window background matches the theme before the
                     // first frame: no light flash entering Dark, no
-                    // dark flash returning to Light.
+                    // dark flash returning to Light. Light uses the
+                    // splash/Home tone #F6F7F9, never pure white
+                    // (v0.1.343: pure white here was the full-white
+                    // flash at splash start/close).
                     try {
                         activity.window.setBackgroundDrawable(
-                            ColorDrawable(if (darkActive) BG else Color.WHITE)
+                            ColorDrawable(if (darkActive) BG else Color.parseColor("#F6F7F9"))
                         )
                         val controller = WindowInsetsControllerCompat(
                             activity.window, activity.window.decorView
