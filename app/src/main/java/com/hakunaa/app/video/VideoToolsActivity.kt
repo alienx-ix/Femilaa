@@ -1267,15 +1267,15 @@ class VideoToolsActivity : AppCompatActivity() {
         // Safe on success paths too: newToolOverlay calls this when
         // a result screen opens, but by then the encode is done,
         // so cancel is a no-op on a finished session and the
-        // notification was already hidden. Multi is unaffected:
-        // its worker loop already breaks when toolOverlay changes,
-        // and this cancel only makes that stop immediate instead
-        // of waiting for the next progress tick (the item still
-        // goes back to WAITING, see multiProcessItem).
+        // notification was already hidden. v0.1.356: scoped to
+        // the Single owner — Multi is truly unaffected now; its
+        // worker loop breaks when toolOverlay changes and its
+        // own leave-cancel stops its encode on the next progress
+        // tick (the item goes back to WAITING, multiProcessItem).
         singleRunGeneration++
         singleRunActive = false
-        try { VideoCompressor.cancel() } catch (_: Throwable) { }
-        try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+        try { VideoCompressor.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
+        try { VideoToolsEngine.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
         hideSingleCompressNotification()
         closeFullScreenPlayer()
         val overlay = toolOverlay ?: return
@@ -3274,8 +3274,8 @@ class VideoToolsActivity : AppCompatActivity() {
             if (cancelled) return
             cancelled = true
             singleRunGeneration++
-            try { VideoCompressor.cancel() } catch (_: Throwable) { }
-            try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+            try { VideoCompressor.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
+            try { VideoToolsEngine.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
             try { activeCompressDialog?.dismiss() } catch (_: Throwable) { }
             activeCompressDialog = null
             hideSingleCompressNotification()
@@ -3652,8 +3652,8 @@ class VideoToolsActivity : AppCompatActivity() {
             singleRunGeneration++
             try { smartDialog.dismiss() } catch (_: Throwable) { }
             hideSingleCompressNotification()
-            try { VideoCompressor.cancel() } catch (_: Throwable) { }
-            try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+            try { VideoCompressor.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
+            try { VideoToolsEngine.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
             for (f in smartMadeFiles) {
                 try { f.delete() } catch (_: Throwable) { }
             }
@@ -3697,7 +3697,15 @@ class VideoToolsActivity : AppCompatActivity() {
         val durationSec = (durationMs / 1000.0).coerceAtLeast(1.0)
         val inputBitrateKbps = (inputSize * 8.0 / 1000.0) / durationSec
         val crfShift = if (inputBitrateKbps < 1000) 3 else 0
+        // v0.1.356: resolution labels are SHORT-side caps
+        // (720x1280 portrait is 720p, not 1080p). The ladder
+        // used height, so portrait 720x1280 got a wasted
+        // "1080p" encode at the same 720x1280 size as "720p".
+        val inputW = probeInfo?.width ?: 0
         val inputH = probeInfo?.height ?: 0
+        val inputShort = if (inputW > 0 && inputH > 0) {
+            minOf(inputW, inputH)
+        } else inputH
         val specs = mutableListOf<Triple<String, Int, VideoCompressor.Resolution>>()
         // Resolutions to try. Smart runs EXACTLY as many encodes
         // as results shown (max 4) — the user (2026-11-28) saw
@@ -3708,11 +3716,11 @@ class VideoToolsActivity : AppCompatActivity() {
         data class SmartRes(val label: String, val height: Int, val baseCrf: Int, val res: VideoCompressor.Resolution)
         val resList = mutableListOf<SmartRes>()
         fun addResEntry(label: String, height: Int, baseCrf: Int, res: VideoCompressor.Resolution) {
-            if (inputH <= 0 || height <= inputH) {
+            if (inputShort <= 0 || height <= inputShort) {
                 resList.add(SmartRes(label, height, baseCrf, res))
             }
         }
-        if (inputH <= 0) {
+        if (inputShort <= 0) {
             // v0.1.260 (audit H4): probe failed — the input height is
             // unknown, so the no-upscale guard (height <= inputH) can't
             // tell a downscale from an upscale, and the 1080/720/480
@@ -3725,7 +3733,7 @@ class VideoToolsActivity : AppCompatActivity() {
             addResEntry("1080p", 1080, 23 + crfShift, VideoCompressor.Resolution.P1080)
             addResEntry("720p", 720, 26 + crfShift, VideoCompressor.Resolution.P720)
             addResEntry("480p", 480, 28 + crfShift, VideoCompressor.Resolution.P480)
-            if (resList.size < 2 && inputH > 480 && inputH != 720 && inputH != 1080) {
+            if (resList.size < 2 && inputShort > 480 && inputShort != 720 && inputShort != 1080) {
                 // Odd height (e.g. 640p portrait video): also try the
                 // ORIGINAL resolution, so Smart has more than one
                 // resolution to offer — but ONLY when the ladder gives
@@ -3733,12 +3741,12 @@ class VideoToolsActivity : AppCompatActivity() {
                 // result showed for a 360x640 video). For a tall video
                 // (e.g. 720x1600) the ladder already gives 3, so
                 // ORIGINAL would only add 2 wasted encodes.
-                resList.add(SmartRes("${inputH}p", inputH, 26 + crfShift, VideoCompressor.Resolution.ORIGINAL))
+                resList.add(SmartRes("${inputShort}p", inputShort, 26 + crfShift, VideoCompressor.Resolution.ORIGINAL))
             }
         }
         if (resList.isEmpty()) {
             // Input below 480p: compress at the original resolution.
-            resList.add(SmartRes("${inputH}p", inputH, 28 + crfShift, VideoCompressor.Resolution.ORIGINAL))
+            resList.add(SmartRes("${inputShort}p", inputShort, 28 + crfShift, VideoCompressor.Resolution.ORIGINAL))
         }
         // Specs: std CRF for each resolution (highest first), then
         // Max CRF for the SMALLEST resolutions first, until 4 total.
@@ -3914,7 +3922,7 @@ class VideoToolsActivity : AppCompatActivity() {
                         if (p >= 0) SingleCompressService.updateProgress(p)
                     }
                 },
-                { ok, msg ->
+                onDone = { ok, msg ->
                     runOnUiThread {
                         // v0.1.248: user cancelled — stop here (no
                         // partial result, no next version). runOne's
@@ -4702,7 +4710,12 @@ class VideoToolsActivity : AppCompatActivity() {
                 val pickedH = label.removeSuffix("p").toIntOrNull() ?: 0
                 val nativeH = probeInfo?.height ?: 0
                 val nativeW = probeInfo?.width ?: 0
-                if (pickedH > 0 && nativeH > 0 && pickedH > nativeH) {
+                // v0.1.356: caps are short-side — 1080p on a
+                // 720x1280 portrait video downscales nothing.
+                val nativeShort = if (nativeW > 0 && nativeH > 0) {
+                    minOf(nativeW, nativeH)
+                } else nativeH
+                if (pickedH > 0 && nativeShort > 0 && pickedH > nativeShort) {
                     // Picked above the native resolution — inform +
                     // auto switch to Original (v0.1.207, user 18:37).
                     advRes = VideoCompressor.Resolution.ORIGINAL
@@ -5668,8 +5681,8 @@ class VideoToolsActivity : AppCompatActivity() {
         val advCancelBtn = popupPillButton("Cancel", false) {
             advCancelled = true
             try { progDialog.dismiss() } catch (_: Throwable) { }
-            try { VideoCompressor.cancel() } catch (_: Throwable) { }
-            try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+            try { VideoCompressor.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
+            try { VideoToolsEngine.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
@@ -5697,8 +5710,8 @@ class VideoToolsActivity : AppCompatActivity() {
                 singleRunGeneration++
                 try { progDialog.dismiss() } catch (_: Throwable) { }
                 hideSingleCompressNotification()
-                try { VideoCompressor.cancel() } catch (_: Throwable) { }
-                try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+                try { VideoCompressor.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
+                try { VideoToolsEngine.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
                 singleRunActive = false
                 if (timeout) {
                     pv.status.text =
@@ -6084,8 +6097,8 @@ class VideoToolsActivity : AppCompatActivity() {
             showCancel = true,
             onCancel = {
                 cancelled = true
-                VideoCompressor.cancel()
-                VideoToolsEngine.cancel()
+                VideoCompressor.cancel(VideoCompressor.OWNER_SINGLE)
+                VideoToolsEngine.cancel(VideoCompressor.OWNER_SINGLE)
             }
         )
         // v0.1.245: notification during Convert (user 2026-12-02
@@ -6844,8 +6857,8 @@ class VideoToolsActivity : AppCompatActivity() {
             showCancel = true,
             onCancel = {
                 cancelled = true
-                VideoCompressor.cancel()
-                VideoToolsEngine.cancel()
+                VideoCompressor.cancel(VideoCompressor.OWNER_SINGLE)
+                VideoToolsEngine.cancel(VideoCompressor.OWNER_SINGLE)
             }
         )
         // v0.1.245: notification during Rotate (user 2026-12-02
@@ -8700,7 +8713,12 @@ class VideoToolsActivity : AppCompatActivity() {
         val res = item.resolution ?: multiRes
         if (res == VideoCompressor.Resolution.ORIGINAL) return res
         val target = multiResTargetHeight(res)
-        if (item.height > 0 && target > 0 && item.height < target) return VideoCompressor.Resolution.ORIGINAL
+        // v0.1.356: short-side cap — 1080p on 720x1280 is
+        // really Original; label/summary must say so.
+        val shortSide = if (item.width > 0 && item.height > 0) {
+            minOf(item.width, item.height)
+        } else item.height
+        if (shortSide > 0 && target > 0 && shortSide < target) return VideoCompressor.Resolution.ORIGINAL
         return res
     }
 
@@ -10265,8 +10283,8 @@ class VideoToolsActivity : AppCompatActivity() {
     private fun cancelSingleRun(timeout: Boolean) {
         if (!singleRunActive && !smartRunning) return
         singleRunGeneration++
-        try { VideoCompressor.cancel() } catch (_: Throwable) { }
-        try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+        try { VideoCompressor.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
+        try { VideoToolsEngine.cancel(VideoCompressor.OWNER_SINGLE) } catch (_: Throwable) { }
         try { activeCompressDialog?.dismiss() } catch (_: Throwable) { }
         activeCompressDialog = null
         hideSingleCompressNotification()
@@ -10288,8 +10306,8 @@ class VideoToolsActivity : AppCompatActivity() {
     private fun cancelMultiRun(timeout: Boolean) {
         if (!multiWorkerAlive) return
         multiCancelled = true
-        try { VideoCompressor.cancel() } catch (_: Throwable) { }
-        try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+        try { VideoCompressor.cancel(VideoCompressor.OWNER_MULTI) } catch (_: Throwable) { }
+        try { VideoToolsEngine.cancel(VideoCompressor.OWNER_MULTI) } catch (_: Throwable) { }
         try { MultiCompressService.stop(this) } catch (_: Throwable) { }
         multiNotifActive = false
         toast(
@@ -11342,8 +11360,8 @@ class VideoToolsActivity : AppCompatActivity() {
         while (true) {
             if (latch.await(1, TimeUnit.SECONDS)) return true
             if (multiCancelled) {
-                try { VideoCompressor.cancel() } catch (_: Throwable) { }
-                try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+                try { VideoCompressor.cancel(VideoCompressor.OWNER_MULTI) } catch (_: Throwable) { }
+                try { VideoToolsEngine.cancel(VideoCompressor.OWNER_MULTI) } catch (_: Throwable) { }
                 waitedAfterCancel += 1000
                 if (waitedAfterCancel >= 10_000) return false
             }
@@ -11412,7 +11430,7 @@ class VideoToolsActivity : AppCompatActivity() {
             // WAITING below and the worker stops.
             if (!leaveCancelSent && toolOverlay !== multiRoot) {
                 leaveCancelSent = true
-                try { VideoCompressor.cancel() } catch (_: Throwable) { }
+                try { VideoCompressor.cancel(VideoCompressor.OWNER_MULTI) } catch (_: Throwable) { }
             }
             val pct = p.coerceIn(0, 100)
             // v0.1.224: ONE encode, so the % is just the raw %
@@ -11443,6 +11461,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 item.file.absolutePath, outFile.absolutePath,
                 crf, codec, res,
                 preset = ffmpegPreset,
+                owner = VideoCompressor.OWNER_MULTI,
                 onProgress = onProgress,
                 onDone = { ok, note ->
                     doneOk = ok

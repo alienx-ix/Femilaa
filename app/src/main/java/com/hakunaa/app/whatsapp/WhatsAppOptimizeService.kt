@@ -142,8 +142,10 @@ class WhatsAppOptimizeService : Service() {
      *  partial deleted, UI restored, time-limit message), then
      *  stop foreground. Never retries the encode. */
     override fun onTimeout(startId: Int, fgsType: Int) {
+        // v0.1.356: the handler cancels WhatsApp's OWN session
+        // only. The old global VideoCompressor.cancel() here
+        // killed a background Single/Multi encode on timeout.
         try { timeoutHandler?.invoke() } catch (_: Throwable) { }
-        try { com.hakunaa.app.video.VideoCompressor.cancel() } catch (_: Throwable) { }
         postTimeoutNotification()
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
         try { stopSelf() } catch (_: Throwable) { }

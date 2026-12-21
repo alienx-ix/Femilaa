@@ -620,6 +620,14 @@ object PdfTools {
         isCancelled: (() -> Boolean)? = null
     ): Int {
         var replaced = 0
+        // v0.1.356 (H8): one image cache for the whole run — a
+        // logo/header repeated on every page of a 390-page PDF
+        // was decoded + re-encoded (JPEG and lossless both) on
+        // EVERY page. Same targetDpi/quality/max-size images now
+        // reuse the first replacement; encode params and quality
+        // are unchanged. A fresh cache per call, so different
+        // Smart levels / Custom runs never share replacements.
+        val imageCache = SmartImageCache()
         return try {
             loadMixed(input).use { doc ->
                 val totalPages = doc.numberOfPages
@@ -635,7 +643,7 @@ object PdfTools {
                     val maxH = (page.mediaBox.height / 72f * targetDpi).toInt()
                     replaced += downscaleImages(
                         doc, page.resources, maxW, maxH, jpegQuality,
-                        isCancelled = isCancelled
+                        isCancelled = isCancelled, cache = imageCache
                     )
                     if (isCancelled?.invoke() == true) {
                         try { output.delete() } catch (_: Throwable) { }
@@ -2060,6 +2068,131 @@ object PdfTools {
         }
     }
 
+    /** v0.1.356 (H8): replacements already made in ONE
+     *  compressSmart run, so a repeated logo/header is encoded
+     *  once, not once per page. Three safe keys, all scoped to
+     *  the same maxW/maxH (quality is fixed for the run):
+     *  - [byStream]: the same image stream object referenced by
+     *    many pages (null = deterministically left unchanged);
+     *  - [encoded]: replacement streams — a resources dict or
+     *    form shared across pages re-encounters its own
+     *    replacement on the next page and must not re-encode it
+     *    (JPEG-of-JPEG quality loss, 390 times);
+     *  - [byBucket]: distinct stream copies with identical
+     *    content, verified by the full [imageIdentityKey]
+     *    (rendering dict + decoded-bytes hash, the Lossless
+     *    dedup identity). The cheap bucket (max size, image
+     *    size, stream length) means unique page images are
+     *    never hashed — only a same-size/same-length repeat
+     *    candidate is. Reusing one replacement object for many
+     *    references is the Merge-result pattern: PDFBox writes
+     *    the shared stream once. No bitmaps are held. */
+    private class SmartImageCache {
+        val byStream =
+            java.util.IdentityHashMap<COSStream, HashMap<Long, PDImageXObject?>>()
+        val encoded =
+            java.util.IdentityHashMap<COSStream, MutableSet<Long>>()
+        val byBucket = HashMap<String, MutableList<ContentEntry>>()
+
+        class ContentEntry(
+            val original: COSStream,
+            val replacement: PDImageXObject
+        ) {
+            var identity: String? = null
+            var identityTried = false
+        }
+    }
+
+    /** [downscaleImage] through the per-run [SmartImageCache]:
+     *  identical image + identical max size returns the first
+     *  replacement instead of decoding/encoding again. Every
+     *  miss runs the unchanged [downscaleImage], so quality,
+     *  codec choice and size decisions are exactly as before;
+     *  a failed encode (null for a large image) is NOT cached,
+     *  so a later page retries exactly as before. */
+    private fun downscaleImageCached(
+        doc: PDDocument,
+        image: PDImageXObject,
+        maxW: Int,
+        maxH: Int,
+        quality: Float,
+        cache: SmartImageCache
+    ): PDImageXObject? {
+        val stream = image.cosObject
+        val maxKey = (maxW.toLong() shl 32) or
+            (maxH.toLong() and 0xFFFFFFFFL)
+        // Already our replacement at this max size: leave it.
+        if (cache.encoded[stream]?.contains(maxKey) == true) {
+            return null
+        }
+        cache.byStream[stream]?.let { byMax ->
+            if (byMax.containsKey(maxKey)) return byMax[maxKey]
+        }
+        // Same gate as downscaleImage: a small image that fits
+        // is left unchanged — cache that decision, never hash it.
+        val needsEncode = image.width > maxW || image.height > maxH ||
+            image.width.toLong() * image.height.toLong() > 50_000L
+        if (!needsEncode) {
+            cache.byStream.getOrPut(stream) { HashMap() }[maxKey] = null
+            return null
+        }
+        // Identical-copy lookup, only when a cheap-bucket twin
+        // was already encoded in this run.
+        val streamLength = try {
+            stream.getLength()
+        } catch (_: Throwable) {
+            -1L
+        }
+        val bucket = if (streamLength > 0L) {
+            "$maxKey|${image.width}x${image.height}|$streamLength"
+        } else {
+            null
+        }
+        var identity: String? = null
+        var identityTried = false
+        if (bucket != null) {
+            val entries = cache.byBucket[bucket]
+            if (!entries.isNullOrEmpty()) {
+                identity = imageIdentityKey(stream)
+                identityTried = true
+                if (identity != null) {
+                    for (entry in entries) {
+                        if (!entry.identityTried) {
+                            entry.identity =
+                                imageIdentityKey(entry.original)
+                            entry.identityTried = true
+                        }
+                        if (entry.identity == identity) {
+                            cache.byStream.getOrPut(stream) {
+                                HashMap()
+                            }[maxKey] = entry.replacement
+                            return entry.replacement
+                        }
+                    }
+                }
+            }
+        }
+        val replacement = downscaleImage(doc, image, maxW, maxH, quality)
+        if (replacement != null) {
+            cache.byStream.getOrPut(stream) { HashMap() }[maxKey] =
+                replacement
+            cache.encoded.getOrPut(replacement.cosObject) {
+                mutableSetOf()
+            }.add(maxKey)
+            if (bucket != null) {
+                val entry = SmartImageCache.ContentEntry(
+                    stream, replacement
+                )
+                entry.identity = identity
+                entry.identityTried = identityTried
+                cache.byBucket.getOrPut(bucket) {
+                    mutableListOf()
+                }.add(entry)
+            }
+        }
+        return replacement
+    }
+
     /** Walk a page's XObjects (including nested Form XObjects) and downscale images. Returns the count replaced. */
     private fun downscaleImages(
         doc: PDDocument,
@@ -2075,7 +2208,10 @@ object PdfTools {
         visited: MutableSet<COSDictionary> = java.util.Collections.newSetFromMap(
             java.util.IdentityHashMap<COSDictionary, Boolean>()
         ),
-        isCancelled: (() -> Boolean)? = null
+        isCancelled: (() -> Boolean)? = null,
+        // v0.1.356 (H8): shared across all pages of one
+        // compressSmart run (see SmartImageCache).
+        cache: SmartImageCache = SmartImageCache()
     ): Int {
         if (resources == null) return 0
         if (!visited.add(resources.cosObject)) return 0
@@ -2090,14 +2226,17 @@ object PdfTools {
             } ?: continue
             when (xObject) {
                 is PDImageXObject -> {
-                    val replacement = downscaleImage(doc, xObject, maxW, maxH, quality)
+                    val replacement = downscaleImageCached(
+                        doc, xObject, maxW, maxH, quality, cache
+                    )
                     if (replacement != null) {
                         resources.put(name, replacement)
                         count++
                     }
                 }
                 is PDFormXObject -> count += downscaleImages(
-                    doc, xObject.resources, maxW, maxH, quality, visited, isCancelled
+                    doc, xObject.resources, maxW, maxH, quality,
+                    visited, isCancelled, cache
                 )
             }
         }

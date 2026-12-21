@@ -1415,20 +1415,57 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             Thread {
                 var codec = ""
                 var audioCodec = ""
+                var videoCount = 0
+                var audioCount = 0
+                var extraCount = 0
+                var isHdr = false
+                var pixFmt = ""
                 try {
                     val info = FFprobeKit.getMediaInformation(file.absolutePath)
                     for (stream in info.mediaInformation?.streams ?: emptyList()) {
-                        val t = stream.type ?: ""
-                        if (t.equals("video", true) && codec.isEmpty()) {
-                            codec = (stream.codec ?: "").lowercase()
-                        }
-                        if (t.equals("audio", true) && audioCodec.isEmpty()) {
-                            audioCodec = (stream.codec ?: "").lowercase()
+                        val t = (stream.type ?: "").lowercase()
+                        when (t) {
+                            "video" -> {
+                                videoCount++
+                                if (codec.isEmpty()) {
+                                    codec = (stream.codec ?: "").lowercase()
+                                    try {
+                                        pixFmt = (stream.getStringProperty(
+                                            "pix_fmt"
+                                        ) ?: "").lowercase()
+                                        val trc = stream.getStringProperty(
+                                            "color_transfer"
+                                        ) ?: ""
+                                        if (trc.contains("smpte2084", true) ||
+                                            trc.contains("arib-std-b67", true)
+                                        ) isHdr = true
+                                    } catch (_: Throwable) { }
+                                }
+                            }
+                            "audio" -> {
+                                audioCount++
+                                if (audioCodec.isEmpty()) {
+                                    audioCodec = (stream.codec ?: "").lowercase()
+                                }
+                            }
+                            // Subtitle / data / attachment tracks:
+                            // not WhatsApp-ready as-is.
+                            else -> extraCount++
                         }
                     }
                 } catch (_: Throwable) {
                 }
+                // v0.1.356: ready-as-is only for exactly one
+                // SDR 8-bit yuv420p H.264 video + at most one
+                // AAC audio and no extra tracks. HEVC/AV1,
+                // HDR, 10-bit/4:2:2 and multi-track files get
+                // the single encode (which drops extras and
+                // notes it) instead of a false "ready".
                 val waReady = codec == "h264" &&
+                    videoCount == 1 && audioCount <= 1 &&
+                    extraCount == 0 && !isHdr &&
+                    (pixFmt.isEmpty() || pixFmt == "yuv420p" ||
+                        pixFmt == "yuvj420p") &&
                     (audioCodec.isEmpty() || audioCodec == "aac")
                 runOnUiThread {
                     if (!isCurrentRun(gen) || !isAlive()) return@runOnUiThread
@@ -1599,26 +1636,12 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
 
         val durationMs = (durationSec * 1000).toLong()
         var finished = false
-        FFmpegKitConfig.enableStatisticsCallback { statistics: Statistics ->
-            if (finished || !isCurrentRun(gen)) return@enableStatisticsCallback
-            val time = statistics.time
-            if (durationMs > 0 && time > 0) {
-                val percent = ((time.toDouble() / durationMs.toDouble()) * 100.0)
-                    .toInt().coerceIn(0, 100)
-                runOnUiThread {
-                    if (isCurrentRun(gen)) {
-                        updateProgress(percent, "Optimizing…")
-                        WhatsAppOptimizeService.updateProgress(percent)
-                        markEncodeOutIfExists()
-                    }
-                }
-            }
-        }
         try {
             val session = com.arthenica.ffmpegkit.FFmpegSession.create(
                 args.toTypedArray()
             ) { s ->
                 finished = true
+                VideoCompressor.unregisterProgress(s.sessionId)
                 // Cancelled/stale run: clean partial, touch nothing.
                 if (!isCurrentRun(gen)) {
                     try { out.delete() } catch (_: Throwable) { }
@@ -1648,6 +1671,16 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                             showResult(out, Kind.VIDEO, inputSize, note, "mp4")
                             clearEncodeOutTracking()
                         }
+                        ok && size <= 0L -> {
+                            // v0.1.356: success code but empty
+                            // output (storage full) — a failure,
+                            // not "already as small as it gets".
+                            try { out.delete() } catch (_: Throwable) { }
+                            unmarkEncodeOut()
+                            optimizeFailed(
+                                "Not enough storage — free some space and try again."
+                            )
+                        }
                         ok -> {
                             // Never bigger than the input: hand the
                             // original back, honestly labelled.
@@ -1668,8 +1701,26 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                     }
                 }
             }
-            FFmpegKitConfig.asyncFFmpegExecute(session)
             waVideoSessionId = session.sessionId
+            // v0.1.356: shared sessionId-routed progress — a
+            // background Multi/Single encode can neither steal
+            // this progress nor feed its % into this screen.
+            VideoCompressor.registerProgress(session.sessionId) { statistics ->
+                if (finished || !isCurrentRun(gen)) return@registerProgress
+                val time = statistics.time
+                if (durationMs > 0 && time > 0) {
+                    val percent = ((time.toDouble() / durationMs.toDouble()) * 100.0)
+                        .toInt().coerceIn(0, 100)
+                    runOnUiThread {
+                        if (isCurrentRun(gen)) {
+                            updateProgress(percent, "Optimizing…")
+                            WhatsAppOptimizeService.updateProgress(percent)
+                            markEncodeOutIfExists()
+                        }
+                    }
+                }
+            }
+            FFmpegKitConfig.asyncFFmpegExecute(session)
             // Cancel raced in before the id was stored: kill now.
             if (!isCurrentRun(gen)) cancelWaVideoSession()
         } catch (t: Throwable) {
@@ -1714,7 +1765,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                 // keep the smallest. If it fits the target, that is the
                 // best result: smallest file at the highest quality.
                 val best = ImageCompressor.compressBest(working, File(cacheDir, "femilaa_wa_img_best_${System.currentTimeMillis()}"))
-                if (best != null && best.first.length() <= IMAGE_TARGET_BYTES) {
+                if (best != null && best.first.length() in 1..IMAGE_TARGET_BYTES) {
                     val (bestFile, format, note) = best
                     runOnUiThread {
                         // 2026-12-06: dead screen — delete the orphan
@@ -1741,7 +1792,8 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                         try { best?.first?.delete() } catch (_: Throwable) { }
                         return@runOnUiThread
                     }
-                    val targetOk = targetResult != null && targetResult.exists() && targetResult.length() < inputSize
+                    val targetOk = targetResult != null && targetResult.exists() &&
+                        targetResult.length() in 1 until inputSize
                     when {
                         targetOk -> {
                             best?.first?.let { try { it.delete() } catch (_: Throwable) { } }

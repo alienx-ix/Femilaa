@@ -277,6 +277,54 @@ class PdfToolsActivity : AppCompatActivity() {
     private fun cancelPdfJobs() { pdfJobSeq += 1 }
     private fun jobAlive(job: Int): Boolean = job == pdfJobSeq
 
+    // v0.1.356 (H7): Organize / Page Numbers variant files are
+    // built on a background thread while their result screen is
+    // already open. They used to be tracked only in the final
+    // UI callback, so leaving before both variants were ready
+    // stranded the original + any finished variant in pdf/ and
+    // the thread kept compressing for a screen that was gone.
+    // Now the original is tracked the moment the result screen
+    // opens and each finished variant is registered the moment
+    // it completes. The lock makes check-and-register atomic
+    // against the dismiss/destroy snapshot: a variant either
+    // lands in the tracked list before the snapshot (dismiss
+    // moves it to Cache) or sees its job cancelled and the
+    // caller moves it to Cache itself — never neither, never
+    // both. Returns false when the job is already cancelled.
+    private val variantResultLock = Any()
+    private fun registerVariantResult(
+        job: Int, file: File, organize: Boolean
+    ): Boolean {
+        synchronized(variantResultLock) {
+            if (!jobAlive(job)) return false
+            if (organize) {
+                if (!organizeResultFiles.contains(file)) {
+                    organizeResultFiles = organizeResultFiles + file
+                }
+            } else {
+                if (!pageNumbersResultFiles.contains(file)) {
+                    pageNumbersResultFiles =
+                        pageNumbersResultFiles + file
+                }
+            }
+            return true
+        }
+    }
+
+    /** Snapshot + clear the variant lists under the lock (H7);
+     *  the caller moves the snapshot to Cache outside the lock.
+     *  Dismiss/destroy bump the job generation BEFORE this, so
+     *  a variant finishing afterwards cannot register into the
+     *  cleared lists — it self-moves to Cache instead. */
+    private fun takeVariantResults(): Pair<List<File>, List<File>> {
+        synchronized(variantResultLock) {
+            val taken = organizeResultFiles to pageNumbersResultFiles
+            organizeResultFiles = emptyList()
+            pageNumbersResultFiles = emptyList()
+            return taken
+        }
+    }
+
     // v0.1.353 (big-PDF lag fix): thumbnail sessions open for
     // the current generic-overlay screen (Organize / Delete /
     // Rotate / Sign). dismissGenericOverlay closes them all —
@@ -657,10 +705,15 @@ class PdfToolsActivity : AppCompatActivity() {
         // moves a previous tool's file again. showPdfResultScreen
         // sets it to its own outFile right after this call.
         genericResultFile = null
-        // v0.1.258: same for the Organize 3-result files.
-        organizeResultFiles = emptyList()
-        // v0.1.258: same for the Page Numbers 3-result files.
-        pageNumbersResultFiles = emptyList()
+        // v0.1.258: same for the Organize / Page Numbers
+        // 3-result files. (H7): under the variant lock, after
+        // dismissGenericOverlay above already snapshotted and
+        // moved any tracked variant — this only clears stale
+        // state, it never discards a live variant.
+        synchronized(variantResultLock) {
+            organizeResultFiles = emptyList()
+            pageNumbersResultFiles = emptyList()
+        }
         // v0.1.260 (audit M-P3): same for the Extract Images /
         // PDF-to-JPG result files.
         genericImageResultFiles = emptyList()
@@ -709,21 +762,26 @@ class PdfToolsActivity : AppCompatActivity() {
         // Organize variant to Cache too (same global rule). The
         // saved variant is in publishedUris, so it stays put.
         // Empty for every other tool — no-op there.
-        for (f in organizeResultFiles) {
+        // (H7): snapshot under the lock — includes the original
+        // (tracked since the result screen opened) and every
+        // variant finished so far, even when leaving before the
+        // rows were ready. A variant still compressing is
+        // cancelled via isCancelled and deletes its own partial
+        // output; one finishing after this snapshot self-moves.
+        val (organizeTaken, pageNumbersTaken) = takeVariantResults()
+        for (f in organizeTaken) {
             if (!publishedUris.containsKey(f)) {
                 if (!moveUnsavedToCacheOrWarn(f)) cacheMoveFailed = true
             }
         }
-        organizeResultFiles = emptyList()
         // v0.1.258 (Page Numbers 3-result redesign): same for
         // any UNSAVED numbered variant. Empty for every other
         // tool — no-op there.
-        for (f in pageNumbersResultFiles) {
+        for (f in pageNumbersTaken) {
             if (!publishedUris.containsKey(f)) {
                 if (!moveUnsavedToCacheOrWarn(f)) cacheMoveFailed = true
             }
         }
-        pageNumbersResultFiles = emptyList()
         // v0.1.260 (audit M-P3): same for any UNSAVED Extract
         // Images / PDF-to-JPG result. Empty for every other
         // tool — no-op there.
@@ -1135,10 +1193,14 @@ class PdfToolsActivity : AppCompatActivity() {
         genericResultFile?.let { f ->
             if (!publishedUris.containsKey(f)) moveUnsavedToCacheOrWarn(f)
         }
-        for (f in organizeResultFiles) {
+        // (H7): same locked snapshot as dismiss — rotation
+        // before the variants were ready still caches the
+        // original + any finished variant.
+        val (organizeTaken, pageNumbersTaken) = takeVariantResults()
+        for (f in organizeTaken) {
             if (!publishedUris.containsKey(f)) moveUnsavedToCacheOrWarn(f)
         }
-        for (f in pageNumbersResultFiles) {
+        for (f in pageNumbersTaken) {
             if (!publishedUris.containsKey(f)) moveUnsavedToCacheOrWarn(f)
         }
         for (f in genericImageResultFiles) {
@@ -7430,6 +7492,13 @@ class PdfToolsActivity : AppCompatActivity() {
     // ------------------------------------------------------------------
     private fun showOrganizeResults(original: File, pageCount: Int) {
         val root = newToolOverlay("Organize PDF")
+        // (H7): track the original NOW, not when the variants
+        // finish — leaving while they compute still moves it to
+        // Cache (fresh expiry) instead of stranding it in pdf/.
+        synchronized(variantResultLock) {
+            organizeResultFiles = listOf(original)
+        }
+        val originalSize = original.length()
         root.addView(toolFileLine("${original.name} • $pageCount page(s) • Reordered"))
         // Top preview — first page of the organized PDF (user:
         // "Top la Preview um irukanum la Perfect a").
@@ -7621,28 +7690,56 @@ class PdfToolsActivity : AppCompatActivity() {
             val ts = System.currentTimeMillis()
             val compFile = File(hakunaaCacheDir(), "femilaa_organized_comp_$ts.pdf")
             val smallFile = File(hakunaaCacheDir(), "femilaa_organized_small_$ts.pdf")
+            // (H7): isCancelled stops the encode promptly when
+            // the user leaves/saves before the variants are ready
+            // (compressSmart deletes its partial output), and the
+            // size comparison uses the captured originalSize —
+            // after leaving, the original has been moved to Cache
+            // and original.length() would read 0. Each finished
+            // variant registers at once; if the job was already
+            // cancelled it moves itself to Cache, and no further
+            // variant is started.
             val compOk = try {
-                PdfTools.compressSmart(original, compFile, 150, 0.82f) >= 0 &&
+                PdfTools.compressSmart(
+                    original, compFile, 150, 0.82f,
+                    isCancelled = { !jobAlive(job) }
+                ) >= 0 &&
                     compFile.exists() && compFile.length() > 0 &&
-                    compFile.length() < original.length()
+                    compFile.length() < originalSize
             } catch (_: Throwable) { false }
-            if (!compOk) { try { compFile.delete() } catch (_: Throwable) { } }
+            if (compOk) {
+                if (!registerVariantResult(job, compFile, true)) {
+                    moveUnsavedToCacheOrWarn(compFile)
+                }
+            } else {
+                try { compFile.delete() } catch (_: Throwable) { }
+            }
+            if (!jobAlive(job)) return@Thread
             safeUi { if (jobAlive(job)) progressBar.progress = 1 }
             val smallOk = try {
-                PdfTools.compressSmart(original, smallFile, 100, 0.70f) >= 0 &&
+                PdfTools.compressSmart(
+                    original, smallFile, 100, 0.70f,
+                    isCancelled = { !jobAlive(job) }
+                ) >= 0 &&
                     smallFile.exists() && smallFile.length() > 0 &&
-                    smallFile.length() < original.length()
+                    smallFile.length() < originalSize
             } catch (_: Throwable) { false }
-            if (!smallOk) { try { smallFile.delete() } catch (_: Throwable) { } }
+            if (smallOk) {
+                if (!registerVariantResult(job, smallFile, true)) {
+                    moveUnsavedToCacheOrWarn(smallFile)
+                }
+            } else {
+                try { smallFile.delete() } catch (_: Throwable) { }
+            }
             safeUi {
                 if (!jobAlive(job) || genericOverlay == null) return@safeUi
                 progressBar.progress = 2
                 progressBox.visibility = View.GONE
                 // Only real variants get rows — Original is always
-                // row 0; the rest follow in order.
-                organizeResultFiles = listOf(original) +
-                    (if (compOk) listOf(compFile) else emptyList()) +
-                    (if (smallOk) listOf(smallFile) else emptyList())
+                // row 0; the rest follow in order. (H7): the files
+                // are already tracked (original at open, variants
+                // on completion) — no assignment here to race a
+                // leave that happened while rows were building.
                 val pages = "$pageCount page(s)"
                 var rowIdx = 0
                 resultsBox.addView(buildOrganizeRow(
@@ -7695,6 +7792,12 @@ private fun deletePagesPdf() {
     // ------------------------------------------------------------------
     private fun showPageNumbersResults(numbered: File, pageCount: Int) {
         val root = newToolOverlay("Page Numbers")
+        // (H7): track the numbered file NOW — same rule as
+        // Organize above.
+        synchronized(variantResultLock) {
+            pageNumbersResultFiles = listOf(numbered)
+        }
+        val numberedSize = numbered.length()
         root.addView(toolFileLine("${numbered.name} • $pageCount page(s) • Numbers added"))
         // Top preview — first page of the numbered PDF.
         val preview = toolPreviewBox()
@@ -7883,26 +7986,45 @@ private fun deletePagesPdf() {
             val ts = System.currentTimeMillis()
             val compFile = File(hakunaaCacheDir(), "femilaa_numbered_comp_$ts.pdf")
             val smallFile = File(hakunaaCacheDir(), "femilaa_numbered_small_$ts.pdf")
+            // (H7): same cancel/register/self-move rule as
+            // Organize above, with the captured numberedSize.
             val compOk = try {
-                PdfTools.compressSmart(numbered, compFile, 150, 0.82f) >= 0 &&
+                PdfTools.compressSmart(
+                    numbered, compFile, 150, 0.82f,
+                    isCancelled = { !jobAlive(job) }
+                ) >= 0 &&
                     compFile.exists() && compFile.length() > 0 &&
-                    compFile.length() < numbered.length()
+                    compFile.length() < numberedSize
             } catch (_: Throwable) { false }
-            if (!compOk) { try { compFile.delete() } catch (_: Throwable) { } }
+            if (compOk) {
+                if (!registerVariantResult(job, compFile, false)) {
+                    moveUnsavedToCacheOrWarn(compFile)
+                }
+            } else {
+                try { compFile.delete() } catch (_: Throwable) { }
+            }
+            if (!jobAlive(job)) return@Thread
             safeUi { if (jobAlive(job)) progressBar.progress = 1 }
             val smallOk = try {
-                PdfTools.compressSmart(numbered, smallFile, 100, 0.70f) >= 0 &&
+                PdfTools.compressSmart(
+                    numbered, smallFile, 100, 0.70f,
+                    isCancelled = { !jobAlive(job) }
+                ) >= 0 &&
                     smallFile.exists() && smallFile.length() > 0 &&
-                    smallFile.length() < numbered.length()
+                    smallFile.length() < numberedSize
             } catch (_: Throwable) { false }
-            if (!smallOk) { try { smallFile.delete() } catch (_: Throwable) { } }
+            if (smallOk) {
+                if (!registerVariantResult(job, smallFile, false)) {
+                    moveUnsavedToCacheOrWarn(smallFile)
+                }
+            } else {
+                try { smallFile.delete() } catch (_: Throwable) { }
+            }
             safeUi {
                 if (!jobAlive(job) || genericOverlay == null) return@safeUi
                 progressBar.progress = 2
                 progressBox.visibility = View.GONE
-                pageNumbersResultFiles = listOf(numbered) +
-                    (if (compOk) listOf(compFile) else emptyList()) +
-                    (if (smallOk) listOf(smallFile) else emptyList())
+                // (H7): files already tracked — see Organize.
                 val pages = "$pageCount page(s)"
                 var rowIdx = 0
                 resultsBox.addView(buildPageNumbersRow(

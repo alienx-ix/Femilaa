@@ -89,11 +89,31 @@ object ImageCompressor {
      * [quality] — the exact encoders [compress] always used.
      * Does NOT recycle [bitmap] (caller owns it), so level
      * ladders can encode every quality from ONE decode. */
-    /** v0.1.356: flatten alpha on white for JPEG (JPEG has
-     *  no alpha — transparent areas encoded straight came
-     *  out BLACK). Returns the original when opaque. */
+    /** v0.1.356 (H2): flatten alpha on white for formats with
+     *  no alpha (JPEG/BMP/TIFF/AVIF — transparent areas
+     *  encoded straight came out BLACK). Returns the
+     *  original when fully opaque: hasAlpha() is also true
+     *  for opaque PNGs, so scan alpha first (one reusable
+     *  row, early exit) instead of always copying a
+     *  full-size bitmap. Caller recycles the copy. */
     private fun flattenOnWhite(bitmap: Bitmap): Bitmap {
         if (!bitmap.hasAlpha()) return bitmap
+        val transparent = try {
+            val row = IntArray(bitmap.width)
+            var found = false
+            var y = 0
+            while (!found && y < bitmap.height) {
+                bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+                for (p in row) {
+                    if ((p ushr 24) != 0xFF) { found = true; break }
+                }
+                y++
+            }
+            found
+        } catch (_: Throwable) {
+            true // cannot verify: flatten to be safe
+        }
+        if (!transparent) return bitmap
         val out = Bitmap.createBitmap(
             bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888
         )
@@ -101,6 +121,34 @@ object ImageCompressor {
         canvas.drawColor(android.graphics.Color.WHITE)
         canvas.drawBitmap(bitmap, 0f, 0f, null)
         return out
+    }
+
+    /** v0.1.356 (H2): JPEG-encode [bitmap] flattened on
+     *  white (see [flattenOnWhite]); quality unchanged.
+     *  Does not recycle [bitmap] (caller owns it). */
+    /** v0.1.356: a missing/0-byte output (storage filled
+     *  mid-write; Bitmap.compress can also return false) is a
+     *  failure, never a success. Deletes the empty file so it
+     *  cannot be mistaken for a result. */
+    private fun validOutput(output: File): Boolean {
+        val ok = output.exists() && output.length() > 0L
+        if (!ok) {
+            try { output.delete() } catch (_: Throwable) { }
+        }
+        return ok
+    }
+
+    private fun compressJpegOnWhite(
+        bitmap: Bitmap, quality: Int, out: OutputStream
+    ): Boolean {
+        val flat = flattenOnWhite(bitmap)
+        try {
+            return flat.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        } finally {
+            if (flat !== bitmap) {
+                try { flat.recycle() } catch (_: Throwable) { }
+            }
+        }
     }
 
     private fun encodeBitmap(
@@ -127,16 +175,17 @@ object ImageCompressor {
                     } else {
                         bitmap
                     }
+                    var wrote = false
                     try {
                         FileOutputStream(output).use { out ->
-                            toEncode.compress(compressFormat, quality, out)
+                            wrote = toEncode.compress(compressFormat, quality, out)
                         }
                     } finally {
                         if (toEncode !== bitmap) {
                             try { toEncode.recycle() } catch (_: Throwable) { }
                         }
                     }
-                    true
+                    wrote && validOutput(output)
                 }
             }
         } catch (_: Throwable) {
@@ -249,7 +298,8 @@ object ImageCompressor {
             if (largest <= maxDimension) {
                 // Already small enough — copy it as-is.
                 input.copyTo(output, overwrite = true)
-                return true
+                return output.length() == input.length() &&
+                    validOutput(output)
             }
             // 2026-12-06 (audit H-8): the target dims MUST come
             // from the EXIF-CORRECTED bitmap, not the raw stored
@@ -286,7 +336,7 @@ object ImageCompressor {
             if (flat !== scaled) flat.recycle()
             bitmap.recycle()
             scaled.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -339,10 +389,18 @@ object ImageCompressor {
                         else -> Bitmap.CompressFormat.JPEG
                     }
                     FileOutputStream(output).use { out ->
-                        bitmap.compress(compressFormat, quality, out)
+                        // v0.1.356 (H2): JPEG has no alpha —
+                        // flatten transparent areas on white
+                        // (they came out black). PNG/WebP keep
+                        // their transparency untouched.
+                        if (format == Format.JPEG) {
+                            compressJpegOnWhite(bitmap, quality, out)
+                        } else {
+                            bitmap.compress(compressFormat, quality, out)
+                        }
                     }
                     bitmap.recycle()
-                    true
+                    validOutput(output)
                 }
             }
         } catch (_: Throwable) {
@@ -420,9 +478,16 @@ object ImageCompressor {
      * Produces a valid .bmp any normal viewer can open.
      */
     private fun writeBmp(bitmap: Bitmap, output: File): Boolean {
+        // v0.1.356 (H2): 24-bit BMP has no alpha — flatten
+        // transparent areas on white (they came out black).
+        val src = try {
+            flattenOnWhite(bitmap)
+        } catch (_: Throwable) {
+            return false
+        }
         return try {
-            val w = bitmap.width
-            val h = bitmap.height
+            val w = src.width
+            val h = src.height
             val rowSize = ((w * 3 + 3) / 4) * 4
             val imageSize = rowSize * h
             // v0.1.350 (memory): one reusable row buffer instead
@@ -449,7 +514,7 @@ object ImageCompressor {
                 val padBytes = ByteArray(pad)
                 val row = ByteArray(w * 3)
                 for (y in h - 1 downTo 0) {
-                    bitmap.getPixels(pixels, 0, w, 0, y, w, 1)
+                    src.getPixels(pixels, 0, w, 0, y, w, 1)
                     for (x in 0 until w) {
                         val p = pixels[x]
                         row[x * 3] = (p and 0xFF).toByte() // B
@@ -460,9 +525,13 @@ object ImageCompressor {
                     if (pad > 0) out.write(padBytes)
                 }
             }
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
+        } finally {
+            if (src !== bitmap) {
+                try { src.recycle() } catch (_: Throwable) { }
+            }
         }
     }
 
@@ -474,9 +543,16 @@ object ImageCompressor {
      * Produces a valid .tif any normal viewer can open.
      */
     private fun writeTiff(bitmap: Bitmap, output: File): Boolean {
+        // v0.1.356 (H2): this TIFF is RGB-only (no alpha) —
+        // flatten transparent areas on white (black before).
+        val src = try {
+            flattenOnWhite(bitmap)
+        } catch (_: Throwable) {
+            return false
+        }
         return try {
-            val w = bitmap.width
-            val h = bitmap.height
+            val w = src.width
+            val h = src.height
             val pixelBytes = w * h * 3
             val bitsOffset = 134
             val dataOffset = 140
@@ -509,7 +585,7 @@ object ImageCompressor {
                 writeShortLE(out, 8)
                 val row = ByteArray(w * 3)
                 for (y in 0 until h) {
-                    bitmap.getPixels(pixels, 0, w, 0, y, w, 1)
+                    src.getPixels(pixels, 0, w, 0, y, w, 1)
                     for (x in 0 until w) {
                         val p = pixels[x]
                         row[x * 3] = ((p shr 16) and 0xFF).toByte() // R
@@ -519,9 +595,13 @@ object ImageCompressor {
                     out.write(row)
                 }
             }
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
+        } finally {
+            if (src !== bitmap) {
+                try { src.recycle() } catch (_: Throwable) { }
+            }
         }
     }
 
@@ -533,6 +613,72 @@ object ImageCompressor {
      * anything else is decoded to a temp PNG first (FFmpeg reads
      * the temp, which is deleted afterwards).
      */
+    /** v0.1.356 (H2): true when the PNG carries alpha —
+     *  IHDR colour type 4/6, or a tRNS chunk. Header/chunk
+     *  walk only (no pixel decode), stops at IDAT. */
+    private fun pngHasAlphaChannel(file: File): Boolean {
+        return try {
+            java.io.BufferedInputStream(
+                java.io.FileInputStream(file)
+            ).use { inp ->
+                val sig = ByteArray(8)
+                if (inp.read(sig) != 8) return false
+                val header = ByteArray(8)
+                while (true) {
+                    if (inp.read(header) != 8) return false
+                    val len = ((header[0].toInt() and 0xFF) shl 24) or
+                        ((header[1].toInt() and 0xFF) shl 16) or
+                        ((header[2].toInt() and 0xFF) shl 8) or
+                        (header[3].toInt() and 0xFF)
+                    val type = String(header, 4, 4, Charsets.US_ASCII)
+                    if (type == "tRNS") return true
+                    if (type == "IDAT" || type == "IEND" || len < 0) {
+                        return false
+                    }
+                    if (type == "IHDR") {
+                        val ihdr = ByteArray(len)
+                        var read = 0
+                        while (read < len) {
+                            val n = inp.read(ihdr, read, len - read)
+                            if (n < 0) return false
+                            read += n
+                        }
+                        // Colour type is IHDR byte 9.
+                        if (len > 9 &&
+                            (ihdr[9].toInt() == 4 || ihdr[9].toInt() == 6)
+                        ) return true
+                    } else {
+                        var skipped = 0L
+                        val toSkip = len.toLong()
+                        while (skipped < toSkip) {
+                            val n = inp.skip(toSkip - skipped)
+                            if (n <= 0) {
+                                if (inp.read() < 0) return false
+                                skipped++
+                            } else {
+                                skipped += n
+                            }
+                        }
+                    }
+                    // Chunk CRC.
+                    var crcSkipped = 0L
+                    while (crcSkipped < 4) {
+                        val n = inp.skip(4 - crcSkipped)
+                        if (n <= 0) {
+                            if (inp.read() < 0) return false
+                            crcSkipped++
+                        } else {
+                            crcSkipped += n
+                        }
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE") false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun convertToAvif(input: File, output: File, quality: Int): Boolean {
         var temp: File? = null
         return try {
@@ -555,11 +701,40 @@ object ImageCompressor {
                     input.parent,
                     "femilaa_avif_${System.currentTimeMillis()}.png"
                 )
+                // v0.1.356 (H2): AVIF here is yuv420p (no
+                // alpha) — flatten transparent areas on
+                // white in the temp, else they turn black.
+                val flat = flattenOnWhite(bitmap)
                 FileOutputStream(temp).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    flat.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
+                if (flat !== bitmap) flat.recycle()
                 bitmap.recycle()
                 srcFile = temp
+            } else if (srcFormat == Format.PNG && pngHasAlphaChannel(input)) {
+                // v0.1.356 (H2): same flatten for a transparent
+                // PNG, which otherwise went straight to
+                // FFmpeg and lost alpha to black. Opaque PNGs
+                // keep the straight path (header check only,
+                // no decode). Orientation handling unchanged.
+                val bitmap = BitmapFactory.decodeFile(input.absolutePath)
+                if (bitmap != null) {
+                    val flat = flattenOnWhite(bitmap)
+                    if (flat !== bitmap) {
+                        temp = File(
+                            input.parent,
+                            "femilaa_avif_${System.currentTimeMillis()}.png"
+                        )
+                        FileOutputStream(temp).use { out ->
+                            flat.compress(
+                                Bitmap.CompressFormat.PNG, 100, out
+                            )
+                        }
+                        flat.recycle()
+                        srcFile = temp
+                    }
+                    bitmap.recycle()
+                }
             }
             // -still-picture 1: single-frame AVIF still image.
             // -cpu-used 6: fast encode, still visually lossless
@@ -702,7 +877,7 @@ object ImageCompressor {
                 continue
             }
             val size = candidate.length()
-            if (size < inputSize && size < bestSize) {
+            if (size in 1 until inputSize && size < bestSize) {
                 // Smallest so far — keep it, drop the old best.
                 try { bestFile?.delete() } catch (_: Throwable) { }
                 bestFile = candidate
@@ -767,7 +942,7 @@ object ImageCompressor {
                     flatBitmap.compress(Bitmap.CompressFormat.JPEG, mid, stream)
                     stream.toByteArray()
                 }
-                if (bytes.size <= targetBytes) {
+                if (bytes.isNotEmpty() && bytes.size <= targetBytes) {
                     bestBytes = bytes
                     low = mid + 1
                 } else {
@@ -781,7 +956,12 @@ object ImageCompressor {
             }
             if (flatBitmap !== bitmap) flatBitmap.recycle()
             bitmap.recycle()
+            if (result.isEmpty()) return null
             FileOutputStream(output).use { it.write(result) }
+            if (output.length() != result.size.toLong()) {
+                try { output.delete() } catch (_: Throwable) { }
+                return null
+            }
             output
         } catch (_: Throwable) {
             null
@@ -838,7 +1018,7 @@ object ImageCompressor {
                     bitmap.compress(Bitmap.CompressFormat.WEBP, mid, stream)
                     stream.toByteArray()
                 }
-                if (bytes.size <= targetBytes) {
+                if (bytes.isNotEmpty() && bytes.size <= targetBytes) {
                     bestBytes = bytes
                     bestQuality = mid
                     low = mid + 1
@@ -852,9 +1032,10 @@ object ImageCompressor {
                 stream.toByteArray()
             }
             bitmap.recycle()
+            if (result.isEmpty()) return null
             FileOutputStream(output).use { it.write(result) }
             val size = output.length()
-            if (size >= inputSize) {
+            if (size != result.size.toLong() || size >= inputSize) {
                 try { output.delete() } catch (_: Throwable) { }
                 return null
             }
@@ -921,11 +1102,12 @@ object ImageCompressor {
             }
             val scaled = Bitmap.createScaledBitmap(bitmap, newW, newH, true)
             FileOutputStream(output).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                // v0.1.356 (H2): transparent -> white, not black.
+                compressJpegOnWhite(scaled, 90, out)
             }
             bitmap.recycle()
             scaled.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -967,19 +1149,19 @@ object ImageCompressor {
             )
             if (region != null) {
                 FileOutputStream(output).use { out ->
-                    region.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    compressJpegOnWhite(region, 90, out)
                 }
                 region.recycle()
-                return true
+                return validOutput(output)
             }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
             val cropped = Bitmap.createBitmap(bitmap, x, y, cropW, cropH)
             FileOutputStream(output).use { out ->
-                cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                compressJpegOnWhite(cropped, 90, out)
             }
             bitmap.recycle()
             cropped.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -1070,7 +1252,7 @@ object ImageCompressor {
                     tiled.compress(Bitmap.CompressFormat.JPEG, 90, out)
                 }
                 tiled.recycle()
-                return true
+                return validOutput(output)
             }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
             val result = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
@@ -1080,7 +1262,7 @@ object ImageCompressor {
             }
             bitmap.recycle()
             result.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -1261,7 +1443,7 @@ object ImageCompressor {
                         tiled.compress(Bitmap.CompressFormat.JPEG, 90, out)
                     }
                     tiled.recycle()
-                    return true
+                    return validOutput(output)
                 }
             }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
@@ -1271,7 +1453,7 @@ object ImageCompressor {
             }
             bitmap.recycle()
             result.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -1417,10 +1599,11 @@ object ImageCompressor {
             )
             if (region != null) {
                 FileOutputStream(output).use { out ->
-                    region.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    // v0.1.356 (H2): transparent -> white.
+                    compressJpegOnWhite(region, 92, out)
                 }
                 region.recycle()
-                return true
+                return validOutput(output)
             }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
             // 2026-12-06 (audit I-M4): clamp w/h against the
@@ -1438,11 +1621,11 @@ object ImageCompressor {
             val h = (bottom - top).coerceIn(1, bitmap.height - t)
             val cropped = Bitmap.createBitmap(bitmap, l, t, w, h)
             FileOutputStream(output).use { out ->
-                cropped.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                compressJpegOnWhite(cropped, 92, out)
             }
             bitmap.recycle()
             cropped.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -1464,11 +1647,12 @@ object ImageCompressor {
             matrix.postRotate(degrees)
             val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
             FileOutputStream(output).use { out ->
-                rotated.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                // v0.1.356 (H2): transparent -> white, not black.
+                compressJpegOnWhite(rotated, 92, out)
             }
             bitmap.recycle()
             rotated.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -1522,7 +1706,7 @@ object ImageCompressor {
             return emptyList()
         }
         val size = candidate.length()
-        if (size >= inputSize) {
+        if (size <= 0L || size >= inputSize) {
             try { candidate.delete() } catch (_: Throwable) { }
             return emptyList()
         }
@@ -1559,7 +1743,7 @@ object ImageCompressor {
             return emptyList()
         }
         val size = candidate.length()
-        if (size >= inputSize) {
+        if (size <= 0L || size >= inputSize) {
             try { candidate.delete() } catch (_: Throwable) { }
             return emptyList()
         }
@@ -1598,7 +1782,7 @@ object ImageCompressor {
                 continue
             }
             val size = candidate.length()
-            if (size < inputSize) {
+            if (size in 1 until inputSize) {
                 val saving = ((inputSize - size) * 100 / inputSize).toInt()
                 results.add(
                     LevelResult("WebP $quality%", Format.WEBP, quality, candidate, size, saving)
@@ -1646,7 +1830,7 @@ object ImageCompressor {
                 continue
             }
             val size = candidate.length()
-            if (size < inputSize) {
+            if (size in 1 until inputSize) {
                 val saving = ((inputSize - size) * 100 / inputSize).toInt()
                 val label = if (format == Format.WEBP) "WebP $quality%" else "JPEG $quality%"
                 val r = LevelResult(label, format, quality, candidate, size, saving)
@@ -1695,7 +1879,7 @@ object ImageCompressor {
                 continue
             }
             val size = candidate.length()
-            if (size < inputSize) {
+            if (size in 1 until inputSize) {
                 val saving = ((inputSize - size) * 100 / inputSize).toInt()
                 val label = if (format == Format.WEBP) "WebP $quality%" else "JPEG $quality%"
                 val r = LevelResult(label, format, quality, candidate, size, saving)
@@ -1800,7 +1984,7 @@ object ImageCompressor {
                 continue
             }
             val size = candidate.length()
-            if (size < inputSize) {
+            if (size in 1 until inputSize) {
                 val saving = ((inputSize - size) * 100 / inputSize).toInt()
                 results.add(LevelResult(label, format, quality, candidate, size, saving))
             } else {
@@ -1885,7 +2069,7 @@ object ImageCompressor {
                     tiled.compress(Bitmap.CompressFormat.JPEG, 92, out)
                 }
                 tiled.recycle()
-                return true
+                return validOutput(output)
             }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
             val result = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
@@ -1895,7 +2079,7 @@ object ImageCompressor {
             }
             bitmap.recycle()
             result.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -1962,7 +2146,7 @@ object ImageCompressor {
                     result.compress(Bitmap.CompressFormat.JPEG, 92, out)
                 }
             }
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -2126,7 +2310,7 @@ object ImageCompressor {
             }
             bitmap.recycle()
             result.recycle()
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }
@@ -2200,7 +2384,7 @@ object ImageCompressor {
                 }
                 else -> false
             }
-            if (streamedOk) return true
+            if (streamedOk && validOutput(output)) return true
             try { output.delete() } catch (_: Throwable) { }
             stripMetadataReencode(input, output)
         } catch (_: Throwable) {
@@ -2282,11 +2466,13 @@ object ImageCompressor {
                 FileOutputStream(tmp).use { out ->
                     bitmap.compress(format, if (isPng) 100 else quality, out)
                 }
-                if (tmp.exists() && tmp.length() <= input.length()) {
+                if (tmp.exists() && tmp.length() in 1..input.length()) {
+                    val tmpSize = tmp.length()
                     tmp.copyTo(output, overwrite = true)
                     try { tmp.delete() } catch (_: Throwable) { }
                     bitmap.recycle()
-                    return true
+                    return output.length() == tmpSize &&
+                        validOutput(output)
                 }
                 try { tmp.delete() } catch (_: Throwable) { }
             }
@@ -2886,7 +3072,7 @@ object ImageCompressor {
                     raf.write((riffSize shr 24) and 0xFF)
                 }
             }
-            true
+            validOutput(output)
         } catch (_: Throwable) {
             false
         }

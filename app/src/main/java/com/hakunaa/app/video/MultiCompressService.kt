@@ -159,9 +159,9 @@ class MultiCompressService : Service() {
      *  videos stay Waiting, partial output deleted by the
      *  worker), cancel the encode, tell the user, stop. */
     override fun onTimeout(startId: Int, fgsType: Int) {
+        // v0.1.356: handler cancels the Multi owner only;
+        // global cancels here killed a Single encode on timeout.
         try { timeoutHandler?.invoke() } catch (_: Throwable) { }
-        try { VideoCompressor.cancel() } catch (_: Throwable) { }
-        try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
         postTimeoutNotification()
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
         try { stopSelf() } catch (_: Throwable) { }

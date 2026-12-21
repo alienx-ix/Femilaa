@@ -153,36 +153,42 @@ object VideoToolsEngine {
     var currentSessionId: Long = 0L
         private set
 
-    private val liveSessionIds = mutableSetOf<Long>()
+    private val liveSessionIds = mutableMapOf<Long, String>()
 
     /** v0.1.350: bumped by [cancel]; each run captures the
      *  current value as its token. A Cancel tapped while
      *  runWithProbe is still probing (no session exists yet)
      *  must not let the encode start a moment later, and a new
      *  run can never revive a cancelled old one. */
-    @Volatile
-    private var cancelGeneration = 0
+    private val cancelGenerations = mutableMapOf<String, Int>()
 
-    /** Cancel every live Engine session (the encode plus any
-     *  thumbnail / frame extraction running alongside it). */
-    fun cancel() {
-        cancelGeneration++
-        val ids = synchronized(liveSessionIds) { liveSessionIds.toList() }
-        for (id in ids) {
-            try {
-                FFmpegKit.cancel(id)
-            } catch (_: Throwable) {
+    private fun generationOf(owner: String): Int =
+        synchronized(cancelGenerations) { cancelGenerations[owner] ?: 0 }
+
+    /** Cancel [owner]'s live Engine sessions only (null =
+     *  every owner, for Activity destroy). A Multi cancel must
+     *  not kill a Single encode/thumbnail and vice versa. */
+    fun cancel(owner: String? = null) {
+        synchronized(cancelGenerations) {
+            if (owner == null) {
+                for (o in listOf(
+                    VideoCompressor.OWNER_SINGLE,
+                    VideoCompressor.OWNER_MULTI
+                )) cancelGenerations[o] = (cancelGenerations[o] ?: 0) + 1
+            } else {
+                cancelGenerations[owner] = (cancelGenerations[owner] ?: 0) + 1
             }
         }
-        // (v0.1.277 L-7): prune the cancelled ids — the old code
-        // left dead ids in liveSessionIds until their session
-        // callbacks fired (or forever, if a callback never came).
-        // Only the ids this call cancelled are pruned: a session
-        // started after the snapshot is untouched, and a later
-        // cancel() on a pruned id is a no-op. The session
-        // callback's own remove() is idempotent, so a callback
-        // firing after the prune is harmless.
-        synchronized(liveSessionIds) { liveSessionIds.removeAll(ids.toSet()) }
+        val ids = synchronized(liveSessionIds) {
+            val hit = liveSessionIds.entries
+                .filter { owner == null || it.value == owner }
+                .map { it.key }
+            hit.forEach { liveSessionIds.remove(it) }
+            hit
+        }
+        for (id in ids) {
+            try { FFmpegKit.cancel(id) } catch (_: Throwable) { }
+        }
     }
 
     /** Cancel one session only (the id runSession returned). */
@@ -211,29 +217,9 @@ object VideoToolsEngine {
     // progress callback at all — the encode ran but the dialog
     // stayed at 0%. Reinstalling the same dispatcher per run is
     // safe: it still routes to the most recent live Engine run.
-    private data class ActiveRun(
-        val sessionId: Long,
-        val durationMs: Long,
-        val onProgress: (Int) -> Unit
-    )
-
-    private val activeRuns = mutableListOf<ActiveRun>()
-
-    private fun installStatisticsCallback() {
-        FFmpegKitConfig.enableStatisticsCallback { statistics: Statistics ->
-            val run = synchronized(activeRuns) { activeRuns.lastOrNull() }
-                ?: return@enableStatisticsCallback
-            val time = statistics.time
-            if (run.durationMs > 0 && time > 0) {
-                val percent = ((time.toDouble() / run.durationMs.toDouble()) * 100.0)
-                    .toInt().coerceIn(0, 100)
-                try {
-                    run.onProgress(percent)
-                } catch (_: Throwable) {
-                }
-            }
-        }
-    }
+    // v0.1.356: progress routing lives in VideoCompressor's
+    // shared sessionId dispatcher — the old last-run-wins
+    // dispatcher cross-talked with WhatsApp/Multi encodes.
 
     private fun stripAudioArgs(argv: Array<String>): Array<String> {
         val out = mutableListOf<String>()
@@ -264,9 +250,10 @@ object VideoToolsEngine {
         argv: Array<String>,
         audioOnly: Boolean,
         onProgress: (Int) -> Unit,
+        owner: String = VideoCompressor.OWNER_SINGLE,
         onDone: (Boolean, String) -> Unit
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         val inputPath = argv.getOrNull(argv.indexOf("-i") + 1) ?: ""
         var durationMs = 0L
         var hasAudio = true
@@ -282,7 +269,7 @@ object VideoToolsEngine {
             }
         } catch (_: Throwable) {
         }
-        if (token != cancelGeneration) {
+        if (generationOf(owner) != token) {
             onDone(false, "Cancelled")
             return
         }
@@ -308,19 +295,19 @@ object VideoToolsEngine {
                 onDone(false, "This video has no audio track to extract")
                 return
             }
-            runSession(stripAudioArgs(evenArgv), durationMs, onProgress, onDone)
+            runSession(stripAudioArgs(evenArgv), durationMs, onProgress, onDone, owner)
             return
         }
-        runSession(evenArgv, durationMs, onProgress, onDone)
+        runSession(evenArgv, durationMs, onProgress, onDone, owner)
     }
 
     fun runSession(
         argv: Array<String>,
         durationMs: Long,
         onProgress: (Int) -> Unit,
-        onDone: (Boolean, String) -> Unit
+        onDone: (Boolean, String) -> Unit,
+        owner: String = VideoCompressor.OWNER_SINGLE
     ): Long {
-        installStatisticsCallback()
         val outputPath = argv.last()
         // V-M2: no probe duration (probe failed, or a single frame)
         // — signal indeterminate (-1) once, so the UI shows
@@ -334,9 +321,24 @@ object VideoToolsEngine {
         val session = FFmpegSession.create(argv) { s ->
             val sid = s.sessionId
             synchronized(liveSessionIds) { liveSessionIds.remove(sid) }
-            synchronized(activeRuns) { activeRuns.removeAll { it.sessionId == sid } }
-            val ok = ReturnCode.isSuccess(s.returnCode)
-            val detail = if (ok) outputPath else {
+            VideoCompressor.unregisterProgress(sid)
+            // v0.1.356: success code + missing/0-byte output
+            // (storage full) is a failure. /dev/null (two-pass
+            // pass 1) and %03d thumbnail patterns are exempt —
+            // their callers validate the real files.
+            val outFile = File(outputPath)
+            val emptyOut = outputPath != "/dev/null" &&
+                !outputPath.contains("%") &&
+                (!outFile.exists() || outFile.length() <= 0L)
+            val ok = ReturnCode.isSuccess(s.returnCode) && !emptyOut
+            if (ReturnCode.isSuccess(s.returnCode) && emptyOut) {
+                try { outFile.delete() } catch (_: Throwable) { }
+            }
+            val detail = if (ok) outputPath else if (emptyOut &&
+                ReturnCode.isSuccess(s.returnCode)
+            ) {
+                "Not enough storage — free some space and try again"
+            } else {
                 val out = s.output ?: ""
                 val tail = out.trim().lines().filter { it.isNotBlank() }
                     .takeLast(3).joinToString(" | ").take(300)
@@ -349,12 +351,17 @@ object VideoToolsEngine {
             }
             onDone(ok, detail)
         }
-        synchronized(liveSessionIds) { liveSessionIds.add(session.sessionId) }
-        synchronized(activeRuns) {
-            activeRuns.add(ActiveRun(session.sessionId, durationMs, onProgress))
+        synchronized(liveSessionIds) { liveSessionIds[session.sessionId] = owner }
+        currentSessionId = session.sessionId
+        VideoCompressor.registerProgress(session.sessionId) { statistics ->
+            val time = statistics.time
+            if (durationMs > 0 && time > 0) {
+                val percent = ((time.toDouble() / durationMs.toDouble()) * 100.0)
+                    .toInt().coerceIn(0, 100)
+                try { onProgress(percent) } catch (_: Throwable) { }
+            }
         }
         FFmpegKitConfig.asyncFFmpegExecute(session)
-        currentSessionId = session.sessionId
         return session.sessionId
     }
 
@@ -479,7 +486,7 @@ object VideoToolsEngine {
         try {
             runWithProbe(
                 buildConvert12Command(inputPath, outputPath, format, 28, resolution, true),
-                false, onProgress, onDone
+                false, onProgress, onDone = onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -541,7 +548,7 @@ object VideoToolsEngine {
         try {
             runWithProbe(
                 buildAudioCommand(inputPath, outputPath, format),
-                true, onProgress, onDone
+                true, onProgress, onDone = onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -657,7 +664,7 @@ object VideoToolsEngine {
         try {
             runWithProbe(
                 buildCropCommand(inputPath, outputPath, cropW, cropH, x, y, true),
-                false, onProgress, onDone
+                false, onProgress, onDone = onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -914,7 +921,7 @@ object VideoToolsEngine {
             if (!useTwoPass) {
                 runWithProbe(
                     buildAdvancedCommand(inputPath, outputPath, opts, true),
-                    false, onProgress, onDone
+                    false, onProgress, onDone = onDone
                 )
                 return
             }

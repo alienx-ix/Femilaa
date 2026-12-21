@@ -32,8 +32,45 @@ object VideoCompressor {
      *  used to cancel a dead session id and the next attempt
      *  ran anyway. A token (not a boolean) means starting a NEW
      *  run can never revive a cancelled old ladder. */
-    @Volatile
-    private var cancelGeneration = 0
+    /** v0.1.356: cancel owners. A Single-tool cancel/timeout
+     *  must not kill a Multi encode (and vice versa); WhatsApp
+     *  owns its own session entirely. cancel() with no owner
+     *  (Activity destroy / leaving Video Tools) stops both. */
+    const val OWNER_SINGLE = "single"
+    const val OWNER_MULTI = "multi"
+
+    private val cancelGenerations = mutableMapOf<String, Int>()
+    private val liveSessions = mutableMapOf<Long, String>()
+
+    private fun generationOf(owner: String): Int =
+        synchronized(cancelGenerations) { cancelGenerations[owner] ?: 0 }
+
+    private fun isCancelled(owner: String, token: Int): Boolean =
+        generationOf(owner) != token
+
+    // ---- Shared FFmpeg progress dispatcher (v0.1.356) ----
+    // FFmpegKit has ONE global statistics callback per process.
+    // Every encode path used to install its own, so the last
+    // starter stole progress from (and received progress for)
+    // every other running encode — WhatsApp vs Multi cross-talk.
+    // One dispatcher now routes each Statistics by sessionId to
+    // exactly the run that owns it. Reinstalled on every run
+    // start (another path may have replaced it).
+    private val progressHandlers = mutableMapOf<Long, (Statistics) -> Unit>()
+
+    fun registerProgress(sessionId: Long, handler: (Statistics) -> Unit) {
+        synchronized(progressHandlers) { progressHandlers[sessionId] = handler }
+        FFmpegKitConfig.enableStatisticsCallback { statistics: Statistics ->
+            val h = synchronized(progressHandlers) {
+                progressHandlers[statistics.sessionId]
+            } ?: return@enableStatisticsCallback
+            try { h(statistics) } catch (_: Throwable) { }
+        }
+    }
+
+    fun unregisterProgress(sessionId: Long) {
+        synchronized(progressHandlers) { progressHandlers.remove(sessionId) }
+    }
     enum class Codec(val ffmpegName: String, val fileSuffix: String) {
         H264("libx264", "h264"),
         H265("libx265", "h265"),
@@ -220,16 +257,17 @@ object VideoCompressor {
         inputW: Int,
         inputH: Int,
         onProgress: (Int) -> Unit,
-        onDone: (Boolean, String) -> Unit
+        onDone: (Boolean, String) -> Unit,
+        owner: String = OWNER_SINGLE
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         try {
             executeCommand(
                 buildRotateFreeCommand(
                     inputPath, outputPath, angleDeg, flipH, flipV,
                     zoom, panXFrac, panYFrac, inputW, inputH
                 ),
-                onProgress, token, onDone
+                onProgress, token, owner, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -426,13 +464,14 @@ object VideoCompressor {
         crf: Int,
         codec: Codec = Codec.H264,
         onProgress: (Int) -> Unit,
-        onDone: (Boolean, String) -> Unit
+        onDone: (Boolean, String) -> Unit,
+        owner: String = OWNER_SINGLE
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         try {
             executeCommand(
                 buildCommand(inputPath, outputPath, crf, codec),
-                onProgress, token, onDone
+                onProgress, token, owner, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -450,9 +489,10 @@ object VideoCompressor {
         // v0.1.224: FFmpeg preset, "" = no "-preset" flag (libx264
         // "medium"). Only Multi passes one (its SPEED option);
         // every other caller leaves it "" and is untouched.
-        preset: String = ""
+        preset: String = "",
+        owner: String = OWNER_SINGLE
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         try {
             executeCommand(
                 // v0.1.220: "" = no "-preset" flag (libx264 "medium"),
@@ -460,7 +500,7 @@ object VideoCompressor {
                 // Multi passes a preset; every other caller stays on
                 // "medium", untouched.
                 buildCommand(inputPath, outputPath, crf, codec, preset, true, resolution),
-                onProgress, token, onDone
+                onProgress, token, owner, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -498,9 +538,10 @@ object VideoCompressor {
         // v0.1.350: called ONLY when a stronger attempt really
         // starts (attempt 2..N of N) — the retry popup. Null for
         // every other caller; the ladder itself is unchanged.
-        onRetry: ((attempt: Int, total: Int) -> Unit)? = null
+        onRetry: ((attempt: Int, total: Int) -> Unit)? = null,
+        owner: String = OWNER_SINGLE
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         // Escalation ladder: each step compresses harder than the last,
         // but NEVER by dropping resolution on its own — resolution is
         // the user's choice, and downscaling loses quality. Only the
@@ -511,7 +552,7 @@ object VideoCompressor {
         if (crf < 38) attempts += 38 to resolution
         // De-duplicate (e.g. user already picked CRF 33).
         val uniqueAttempts = attempts.distinct()
-        runLadderAttempt(inputPath, outputPath, inputSize, codec, uniqueAttempts, 0, null, null, onProgress, onDone, preset = preset, onRetry = onRetry, token = token)
+        runLadderAttempt(inputPath, outputPath, inputSize, codec, uniqueAttempts, 0, null, null, onProgress, onDone, preset = preset, onRetry = onRetry, token = token, owner = owner)
     }
 
     /**
@@ -541,9 +582,10 @@ object VideoCompressor {
         onDone: (Boolean, String) -> Unit,
         preset: String = "",
         onRetry: ((attempt: Int, total: Int) -> Unit)? = null,
-        token: Int = cancelGeneration
+        token: Int = 0,
+        owner: String = OWNER_SINGLE
     ) {
-        if (token != cancelGeneration) {
+        if (isCancelled(owner, token)) {
             // Cancelled between attempts (or before the first):
             // never start another encode, clean the kept best.
             try { bestFile?.delete() } catch (_: Throwable) { }
@@ -589,7 +631,7 @@ object VideoCompressor {
         try {
             executeCommand(
                 buildCommand(inputPath, attemptFile.absolutePath, crf, codec, preset, true, resolution),
-                onProgress, token = token
+                onProgress, token = token, owner = owner
             ) { ok, message ->
                 if (!ok) {
                     try { attemptFile.delete() } catch (_: Throwable) { }
@@ -633,12 +675,12 @@ object VideoCompressor {
                         } else {
                             try { attemptFile.delete() } catch (_: Throwable) { }
                         }
-                        runLadderAttempt(inputPath, outputPath, inputSize, codec, attempts, index + 1, targetBytes, newBest, onProgress, onDone, preset = preset, onRetry = onRetry, token = token)
+                        runLadderAttempt(inputPath, outputPath, inputSize, codec, attempts, index + 1, targetBytes, newBest, onProgress, onDone, preset = preset, onRetry = onRetry, token = token, owner = owner)
                     }
                     else -> {
                         // Not smaller — discard, try harder.
                         try { attemptFile.delete() } catch (_: Throwable) { }
-                        runLadderAttempt(inputPath, outputPath, inputSize, codec, attempts, index + 1, targetBytes, bestFile, onProgress, onDone, preset = preset, onRetry = onRetry, token = token)
+                        runLadderAttempt(inputPath, outputPath, inputSize, codec, attempts, index + 1, targetBytes, bestFile, onProgress, onDone, preset = preset, onRetry = onRetry, token = token, owner = owner)
                     }
                 }
             }
@@ -669,9 +711,10 @@ object VideoCompressor {
         inputSize: Long,
         targetBytes: Long,
         onProgress: (Int) -> Unit,
-        onDone: (Boolean, String) -> Unit
+        onDone: (Boolean, String) -> Unit,
+        owner: String = "whatsapp"
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         // Two-phase ladder, quality first:
         // Phase 1 (always): CRF 28 → 33 → 38 at ORIGINAL resolution.
         //   A file that already fits the limit is NEVER downscaled —
@@ -689,7 +732,7 @@ object VideoCompressor {
             attempts += 33 to Resolution.P480
             attempts += 38 to Resolution.P480
         }
-        runLadderAttempt(inputPath, outputPath, inputSize, Codec.H264, attempts, 0, targetBytes, null, onProgress, onDone, token = token)
+        runLadderAttempt(inputPath, outputPath, inputSize, Codec.H264, attempts, 0, targetBytes, null, onProgress, onDone, token = token, owner = owner)
     }
 
     fun convert(
@@ -699,13 +742,14 @@ object VideoCompressor {
         crf: Int = 28,
         resolution: Resolution = Resolution.ORIGINAL,
         onProgress: (Int) -> Unit,
-        onDone: (Boolean, String) -> Unit
+        onDone: (Boolean, String) -> Unit,
+        owner: String = OWNER_SINGLE
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         try {
             executeCommand(
                 buildConvertCommand(inputPath, outputPath, format, crf, Presets.VIDEO_PRESET, true, resolution),
-                onProgress, token, onDone
+                onProgress, token, owner, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -716,13 +760,14 @@ object VideoCompressor {
         inputPath: String,
         outputPath: String,
         onProgress: (Int) -> Unit,
-        onDone: (Boolean, String) -> Unit
+        onDone: (Boolean, String) -> Unit,
+        owner: String = OWNER_SINGLE
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         try {
             executeCommand(
                 buildMp3Command(inputPath, outputPath),
-                onProgress, token, onDone
+                onProgress, token, owner, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -734,13 +779,14 @@ object VideoCompressor {
         outputPath: String,
         mode: RotateMode,
         onProgress: (Int) -> Unit,
-        onDone: (Boolean, String) -> Unit
+        onDone: (Boolean, String) -> Unit,
+        owner: String = OWNER_SINGLE
     ) {
-        val token = cancelGeneration
+        val token = generationOf(owner)
         try {
             executeCommand(
                 buildRotateCommand(inputPath, outputPath, mode),
-                onProgress, token, onDone
+                onProgress, token, owner, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -760,6 +806,7 @@ object VideoCompressor {
         argv: Array<String>,
         onProgress: (Int) -> Unit,
         token: Int,
+        owner: String = OWNER_SINGLE,
         onDone: (Boolean, String) -> Unit
     ) {
         // Probe duration first, so the progress bar has a denominator,
@@ -784,7 +831,7 @@ object VideoCompressor {
             durationMs = 0
             hasAudio = true
         }
-        if (token != cancelGeneration) {
+        if (isCancelled(owner, token)) {
             // Cancelled while probing — do not start the encode.
             onDone(false, "Cancelled")
             return
@@ -810,10 +857,10 @@ object VideoCompressor {
                     else -> { stripped += evenArgv[i]; i++ }
                 }
             }
-            runSession(stripped.toTypedArray(), durationMs, onProgress, onDone)
+            runSession(stripped.toTypedArray(), durationMs, onProgress, onDone, owner)
             return
         }
-        runSession(evenArgv, durationMs, onProgress, onDone)
+        runSession(evenArgv, durationMs, onProgress, onDone, owner)
     }
 
     /** Run one argv via FFmpegSession with progress + real error detail. */
@@ -821,20 +868,10 @@ object VideoCompressor {
         argv: Array<String>,
         durationMs: Long,
         onProgress: (Int) -> Unit,
-        onDone: (Boolean, String) -> Unit
+        onDone: (Boolean, String) -> Unit,
+        owner: String = OWNER_SINGLE
     ) {
-        // FFmpegKit 6.0 has no disableStatisticsCallback(); stop progress
-        // with a flag instead — the callback returns early once finished.
         var finished = false
-        FFmpegKitConfig.enableStatisticsCallback { statistics: Statistics ->
-            if (finished) return@enableStatisticsCallback
-            val time = statistics.time
-            if (durationMs > 0 && time > 0) {
-                val percent = ((time.toDouble() / durationMs.toDouble()) * 100.0)
-                    .toInt().coerceIn(0, 100)
-                onProgress(percent)
-            }
-        }
         // Execute via an FFmpegSession built from an argv array (see
         // buildCommand). FFmpegKit.executeAsync(String) only takes a
         // single String and re-parses it, which is what broke the
@@ -843,11 +880,25 @@ object VideoCompressor {
         val outputPath = argv.last()
         val session = com.arthenica.ffmpegkit.FFmpegSession.create(argv) { s ->
             finished = true
-            val ok = ReturnCode.isSuccess(s.returnCode)
+            unregisterProgress(s.sessionId)
+            synchronized(liveSessions) { liveSessions.remove(s.sessionId) }
+            // v0.1.356: a success return code with a missing /
+            // 0-byte output (storage filled mid-encode) is a
+            // failure, never a result.
+            val outFile = java.io.File(outputPath)
+            val emptyOut = !outFile.exists() || outFile.length() <= 0L
+            val ok = ReturnCode.isSuccess(s.returnCode) && !emptyOut
+            if (ReturnCode.isSuccess(s.returnCode) && emptyOut) {
+                try { outFile.delete() } catch (_: Throwable) { }
+            }
             // On failure, show the real FFmpeg error (last lines of the
             // session output) instead of the generic "FFmpeg failed" —
             // otherwise a failure can never be diagnosed from the phone.
-            val detail = if (ok) outputPath else {
+            val detail = if (ok) outputPath else if (emptyOut &&
+                ReturnCode.isSuccess(s.returnCode)
+            ) {
+                "Not enough storage — free some space and try again"
+            } else {
                 val out = s.output ?: ""
                 val tail = out.trim().lines().filter { it.isNotBlank() }
                     .takeLast(3).joinToString(" | ").take(300)
@@ -860,9 +911,18 @@ object VideoCompressor {
             }
             onDone(ok, detail)
         }
-        com.arthenica.ffmpegkit.FFmpegKitConfig.asyncFFmpegExecute(session)
-        // Keep the session reference alive for cancellation in the Activity.
         currentSessionId = session.sessionId
+        synchronized(liveSessions) { liveSessions[session.sessionId] = owner }
+        registerProgress(session.sessionId) { statistics ->
+            if (finished) return@registerProgress
+            val time = statistics.time
+            if (durationMs > 0 && time > 0) {
+                val percent = ((time.toDouble() / durationMs.toDouble()) * 100.0)
+                    .toInt().coerceIn(0, 100)
+                onProgress(percent)
+            }
+        }
+        com.arthenica.ffmpegkit.FFmpegKitConfig.asyncFFmpegExecute(session)
     }
 
     /**
@@ -928,14 +988,28 @@ object VideoCompressor {
     var currentSessionId: Long = 0L
         private set
 
-    fun cancel() {
-        cancelGeneration++
-        if (currentSessionId != 0L) {
-            try {
-                FFmpegKit.cancel(currentSessionId)
-            } catch (_: Throwable) {
-                // Engine already gone — nothing to cancel.
+    /** Cancel only [owner]'s sessions (null = every owner,
+     *  for Activity destroy). Other owners' encodes — and
+     *  WhatsApp's own session — are never touched. */
+    fun cancel(owner: String? = null) {
+        val ids: List<Long>
+        synchronized(cancelGenerations) {
+            if (owner == null) {
+                for (o in listOf(OWNER_SINGLE, OWNER_MULTI, "whatsapp")) {
+                    cancelGenerations[o] = (cancelGenerations[o] ?: 0) + 1
+                }
+            } else {
+                cancelGenerations[owner] = (cancelGenerations[owner] ?: 0) + 1
             }
+        }
+        synchronized(liveSessions) {
+            ids = liveSessions.entries
+                .filter { owner == null || it.value == owner }
+                .map { it.key }
+            ids.forEach { liveSessions.remove(it) }
+        }
+        for (id in ids) {
+            try { FFmpegKit.cancel(id) } catch (_: Throwable) { }
         }
     }
 }

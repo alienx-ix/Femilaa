@@ -420,21 +420,30 @@ class AppIconActivity : AppCompatActivity() {
             isClickable = true; isFocusable = true
             setOnClickListener {
                 dialog.dismiss()
-                // v0.1.356: Restart Now exits the process —
-                // never kill a running encode. Defer to Later
-                // (applies on app close) with a clear toast,
-                // consistent with the Later journal guards.
-                val encodeRunning = try {
+                // v0.1.356 (H9): Restart Now exits the process —
+                // never kill running work. The old guard only
+                // checked the video/WhatsApp services; PDF /
+                // Image / Scanner jobs run on plain threads and
+                // were killed mid-work. Defer to Later (applies
+                // on app close; the Later apply itself uses
+                // DONT_KILL_APP, so it never kills a job) when
+                // ANY of these hold: a video/WhatsApp service is
+                // running, another tool screen is alive under
+                // App Icon, or a background thread is still
+                // inside tool code. Unknown = defer (safe).
+                val jobRunning = try {
                     com.hakunaa.app.video.MultiCompressService.isRunning() ||
                         com.hakunaa.app.video.SingleCompressService.isRunning() ||
-                        com.hakunaa.app.whatsapp.WhatsAppOptimizeService.isRunning()
-                } catch (_: Throwable) { false }
-                if (encodeRunning) {
+                        com.hakunaa.app.whatsapp.WhatsAppOptimizeService.isRunning() ||
+                        AppIconManager.hasOtherLiveActivity() ||
+                        AppIconManager.hasRunningToolThread()
+                } catch (_: Throwable) { true }
+                if (jobRunning) {
                     AppIconManager.setPending(this@AppIconActivity, option)
                     buildUi()
                     Toast.makeText(
                         this@AppIconActivity,
-                        "A video is still processing — icon will apply when you close the app",
+                        "Work is still processing — icon will apply when you close the app",
                         Toast.LENGTH_LONG
                     ).show()
                     return@setOnClickListener

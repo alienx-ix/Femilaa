@@ -2055,7 +2055,7 @@ class MainActivity : AppCompatActivity() {
             ProfileRow(R.drawable.ic_main_share, "#E0F3FD", Color.parseColor("#0288D1"),
                 "Share Femilaa", null) { shareApp() },
             ProfileRow(R.drawable.ic_main_star, "#FFF3D6", MainColors.star,
-                "Rate us", null) { rateApp() }
+                "Rate us", textView("Coming soon", 14f, MainColors.secondary)) { rateApp() }
         )))
 
         // About
@@ -2474,20 +2474,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun rateApp() {
-        try {
-            startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
-            )
-        } catch (_: Throwable) {
-            try {
-                startActivity(Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
-                ))
-            } catch (_: Throwable) {
-                Toast.makeText(this, "Play Store is not available", Toast.LENGTH_SHORT).show()
-            }
-        }
+        // Play listing is not live yet (user 2026-12-21): show
+        // Coming soon instead of opening a not-found store page.
+        Toast.makeText(this, "Coming soon", Toast.LENGTH_SHORT).show()
     }
 
     companion object {

@@ -97,6 +97,9 @@ class GovtFormActivity : AppCompatActivity() {
     private lateinit var saveBtn: TextView
     private lateinit var cropView: GovtCropView
     private var previewBmp: Bitmap? = null
+    // v0.1.356 (H5): result preview bitmap, decoded capped
+    // on the worker thread (see startResize/showResult).
+    private var resultThumbBmp: Bitmap? = null
     private var cleanWhite = false
     private lateinit var signStyleRow: LinearLayout
     private lateinit var originalTab: TextView
@@ -820,6 +823,10 @@ class GovtFormActivity : AppCompatActivity() {
     private fun clearResult() {
         resultFile = null
         resultSaved = false
+        // v0.1.356 (H5): free the old result preview.
+        if (::resultThumb.isInitialized) resultThumb.setImageBitmap(null)
+        try { resultThumbBmp?.recycle() } catch (_: Throwable) { }
+        resultThumbBmp = null
         if (::resultRoot.isInitialized) resultRoot.visibility = View.GONE
         if (::editRoot.isInitialized) editRoot.visibility = View.VISIBLE
     }
@@ -890,6 +897,7 @@ class GovtFormActivity : AppCompatActivity() {
             var outFile: File? = null
             var result: GovtFormEngine.Result? = null
             var source: Bitmap? = null
+            var thumb: Bitmap? = null
             try {
                 // v0.1.356 (H9): decode only as large as the
                 // exact output needs (typical form photo is
@@ -907,6 +915,19 @@ class GovtFormActivity : AppCompatActivity() {
                         req.format.extension
                 )
                 outFile.writeBytes(result.bytes)
+                // v0.1.356 (H5): decode the result preview
+                // HERE, capped at 1024px. showResult used to
+                // full-decode the exact-size file (up to
+                // 4000x4000 = ~64 MB) on the UI thread —
+                // freeze / OOM on the result screen. A thumb
+                // failure never fails the resize itself.
+                thumb = try {
+                    FileUtils.decodeBitmapWithExif(
+                        outFile.absolutePath, 1024
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
             } catch (e: Throwable) {
                 // v0.1.356 (H9): OutOfMemoryError is an Error,
                 // not an Exception — it killed this thread
@@ -920,22 +941,35 @@ class GovtFormActivity : AppCompatActivity() {
             runOnUiThread {
                 busy = false
                 progress.dismiss()
-                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (isDestroyed || isFinishing) {
+                    try { thumb?.recycle() } catch (_: Throwable) { }
+                    return@runOnUiThread
+                }
                 if (error != null || outFile == null || result == null) {
+                    try { thumb?.recycle() } catch (_: Throwable) { }
                     Toast.makeText(this, error ?: "Failed", Toast.LENGTH_SHORT)
                         .show()
                     return@runOnUiThread
                 }
-                showResult(outFile, result)
+                showResult(outFile, result, thumb)
             }
         }
     }
 
-    private fun showResult(file: File, result: GovtFormEngine.Result) {
+    private fun showResult(
+        file: File, result: GovtFormEngine.Result, thumb: Bitmap?
+    ) {
         resultFile = file
         resultSaved = false
-        val bmp = BitmapFactory.decodeFile(file.absolutePath)
-        if (bmp != null) resultThumb.setImageBitmap(bmp)
+        // v0.1.356 (H5): thumb arrives decoded (capped, off
+        // the UI thread); swap it in and free the previous
+        // result preview instead of leaking it each run.
+        val oldThumb = resultThumbBmp
+        resultThumbBmp = thumb
+        resultThumb.setImageBitmap(thumb)
+        if (oldThumb != null && oldThumb !== thumb) {
+            try { oldThumb.recycle() } catch (_: Throwable) { }
+        }
         resultInfo.text =
             "${result.widthPx} × ${result.heightPx} px • " +
                 "${String.format("%.1f", result.sizeKb)} KB • " +
@@ -1120,6 +1154,8 @@ class GovtFormActivity : AppCompatActivity() {
         hidePickProgress()
         try { previewBmp?.recycle() } catch (_: Throwable) { }
         previewBmp = null
+        try { resultThumbBmp?.recycle() } catch (_: Throwable) { }
+        resultThumbBmp = null
         super.onDestroy()
     }
 }

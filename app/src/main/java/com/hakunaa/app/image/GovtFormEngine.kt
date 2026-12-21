@@ -104,11 +104,20 @@ object GovtFormEngine {
             Mode.PHOTO -> fitPhoto(region, req.widthPx, req.heightPx)
             Mode.SIGNATURE -> fitSignature(region, req.widthPx, req.heightPx, req.cleanWhite)
         }
-        if (region !== source) region.recycle()
         return try {
             encode(fitted, req)
         } finally {
-            if (fitted !== source) fitted.recycle()
+            // v0.1.356 (H5): recycle only AFTER encode, and
+            // never a bitmap still in use. fitPhoto can
+            // return the crop region itself (createBitmap /
+            // createScaledBitmap return the same object when
+            // nothing changes); the old code recycled region
+            // BEFORE encode, so an exact-size photo encoded
+            // a recycled bitmap and failed / came out blank.
+            if (fitted !== source && fitted !== region) {
+                fitted.recycle()
+            }
+            if (region !== source) region.recycle()
         }
     }
 
@@ -206,12 +215,58 @@ object GovtFormEngine {
         return canvasBmp
     }
 
+    /** v0.1.356 (H2): [pixel] composited over white paper.
+     *  Opaque pixels pass through unchanged. */
+    private fun compositeOverWhite(pixel: Int): Int {
+        val a = Color.alpha(pixel)
+        if (a == 0xFF) return pixel
+        fun over(v: Int): Int = (v * a + 0xFF * (0xFF - a)) / 0xFF
+        return Color.rgb(
+            over(Color.red(pixel)),
+            over(Color.green(pixel)),
+            over(Color.blue(pixel))
+        )
+    }
+
+    /** v0.1.356 (H2): [bitmap] flattened on white, or the
+     *  original when fully opaque (alpha scan first — the
+     *  signature canvas and opaque PNGs carry hasAlpha).
+     *  Caller recycles the copy. */
+    private fun flattenOnWhite(bitmap: Bitmap): Bitmap {
+        if (!bitmap.hasAlpha()) return bitmap
+        val transparent = try {
+            val row = IntArray(bitmap.width)
+            var found = false
+            var y = 0
+            while (!found && y < bitmap.height) {
+                bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+                for (p in row) {
+                    if (Color.alpha(p) != 0xFF) { found = true; break }
+                }
+                y++
+            }
+            found
+        } catch (_: Throwable) {
+            true
+        }
+        if (!transparent) return bitmap
+        val out = Bitmap.createBitmap(
+            bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.WHITE)
+        canvas.drawBitmap(bitmap, 0f, 0f, null)
+        return out
+    }
+
     private fun cornerColor(bmp: Bitmap): Int {
         val pts = listOf(0 to 0, bmp.width - 1 to 0,
             0 to bmp.height - 1, bmp.width - 1 to bmp.height - 1)
         var r = 0; var g = 0; var b = 0
         for ((x, y) in pts) {
-            val c = bmp.getPixel(x, y)
+            // v0.1.356 (H2): transparent corners read as
+            // black; composite over white (paper) first.
+            val c = compositeOverWhite(bmp.getPixel(x, y))
             r += Color.red(c); g += Color.green(c); b += Color.blue(c)
         }
         return Color.rgb(r / 4, g / 4, b / 4)
@@ -231,7 +286,11 @@ object GovtFormEngine {
         while (y < source.height) {
             var x = 0
             while (x < source.width) {
-                val p = source.getPixel(x, y)
+                // v0.1.356 (H2): transparent pixels are paper,
+                // not ink — composite over white before the
+                // ink test (they read as black, so a
+                // transparent signature counted as all ink).
+                val p = compositeOverWhite(source.getPixel(x, y))
                 val r = Color.red(p)
                 val g = Color.green(p)
                 val b = Color.blue(p)
@@ -267,7 +326,9 @@ object GovtFormEngine {
         fun stretch(v: Int): Int =
             (((v - lo) * 255f) / (hi - lo)).roundToInt().coerceIn(0, 255)
         for (i in pixels.indices) {
-            val p = pixels[i]
+            // v0.1.356 (H2): transparent paper must clean to
+            // white, not stretch its black RGB to black.
+            val p = compositeOverWhite(pixels[i])
             pixels[i] = Color.rgb(
                 stretch(Color.red(p)),
                 stretch(Color.green(p)),
@@ -286,7 +347,19 @@ object GovtFormEngine {
         val minBytes = req.minKb?.let { it * 1024 }
         val maxBytes = req.maxKb?.let { it * 1024 }
         return when (req.format) {
-            OutFormat.JPG -> encodeJpg(bitmap, req, minBytes, maxBytes)
+            OutFormat.JPG -> {
+                // v0.1.356 (H2): JPG has no alpha — flatten
+                // transparent areas (photo) on white once,
+                // before the quality search reuses it. PNG
+                // keeps transparency; the signature canvas
+                // is already opaque paper.
+                val flat = flattenOnWhite(bitmap)
+                try {
+                    encodeJpg(flat, req, minBytes, maxBytes)
+                } finally {
+                    if (flat !== bitmap) flat.recycle()
+                }
+            }
             OutFormat.PNG -> encodePng(bitmap, req, minBytes, maxBytes)
         }
     }
@@ -472,7 +545,10 @@ object GovtFormEngine {
             .roundToInt().coerceIn(0, 255)
         for (i in pixels.indices) {
             val p = pixels[i]
-            pixels[i] = Color.rgb(
+            // v0.1.356 (H2): keep alpha — Color.rgb forced
+            // opaque, turning transparent areas black.
+            pixels[i] = Color.argb(
+                Color.alpha(p),
                 q(Color.red(p)), q(Color.green(p)), q(Color.blue(p))
             )
         }

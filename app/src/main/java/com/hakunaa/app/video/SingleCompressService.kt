@@ -140,9 +140,9 @@ class SingleCompressService : Service() {
      *  the tool UI via its handler, cancel the encode, clean
      *  up via the handler, tell the user, stop foreground. */
     override fun onTimeout(startId: Int, fgsType: Int) {
+        // v0.1.356: handler cancels the Single owner only;
+        // global cancels here killed a Multi encode on timeout.
         try { timeoutHandler?.invoke() } catch (_: Throwable) { }
-        try { VideoCompressor.cancel() } catch (_: Throwable) { }
-        try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
         postTimeoutNotification()
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
         try { stopSelf() } catch (_: Throwable) { }

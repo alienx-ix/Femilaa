@@ -1,5 +1,6 @@
 package com.hakunaa.app.core
 
+import android.app.Activity
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
@@ -9,6 +10,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.femilaa.app.R
+import java.util.Collections
+import java.util.WeakHashMap
 
 /** App Icon picker (v0.1.331): 5 launcher icons via activity-alias.
  *  Prism Morph is the default. "Later" stores a pending choice and
@@ -166,6 +169,62 @@ object AppIconManager {
     private var resumedCount = 0
     private var createdCount = 0
     private var installed = false
+
+    // v0.1.356 (H9): every live activity, for the Restart Now
+    // guard. Restart Now exits the process; the old guard only
+    // checked the video/WhatsApp foreground services, so a
+    // PDF / Image / Scanner screen alive under App Icon (its
+    // job runs on a plain thread, no service) was killed with
+    // its work. Weak keys + explicit removal on destroy, so
+    // the set never keeps a dead activity alive.
+    private val liveActivities: MutableSet<Activity> =
+        Collections.synchronizedSet(
+            Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
+        )
+
+    /** True when any screen other than Main / App Icon itself
+     *  is alive in the back stack — its job or unsaved state
+     *  would die with the process on Restart Now. */
+    fun hasOtherLiveActivity(): Boolean {
+        return try {
+            synchronized(liveActivities) {
+                liveActivities.any { activity ->
+                    val name = activity.javaClass.name
+                    name != "com.hakunaa.app.MainActivity" &&
+                        name != "com.hakunaa.app.AppIconActivity"
+                }
+            }
+        } catch (_: Throwable) {
+            // Unknown: deferring to Later is always safe.
+            true
+        }
+    }
+
+    /** True when a background thread is currently inside
+     *  PDF / Image / Scanner / Video / WhatsApp tool code —
+     *  a job that outlived its screen (plain threads are not
+     *  stopped by activity destroy) and would be killed
+     *  mid-write by Restart Now's process exit. Idle executor
+     *  threads carry no app frames, so they do not match.
+     *  Checked only on the Restart Now tap. */
+    fun hasRunningToolThread(): Boolean {
+        return try {
+            val me = Thread.currentThread()
+            Thread.getAllStackTraces().any { (thread, frames) ->
+                thread !== me && thread.isAlive && frames.any { frame ->
+                    val name = frame.className
+                    name.startsWith("com.hakunaa.app.pdf.") ||
+                        name.startsWith("com.hakunaa.app.image.") ||
+                        name.startsWith("com.hakunaa.app.scanner.") ||
+                        name.startsWith("com.hakunaa.app.video.") ||
+                        name.startsWith("com.hakunaa.app.whatsapp.")
+                }
+            }
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var applyCheck: Runnable? = null
 
@@ -192,6 +251,7 @@ object AppIconManager {
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityCreated(a: android.app.Activity, b: Bundle?) {
                     createdCount++
+                    liveActivities.add(a)
                 }
                 override fun onActivityStarted(activity: android.app.Activity) {
                     startedCount++
@@ -220,6 +280,7 @@ object AppIconManager {
                 }
                 override fun onActivitySaveInstanceState(a: android.app.Activity, b: Bundle) {}
                 override fun onActivityDestroyed(a: android.app.Activity) {
+                    liveActivities.remove(a)
                     if (createdCount > 0) createdCount--
                     // Backed right out of the app: truly closed.
                     if (createdCount == 0 && startedCount == 0 &&
