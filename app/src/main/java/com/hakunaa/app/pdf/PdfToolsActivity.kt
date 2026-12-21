@@ -180,6 +180,15 @@ class PdfToolsActivity : AppCompatActivity() {
     private var tvSmartLargeInfo: TextView? = null
     private var smartBtnSave: MaterialButton? = null
     private var smartBtnCustom: MaterialButton? = null
+    // v0.1.352: Done hidden while computing (Close full width);
+    // Custom stays enabled and can replace the Smart run.
+    private var smartBtnClose: MaterialButton? = null
+    private var smartBtnDone: MaterialButton? = null
+    private var tvSmartPercent: TextView? = null
+    private var smartCardExtras: LinearLayout? = null
+    private var smartThread: Thread? = null
+    private var smartCustomRunning = false
+    private var smartLevelMeta = mutableListOf<Triple<Int, Float, Long>>()
     private var smartRunning = false
     private var smartCancelledRef: AtomicBoolean? = null
     private var smartLatestPage = 0
@@ -8230,6 +8239,10 @@ private fun deletePagesPdf() {
         job: Int,
         cancelled: AtomicBoolean,
         indeterminate: Boolean = false,
+        // v0.1.352 (user: "progress bar fixed start anale
+        // idhan varanum"): Custom passes 0 — bar fixed from
+        // the very start of the run, no delay, no jump-in.
+        delayMs: Long = 3000,
         onCancel: () -> Unit
     ): PdfProgressController {
         val controller = PdfProgressController(cancelled, indeterminate)
@@ -8241,7 +8254,7 @@ private fun deletePagesPdf() {
             showPdfProgressCard(controller, onCancel)
         }
         controller.showRunnable = runnable
-        controller.handler.postDelayed(runnable, 3000)
+        controller.handler.postDelayed(runnable, delayMs)
         return controller
     }
 
@@ -8290,7 +8303,8 @@ private fun deletePagesPdf() {
         }
         val title = TextView(this).apply {
             text = "Compressing PDF..."
-            textSize = 24f
+            // v0.1.352: professional small size (was 24sp, too big).
+            textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(AppTheme.pick(0xFF111827.toInt(), Color.WHITE))
             gravity = Gravity.CENTER
@@ -8299,16 +8313,29 @@ private fun deletePagesPdf() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(16) }
         }
-        val body = TextView(this).apply {
-            text = "Large PDF — please wait.\nYour original file is safe."
-            textSize = 15f
-            setTextColor(AppTheme.pick(0xFF64748B.toInt(), 0xFFB0BEC5.toInt()))
+        // v0.1.352: "Your original file is safe." removed
+        // (user: vendam) — small pink heart + best message.
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(10) }
         }
+        body.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_heart_pink)
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+        })
+        body.addView(TextView(this).apply {
+            text = "I will give my best, don't worry."
+            textSize = 13f
+            setTextColor(AppTheme.pick(0xFF334155.toInt(), 0xFFE8ECEF.toInt()))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(7) }
+        })
         val bar = ProgressBar(
             this, null, android.R.attr.progressBarStyleHorizontal
         ).apply {
@@ -8321,8 +8348,8 @@ private fun deletePagesPdf() {
             )
             indeterminateTintList = ColorStateList.valueOf(blue)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
-            ).apply { topMargin = dp(22) }
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(5)
+            ).apply { topMargin = dp(18) }
         }
         val percent = TextView(this).apply {
             text = if (controller.indeterminate) {
@@ -8330,8 +8357,7 @@ private fun deletePagesPdf() {
             } else {
                 "${controller.shownPercent}%"
             }
-            textSize = 16f
-            setTypeface(null, android.graphics.Typeface.BOLD)
+            textSize = 14f
             setTextColor(blue)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -8346,7 +8372,7 @@ private fun deletePagesPdf() {
         card.addView(percent)
         val cancelBtn = TextView(this).apply {
             text = "Cancel"
-            textSize = 16f
+            textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             isClickable = true
@@ -8385,7 +8411,9 @@ private fun deletePagesPdf() {
         if (controller.latestTotalPages > 0) {
             "PAGE ${controller.latestPage} OF ${controller.latestTotalPages}"
         } else {
-            "LARGE PDF"
+            // v0.1.352: not "LARGE PDF" — a small PDF must not
+            // be labelled large before its page count is known.
+            "COMPRESSING"
         }
 
     /** Worker-thread progress update; posts to the UI thread. */
@@ -8410,6 +8438,15 @@ private fun deletePagesPdf() {
         }
     }
 
+    /** v0.1.352: show a truthful 100% before the result lands
+     * (output only at completion). No-op if card never showed. */
+    private fun completePdfProgress(controller: PdfProgressController) {
+        if (controller.indeterminate) return
+        controller.shownPercent = 100
+        controller.bar?.progress = 100
+        controller.percentView?.text = "100%"
+    }
+
     private fun finishPdfProgress(controller: PdfProgressController) {
         controller.handler.post {
             controller.finished = true
@@ -8429,27 +8466,35 @@ private fun deletePagesPdf() {
         finishPdfProgress(controller)
     }
 
-    /** v0.1.351: Save selected / Custom size are disabled
-     *  while Smart levels compute; Close / Done / ✕ stay live
-     *  and cancel safely via dismissSmartOverlay. */
+    /** v0.1.352: while Smart levels compute — Save selected
+     *  disabled, Custom size stays ENABLED (confirming it
+     *  cancels Smart and starts Custom), Done stays VISIBLE
+     *  but DISABLED (user correction: not removed; pressing
+     *  it during process does nothing, no exit). Close +
+     *  Done layout unchanged; Done enables after a result. */
     private fun updateSmartButtonGuard() {
-        val enabled = !smartRunning
-        smartBtnSave?.isEnabled = enabled
-        smartBtnSave?.alpha = if (enabled) 1f else 0.45f
-        smartBtnCustom?.isEnabled = enabled
-        smartBtnCustom?.alpha = if (enabled) 1f else 0.45f
+        val saveEnabled = !smartRunning && smartSelected >= 0
+        smartBtnSave?.isEnabled = saveEnabled
+        smartBtnSave?.alpha = if (saveEnabled) 1f else 0.45f
+        smartBtnCustom?.isEnabled = true
+        smartBtnCustom?.alpha = 1f
+        smartBtnDone?.visibility = View.VISIBLE
+        smartBtnDone?.isEnabled = !smartRunning
+        smartBtnDone?.alpha = if (smartRunning) 0.45f else 1f
     }
 
-    /** Inline page/large info (v0.1.351, no popup): visible
-     *  only once the run is long (>3 s) or the PDF is large. */
+    /** Inline card info (v0.1.352 approved design, no popup):
+     *  percent top-right, Page A of B bottom-left, Large PDF
+     *  note only when long/large. Heart row is static. */
     private fun refreshSmartInlineInfo() {
-        if (!smartShowLargeInfo) return
+        tvSmartPercent?.text = "$smartLatestPercent%"
         if (smartLatestTotalPages > 0) {
             tvSmartPageInfo?.text =
-                "Page $smartLatestPage of $smartLatestTotalPages  •  $smartLatestPercent%"
+                "Page $smartLatestPage of $smartLatestTotalPages"
             tvSmartPageInfo?.visibility = View.VISIBLE
         }
-        tvSmartLargeInfo?.visibility = View.VISIBLE
+        tvSmartLargeInfo?.visibility =
+            if (smartShowLargeInfo) View.VISIBLE else View.INVISIBLE
     }
 
     private fun finishSmartRunning() {
@@ -8459,8 +8504,10 @@ private fun deletePagesPdf() {
                 .removeCallbacks(it)
         }
         smartLargeInfoRunnable = null
-        tvSmartPageInfo?.visibility = View.GONE
-        tvSmartLargeInfo?.visibility = View.GONE
+        // Result / empty / failed state: card extras hide, the
+        // computing line carries the final message if needed.
+        smartCardExtras?.visibility = View.GONE
+        tvSmartPercent?.visibility = View.GONE
         updateSmartButtonGuard()
     }
 
@@ -8472,6 +8519,7 @@ private fun deletePagesPdf() {
         smartInput = input
         smartOriginalSize = input.length()
         smartLevelFiles = mutableListOf()
+        smartLevelMeta = mutableListOf()
         smartRows = mutableListOf()
         smartRowFiles = mutableListOf()
         smartSelected = -1
@@ -8564,56 +8612,112 @@ private fun deletePagesPdf() {
         // compute — a determinate bar + live level count, blue PDF
         // theme, instead of the bare "Computing 5 levels…" text.
         // The whole box hides once the rows arrive.
+        // v0.1.352 approved inline card (no popup): soft-blue
+        // card, "Computing level X of 5" + percent top row,
+        // thin blue bar, Page A of B + Large PDF row, divider,
+        // pink heart + best message. Text not too bold.
         val progressBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(AppTheme.pick(0xFFF0F6FE.toInt(), 0xFF16202E.toInt()))
+                setStroke(dp(1), AppTheme.pick(
+                    0xFFD6E6F8.toInt(), 0xFF24344A.toInt()))
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(24) }
+            ).apply { topMargin = dp(12) }
         }
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tvSmartComputing = TextView(this).apply {
+            text = "Computing level 1 of 5"
+            textSize = 14f
+            setTextColor(getColor(R.color.femilaa_text))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvSmartPercent = TextView(this).apply {
+            text = "0%"
+            textSize = 14f
+            setTextColor(getColor(R.color.femilaa_blue))
+        }
+        topRow.addView(tvSmartComputing)
+        topRow.addView(tvSmartPercent)
+        progressBox.addView(topRow)
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
             progressTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
             progressBackgroundTintList = ColorStateList.valueOf(AppTheme.progressTrack(Color.parseColor("#E3EAF2")))
+            // Thin bar — not too bold (user v0.1.352).
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
-            )
-        }
-        tvSmartComputing = TextView(this).apply {
-            text = "Computing 5 levels…"
-            textSize = 14f
-            setTextColor(getColor(R.color.femilaa_text_secondary))
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
-        }
-        // v0.1.351: inline large-PDF info under the existing
-        // progress bar (approved design) — NO popup. Shown only
-        // when the compress runs long / the PDF is large.
-        tvSmartPageInfo = TextView(this).apply {
-            textSize = 15f
-            setTextColor(getColor(R.color.femilaa_blue))
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
-        tvSmartLargeInfo = TextView(this).apply {
-            text = "Large PDF — please wait.\nYour original file is safe."
-            textSize = 14f
-            setTextColor(getColor(R.color.femilaa_text_secondary))
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(5)
             ).apply { topMargin = dp(10) }
         }
         progressBox.addView(progressBar)
-        progressBox.addView(tvSmartComputing)
-        progressBox.addView(tvSmartPageInfo)
-        progressBox.addView(tvSmartLargeInfo)
+        val extras = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val pageRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        tvSmartPageInfo = TextView(this).apply {
+            textSize = 13f
+            setTextColor(getColor(R.color.femilaa_blue))
+            visibility = View.INVISIBLE
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvSmartLargeInfo = TextView(this).apply {
+            text = "Large PDF — please wait"
+            textSize = 13f
+            setTextColor(getColor(R.color.femilaa_text_secondary))
+            visibility = View.INVISIBLE
+        }
+        pageRow.addView(tvSmartPageInfo)
+        pageRow.addView(tvSmartLargeInfo)
+        extras.addView(pageRow)
+        extras.addView(View(this).apply {
+            setBackgroundColor(AppTheme.pick(
+                0xFFD6E6F8.toInt(), 0xFF24344A.toInt()))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+            ).apply { topMargin = dp(12) }
+        })
+        val heartRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        heartRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_heart_pink)
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+        })
+        heartRow.addView(TextView(this).apply {
+            text = "I will give my best, don't worry."
+            textSize = 13f
+            setTextColor(getColor(R.color.femilaa_text))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(7) }
+        })
+        extras.addView(heartRow)
+        progressBox.addView(extras)
+        smartCardExtras = extras
         root.addView(progressBox)
         smartProgressBox = progressBox
         smartProgressBar = progressBar
@@ -8672,6 +8776,7 @@ private fun deletePagesPdf() {
             setOnClickListener { attemptLeavePdf { dismissSmartOverlay() } }
         }
         styleOutlineButton(btnClose)
+        smartBtnClose = btnClose
         val btnDone = MaterialButton(this).apply {
             text = "Done"
             layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
@@ -8681,9 +8786,14 @@ private fun deletePagesPdf() {
             // (mirrors Image Smart Done). "Save selected" above is
             // the only save path; the unsaved levels go to Cache
             // via dismissSmartOverlay (v0.1.257 global rule).
-            setOnClickListener { dismissSmartOverlay() }
+            // v0.1.352: disabled during process; guard too so
+            // a press can never exit mid-compute.
+            setOnClickListener {
+                if (!smartRunning) dismissSmartOverlay()
+            }
         }
         styleFilledButton(btnDone)
+        smartBtnDone = btnDone
         bottomRow.addView(btnClose)
         bottomRow.addView(btnDone)
         root.addView(bottomRow)
@@ -8705,16 +8815,21 @@ private fun deletePagesPdf() {
         smartLatestTotalPages = 0
         smartLatestPercent = 0
         updateSmartButtonGuard()
+        // v0.1.352 (user: "Large PDF text only large PDF, not
+        // always"): the 3 s timer no longer shows the Large
+        // PDF note — only a genuinely large PDF (>= 30 pages,
+        // the existing v0.1.351 threshold, set in onProgress)
+        // shows it. The row space stays reserved (INVISIBLE),
+        // so the fixed bar never jumps.
         val largeInfoRunnable = Runnable {
             if (smartRunning && jobAlive(job) && smartOverlay != null) {
-                smartShowLargeInfo = true
                 refreshSmartInlineInfo()
             }
         }
         smartLargeInfoRunnable = largeInfoRunnable
         android.os.Handler(android.os.Looper.getMainLooper())
             .postDelayed(largeInfoRunnable, 3000)
-        Thread {
+        val worker = Thread {
             try {
                 val thumb = PdfTools.renderFirstPageThumb(input, 480)
                 // v0.1.194, Fix 1: show the preview as soon as the
@@ -8737,7 +8852,7 @@ private fun deletePagesPdf() {
                                 return@safeUi
                             }
                             tvSmartComputing?.text =
-                                "Computing level $done of $total…"
+                                "Computing level ${(done + 1).coerceAtMost(total)} of $total"
                             val levelPercent =
                                 done * 100 / total.coerceAtLeast(1)
                             if (levelPercent > smartLatestPercent) {
@@ -8779,6 +8894,9 @@ private fun deletePagesPdf() {
                     finishSmartRunning()
                     if (smartCancelled.get()) return@safeUi
                     smartLevelFiles = levels.map { it.file }.toMutableList()
+                    smartLevelMeta = levels.map {
+                        Triple(it.dpi, it.quality, it.size)
+                    }.toMutableList()
                     // compressSmartLevels returns ONLY useful
                     // levels (saving >= 5%, adaptive stronger
                     // levels included); empty means no level
@@ -8877,7 +8995,9 @@ private fun deletePagesPdf() {
                     tvSmartComputing?.text = "Compress failed — check the file and try again"
                 }
             }
-        }.start()
+        }
+        smartThread = worker
+        worker.start()
     }
 
     private fun buildSmartResultRow(label: String, sizeText: String, file: File?): LinearLayout {
@@ -9006,6 +9126,7 @@ private fun deletePagesPdf() {
             return
         }
         smartSelected = index
+        updateSmartButtonGuard()
         val density = resources.displayMetrics.density
         for (i in smartRows.indices) {
             val row = smartRows[i]
@@ -9082,12 +9203,10 @@ private fun deletePagesPdf() {
      * to the 5 levels list below.
      */
     private fun showSmartCustomSizePopup() {
-        // v0.1.351: Custom size waits for the levels too — a
-        // second job must not start over the running one.
-        if (smartRunning) {
-            toast("Please wait — still computing")
-            return
-        }
+        // v0.1.352: Custom size opens even while Smart levels
+        // compute. Closing/cancelling this dialog leaves the
+        // Smart run completely unaffected; only confirming
+        // Compress (runSmartCustomSize) replaces it.
         smartCustomDialog?.dismiss()
         smartCustomDialog = null
         val dialog = com.hakunaa.app.core.AppTheme.dialog(this)
@@ -9258,6 +9377,9 @@ private fun deletePagesPdf() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        // v0.1.352: dialog cancel/close/back/outside must NOT
+        // touch a running Smart job — dismiss only clears the
+        // popup refs below, never the worker or its state.
         // Dismissible in BOTH states without saving: the result
         // state has no visible Close button (user 2026-12-07 —
         // only View + Save), so system Back and tap-outside are
@@ -9335,9 +9457,16 @@ private fun deletePagesPdf() {
     }
 
     private fun runSmartCustomSize() {
+        // v0.1.352: one Custom run only — a second Compress tap
+        // while one is running never starts another encode.
+        if (smartCustomRunning) {
+            toast("Please wait — still computing")
+            return
+        }
         val input = smartInput ?: return
         val value = etSmartCustomKb?.text?.toString()?.trim()?.toIntOrNull()
         if (value == null || value <= 0) {
+            // Invalid input: Smart run (if any) continues.
             toast("Type a size, e.g. 100")
             return
         }
@@ -9346,14 +9475,40 @@ private fun deletePagesPdf() {
         val mult = if (smartCustomUnitMb) 1024L * 1024L else 1024L
         val targetBytes = value.toLong() * mult
         if (targetBytes >= smartOriginalSize) {
+            // No Custom run starts, so Smart keeps running.
             tvSmartCustomResult?.text = "Already smaller than $value $unitLabel — no need to compress"
             return
         }
+        // v0.1.352: confirmed Custom replaces a running Smart
+        // job — cancel it fully (worker deletes its temps,
+        // generation bump stops it painting), clear its state,
+        // and the Custom worker joins the Smart thread before
+        // encoding so the two never overlap. If Smart already
+        // finished, its levels stay and their real sizes pick
+        // the single Custom encode level.
+        val replacedSmart = smartRunning
+        val smartWorkerToJoin = if (replacedSmart) smartThread else null
+        if (replacedSmart) {
+            smartCancelledRef?.set(true)
+            finishSmartRunning()
+            smartProgressBar?.visibility = View.GONE
+            tvSmartComputing?.text =
+                "Smart levels cancelled — Custom size selected"
+            smartLevelFiles = mutableListOf()
+            smartLevelMeta = mutableListOf()
+            smartSelected = -1
+            updateSmartButtonGuard()
+        }
+        val knownSizes = smartLevelMeta.toList()
+        smartCustomRunning = true
         tvSmartCustomResult?.text = "Computing…"
         customResultBox?.visibility = View.GONE
         val job = startPdfJob()
         val customCancelled = AtomicBoolean(false)
-        val customProgress = startDelayedPdfProgress(job, customCancelled) {
+        val customProgress = startDelayedPdfProgress(
+            job, customCancelled, delayMs = 0
+        ) {
+            smartCustomRunning = false
             if (smartCustomDialog != null) {
                 tvSmartCustomResult?.text = "Cancelled — tap Compress to try again"
             }
@@ -9366,23 +9521,51 @@ private fun deletePagesPdf() {
         val dialogAtStart = smartCustomDialog
         Thread {
             try {
+                // No overlap: wait for the cancelled Smart worker
+                // to stop and delete its temps first.
+                try { smartWorkerToJoin?.join() } catch (_: Throwable) { }
+                if (customCancelled.get()) {
+                    finishPdfProgress(customProgress)
+                    safeUi { smartCustomRunning = false }
+                    return@Thread
+                }
+                // v0.1.352: SINGLE encode pass, one output,
+                // progress is that pass's real page progress.
                 val result = PdfTools.compressSmartToTarget(
                     input, hakunaaCacheDir(), targetBytes,
                     onProgress = { page, totalPages, percent ->
                         updatePdfProgress(customProgress, page, totalPages, percent)
                     },
-                    isCancelled = { customCancelled.get() }
+                    isCancelled = { customCancelled.get() },
+                    knownSizes = knownSizes
                 )
-                finishPdfProgress(customProgress)
                 safeUi {
-                    if (!jobAlive(job) || smartOverlay == null) return@safeUi
-                    if (customCancelled.get()) return@safeUi
+                    smartCustomRunning = false
+                    if (!jobAlive(job) || smartOverlay == null) {
+                        finishPdfProgress(customProgress)
+                        return@safeUi
+                    }
+                    if (customCancelled.get()) {
+                        finishPdfProgress(customProgress)
+                        return@safeUi
+                    }
+                    // Output only at completion: show 100% first
+                    // when the progress card is on screen.
+                    val cardShown =
+                        customProgress.dialog?.isShowing == true
+                    if (cardShown) completePdfProgress(customProgress)
+                    val showResult = Runnable {
+                    finishPdfProgress(customProgress)
+                    if (!jobAlive(job) || smartOverlay == null) {
+                        return@Runnable
+                    }
+                    if (customCancelled.get()) return@Runnable
                     val f = result.file
                     if (f == null) {
                         if (smartCustomDialog === dialogAtStart) {
                             tvSmartCustomResult?.text = "Could not shrink this PDF at all"
                         }
-                        return@safeUi
+                        return@Runnable
                     }
                     // Record the result even if its popup was
                     // dismissed mid-compute: dismissSmartOverlay
@@ -9400,12 +9583,12 @@ private fun deletePagesPdf() {
                     smartCustomFile = f
                     // UI writes only into the popup this run
                     // started in — a reopened popup stays fresh.
-                    if (smartCustomDialog !== dialogAtStart) return@safeUi
+                    if (smartCustomDialog !== dialogAtStart) return@Runnable
                     val sizeText = "${FileUtils.formatSize(result.size)} • saved ${smartSavedText(result.size)}"
                     if (result.reached) {
                         tvSmartCustomResult?.text = "Done — fits in $value $unitLabel"
                     } else {
-                        tvSmartCustomResult?.text = "Could not reach $value $unitLabel — smallest is ${FileUtils.formatSize(result.smallestSize)}"
+                        tvSmartCustomResult?.text = "Could not reach $value $unitLabel — result is ${FileUtils.formatSize(result.size)}"
                     }
                     // v0.1.151, Fix #3: the result is shown IN THIS
                     // POPUP (View + Save here). It is NOT added to
@@ -9429,10 +9612,19 @@ private fun deletePagesPdf() {
                         pill.isClickable = false
                     }
                     smartCustomInputRow?.alpha = 0.55f
+                    }
+                    if (cardShown) {
+                        android.os.Handler(
+                            android.os.Looper.getMainLooper()
+                        ).postDelayed(showResult, 400)
+                    } else {
+                        showResult.run()
+                    }
                 }
             } catch (_: Throwable) {
                 finishPdfProgress(customProgress)
                 safeUi {
+                    smartCustomRunning = false
                     if (customCancelled.get()) return@safeUi
                     if (smartCustomDialog === dialogAtStart) {
                         tvSmartCustomResult?.text = "Custom size failed — try again"
@@ -9504,8 +9696,15 @@ private fun deletePagesPdf() {
         smartProgressBox = null
         tvSmartPageInfo = null
         tvSmartLargeInfo = null
+        tvSmartPercent = null
+        smartCardExtras = null
         smartBtnSave = null
         smartBtnCustom = null
+        smartBtnClose = null
+        smartBtnDone = null
+        smartThread = null
+        smartCustomRunning = false
+        smartLevelMeta = mutableListOf()
         smartCancelledRef = null
         smartResultsBox = null
         tvSmartCustomResult = null

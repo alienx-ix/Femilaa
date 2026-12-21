@@ -1209,117 +1209,96 @@ object PdfTools {
     )
 
     /**
-     * Custom-size Smart Compress (v0.1.149, like Image Compress
-     * Target): find the BEST-QUALITY level whose output is at most
-     * [targetBytes], via binary search over the DPI/quality ladder.
-     * Output is never bigger than the original. If no level can
-     * reach the target, returns the SMALLEST level with
-     * reached=false so the UI can say so honestly. If nothing can
-     * shrink the file at all, file is null and smallestSize is the
-     * original size. All other tried candidate files are deleted;
-     * only the returned file (if any) is kept.
+     * Custom-size Smart Compress — SINGLE RUN (v0.1.352, user:
+     * one output, truthful progress). The old binary search
+     * encoded up to 8 ladder levels and reported progress
+     * against 8, so the result landed at ~30% after several
+     * runs. Now exactly ONE encode pass at one ladder level
+     * (same DPI/JPEG values as before — estimation only picks
+     * WHICH existing level, quality params untouched):
+     *  - if Smart levels already computed, their REAL sizes
+     *    pick the best-quality level that fits the target
+     *    (none fits -> strongest level, reached=false);
+     *  - otherwise the target/original ratio estimates the
+     *    level. The result may then miss the target — the UI
+     *    says so honestly with the real result size.
+     * Progress is that single pass's real page progress
+     * (0..99; caller shows 100% at completion). Output is
+     * never bigger than the original; cancel deletes the temp.
      */
     fun compressSmartToTarget(
         input: File,
         outDir: File,
         targetBytes: Long,
-        // v0.1.350: real page progress + cancel, same contract
-        // as compressSmartLevels. Percent is honest progress
-        // through the at-most-8 ladder levels tried.
         onProgress: ((page: Int, totalPages: Int, percent: Int) -> Unit)? = null,
-        isCancelled: (() -> Boolean)? = null
+        isCancelled: (() -> Boolean)? = null,
+        // (dpi, quality, realSize) of already-computed Smart
+        // levels for this same input, best quality first.
+        knownSizes: List<Triple<Int, Float, Long>> = emptyList()
     ): SmartTargetResult {
         val inputSize = input.length()
         val ladder = listOf(
             200 to 0.90f, 150 to 0.82f, 100 to 0.70f, 72 to 0.60f,
             72 to 0.50f, 72 to 0.40f, 72 to 0.30f, 72 to 0.20f
         )
-        val files = mutableMapOf<Int, File>()
-        val sizes = mutableMapOf<Int, Long>()
-        var triedLevels = 0
-        fun tryLevel(idx: Int): Long {
-            sizes[idx]?.let { return it }
-            if (isCancelled?.invoke() == true) {
-                sizes[idx] = -1L
-                return -1L
+        fun ladderIndex(dpi: Int, q: Float): Int =
+            ladder.indexOfFirst { it.first == dpi && it.second == q }
+        val idx: Int = if (knownSizes.isNotEmpty()) {
+            val fitting = knownSizes.firstOrNull {
+                it.third in 1..targetBytes && it.third < inputSize
             }
-            val (dpi, q) = ladder[idx]
-            val f = File(outDir, "target_${dpi}_${(q * 100).toInt()}.pdf")
-            val levelNumber = triedLevels
-            triedLevels++
-            val replaced = compressSmart(
-                input, f, dpi, q,
-                onPage = { page, totalPages ->
-                    val pageFrac = if (totalPages > 0) {
-                        page.toFloat() / totalPages
-                    } else 0f
-                    val percent = (((levelNumber + pageFrac) / ladder.size) * 100)
-                        .toInt().coerceIn(0, 99)
-                    try { onProgress?.invoke(page, totalPages, percent) }
-                    catch (_: Throwable) { }
-                },
-                isCancelled = isCancelled
-            )
-            val size = if (replaced < 0 || !f.exists()) -1L else f.length()
-            if (size < 0) {
-                try { f.delete() } catch (_: Throwable) { }
+            if (fitting != null) {
+                ladderIndex(fitting.first, fitting.second)
+                    .takeIf { it >= 0 } ?: ladder.lastIndex
             } else {
-                files[idx] = f
+                // No computed level fits: strongest single run.
+                ladder.lastIndex
             }
-            sizes[idx] = size
-            return size
-        }
-        fun fits(size: Long) = size > 0 && size <= targetBytes && size < inputSize
-        // Binary search: sizes shrink as the index grows, so find
-        // the smallest index (best quality) that fits.
-        var lo = 0
-        var hi = ladder.size - 1
-        var bestIdx = -1
-        while (lo <= hi) {
-            val mid = (lo + hi) / 2
-            if (fits(tryLevel(mid))) {
-                bestIdx = mid
-                hi = mid - 1
-            } else {
-                lo = mid + 1
-            }
-        }
-        if (isCancelled?.invoke() == true) {
-            for ((_, f) in files) try { f.delete() } catch (_: Throwable) { }
-            return SmartTargetResult(null, inputSize, false, inputSize)
-        }
-        // Verify (sizes are not strictly monotonic for every PDF):
-        // walk right from bestIdx until a level that really fits.
-        var idx = bestIdx
-        while (idx >= 0 && idx < ladder.size && !fits(sizes[idx] ?: -1L)) {
-            idx++
-            if (idx < ladder.size) tryLevel(idx)
-        }
-        if (idx in ladder.indices && fits(sizes[idx] ?: -1L)) {
-            val chosen = files[idx]!!
-            for ((i, f) in files) if (i != idx) try { f.delete() } catch (_: Throwable) { }
-            return SmartTargetResult(chosen, sizes[idx]!!, true, sizes[idx]!!)
-        }
-        if (isCancelled?.invoke() == true) {
-            for ((_, f) in files) try { f.delete() } catch (_: Throwable) { }
-            return SmartTargetResult(null, inputSize, false, inputSize)
-        }
-        // No level reached the target — find the smallest produced.
-        var smallestIdx = -1
-        var smallestSize = Long.MAX_VALUE
-        for (i in ladder.indices.reversed()) {
-            val size = tryLevel(i)
-            if (size > 0 && size < inputSize && size < smallestSize) {
-                smallestIdx = i
-                smallestSize = size
-            }
-        }
-        for ((i, f) in files) if (i != smallestIdx) try { f.delete() } catch (_: Throwable) { }
-        return if (smallestIdx >= 0) {
-            SmartTargetResult(files[smallestIdx], smallestSize, false, smallestSize)
         } else {
-            SmartTargetResult(null, inputSize, false, inputSize)
+            val ratio = if (inputSize > 0) {
+                targetBytes.toDouble() / inputSize.toDouble()
+            } else 1.0
+            when {
+                ratio >= 0.65 -> 0
+                ratio >= 0.45 -> 1
+                ratio >= 0.30 -> 2
+                ratio >= 0.20 -> 3
+                ratio >= 0.15 -> 4
+                ratio >= 0.11 -> 5
+                ratio >= 0.08 -> 6
+                else -> 7
+            }
         }
+        if (isCancelled?.invoke() == true) {
+            return SmartTargetResult(null, inputSize, false, inputSize)
+        }
+        val (dpi, q) = ladder[idx]
+        val f = File(outDir, "target_${dpi}_${(q * 100).toInt()}.pdf")
+        val replaced = compressSmart(
+            input, f, dpi, q,
+            onPage = { page, totalPages ->
+                val percent = if (totalPages > 0) {
+                    (page * 100 / totalPages).coerceIn(0, 99)
+                } else 0
+                try { onProgress?.invoke(page, totalPages, percent) }
+                catch (_: Throwable) { }
+            },
+            isCancelled = isCancelled
+        )
+        if (isCancelled?.invoke() == true || replaced < 0 ||
+            !f.exists() || f.length() <= 0L
+        ) {
+            try { f.delete() } catch (_: Throwable) { }
+            return SmartTargetResult(null, inputSize, false, inputSize)
+        }
+        val size = f.length()
+        if (size >= inputSize) {
+            try { f.delete() } catch (_: Throwable) { }
+            return SmartTargetResult(null, inputSize, false, inputSize)
+        }
+        return SmartTargetResult(
+            f, size, size <= targetBytes, size
+        )
     }
 
     /** Walk a page's XObjects (including nested Form XObjects) and downscale images. Returns the count replaced. */
