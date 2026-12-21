@@ -296,11 +296,45 @@ object CacheManager {
      *  two-pass logs, thumbnails, edit/scan/book temps, download
      *  temps, and the pdf/ subdir outputs), not just femilaa_* in
      *  the root. Empty directories left behind are removed too. */
+    /** v0.1.356 (H3): scanner/book draft pages live in the
+     *  cache but belong to an unsaved draft whose page list
+     *  is in filesDir (scanner_draft.txt / book_draft.txt,
+     *  "page|raw" lines). cleanExpired deleted them after
+     *  the cache duration, so a restored draft silently
+     *  lost pages. Draft-referenced files are never
+     *  expired; clearing the draft (save/discard) releases
+     *  them to normal expiry. */
+    private fun draftProtectedPaths(context: Context): Set<String> {
+        val out = mutableSetOf<String>()
+        for (name in listOf("scanner_draft.txt", "book_draft.txt")) {
+            try {
+                val draft = File(context.filesDir, name)
+                if (!draft.exists()) continue
+                for (line in draft.readLines()) {
+                    if (line.startsWith("#")) continue
+                    val sep = line.lastIndexOf('|')
+                    if (sep < 0) continue
+                    val page = line.substring(0, sep).trim()
+                    val raw = line.substring(sep + 1).trim()
+                    if (page.isNotEmpty()) {
+                        try { out.add(File(page).canonicalPath) } catch (_: Throwable) { }
+                    }
+                    if (raw.isNotEmpty()) {
+                        try { out.add(File(raw).canonicalPath) } catch (_: Throwable) { }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return out
+    }
+
     fun cleanExpired(context: Context): Int {
         val durationMs = getDurationMs(context)
         val now = System.currentTimeMillis()
         var deleted = 0
         val dir = context.cacheDir ?: return 0
+        val draftProtected = draftProtectedPaths(context)
         for (f in allCacheFiles(dir)) {
             try {
                 // v0.1.270 (C5): never delete a file a running job
@@ -309,6 +343,10 @@ object CacheManager {
                 // job runs. Everything else cleans exactly as
                 // before.
                 if (isInUse(f)) continue
+                if (draftProtected.isNotEmpty()) {
+                    val canon = try { f.canonicalPath } catch (_: Throwable) { null }
+                    if (canon != null && canon in draftProtected) continue
+                }
                 if (now - f.lastModified() > durationMs) {
                     if (f.delete()) deleted++
                 }

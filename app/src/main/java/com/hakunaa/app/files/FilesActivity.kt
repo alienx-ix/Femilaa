@@ -1070,6 +1070,19 @@ class FilesActivity : AppCompatActivity() {
                 }
                 if (newBase == base) return@setPositiveButton
                 val newName = if (ext.isNotEmpty()) "$newBase.$ext" else newBase
+                // v0.1.356: never overwrite another saved file
+                // with the same name.
+                try {
+                    val clash = querySavedFiles().any {
+                        it.uri != f.uri &&
+                            it.name.equals(newName, ignoreCase = true)
+                    }
+                    if (clash) {
+                        toast("A file with that name already exists")
+                        return@setPositiveButton
+                    }
+                } catch (_: Throwable) {
+                }
                 try {
                     val values = android.content.ContentValues().apply {
                         put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, newName)
@@ -1559,6 +1572,12 @@ class FilesActivity : AppCompatActivity() {
                 val newName = if (ext.isNotEmpty()) "$enforcedBase.$ext" else enforcedBase
                 try {
                     val dest = File(entry.file.parentFile, newName)
+                    // v0.1.356: renameTo overwrites on Linux —
+                    // refuse instead of destroying the other file.
+                    if (dest.exists()) {
+                        toast("A file with that name already exists")
+                        return@setPositiveButton
+                    }
                     if (entry.file.renameTo(dest)) {
                         toast("Renamed")
                         refreshCacheTab()
@@ -1705,8 +1724,23 @@ class FilesActivity : AppCompatActivity() {
                     MediaStore.MediaColumns.DATE_MODIFIED,
                     MediaStore.MediaColumns.MIME_TYPE
                 )
-                val selection = StringBuilder("${MediaStore.MediaColumns.RELATIVE_PATH} = ?")
-                val args = mutableListOf(folder)
+                // v0.1.356: RELATIVE_PATH exists only on
+                // API 29+ — on Android 7-9 every query threw
+                // and the Files tab was always empty. There,
+                // match the DATA path suffix instead.
+                val selection: StringBuilder
+                val args: MutableList<String>
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    selection = StringBuilder(
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+                    )
+                    args = mutableListOf(folder)
+                } else {
+                    selection = StringBuilder(
+                        "${MediaStore.MediaColumns.DATA} LIKE ?"
+                    )
+                    args = mutableListOf("%/$folder%")
+                }
                 if (mimeFilter != null) {
                     selection.append(" AND ${MediaStore.MediaColumns.MIME_TYPE} = ?")
                     args.add(mimeFilter)

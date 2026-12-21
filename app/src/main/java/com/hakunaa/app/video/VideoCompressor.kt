@@ -43,19 +43,24 @@ object VideoCompressor {
         AV1("libaom-av1", "av1")
     }
 
-    /** Output resolution. ORIGINAL keeps the source size (no scale filter). */
+    /** Output resolution. ORIGINAL keeps the source size (no scale filter).
+     *  v0.1.356 (H5): the cap is on the SHORT side — 720p
+     *  portrait is 720x1280, not 405x720. The old
+     *  scale=-2:720 capped height only, so portrait videos
+     *  came out far smaller than the chosen quality.
+     *  Landscape output is byte-identical to before. */
     enum class Resolution(val scaleFilter: String?, val label: String) {
         ORIGINAL(null, "Original"),
-        P720("scale=-2:720", "720p"),
-        P1080("scale=-2:1080", "1080p"),
-        P480("scale=-2:480", "480p"),
+        P720("scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min(720\\,iw)/2)*2)':h='if(gt(iw\\,ih)\\,trunc(min(720\\,ih)/2)*2\\,-2)'", "720p"),
+        P1080("scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min(1080\\,iw)/2)*2)':h='if(gt(iw\\,ih)\\,trunc(min(1080\\,ih)/2)*2\\,-2)'", "1080p"),
+        P480("scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min(480\\,iw)/2)*2)':h='if(gt(iw\\,ih)\\,trunc(min(480\\,ih)/2)*2\\,-2)'", "480p"),
         // v0.1.204 Advanced redesign (user 2026-11-30): more
         // resolutions — data entries ONLY, no encode logic change.
-        P960("scale=-2:960", "960p"),
-        P640("scale=-2:640", "640p"),
-        P360("scale=-2:360", "360p"),
-        P320("scale=-2:320", "320p"),
-        P240("scale=-2:240", "240p")
+        P960("scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min(960\\,iw)/2)*2)':h='if(gt(iw\\,ih)\\,trunc(min(960\\,ih)/2)*2\\,-2)'", "960p"),
+        P640("scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min(640\\,iw)/2)*2)':h='if(gt(iw\\,ih)\\,trunc(min(640\\,ih)/2)*2\\,-2)'", "640p"),
+        P360("scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min(360\\,iw)/2)*2)':h='if(gt(iw\\,ih)\\,trunc(min(360\\,ih)/2)*2\\,-2)'", "360p"),
+        P320("scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min(320\\,iw)/2)*2)':h='if(gt(iw\\,ih)\\,trunc(min(320\\,ih)/2)*2\\,-2)'", "320p"),
+        P240("scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min(240\\,iw)/2)*2)':h='if(gt(iw\\,ih)\\,trunc(min(240\\,ih)/2)*2\\,-2)'", "240p")
     }
 
     /** Output container for Convert. WebM uses VP9 + Opus (best for web). */
@@ -552,10 +557,18 @@ object VideoCompressor {
             val best = bestFile
             if (best != null && best.exists() && best.length() < inputSize) {
                 val bestSize = best.length()
-                try {
+                // v0.1.356 (H7): verify the copy — a storage-
+                // full partial copy was reported as success.
+                val copiedOk = try {
                     best.copyTo(java.io.File(outputPath), overwrite = true)
-                    best.delete()
-                } catch (_: Throwable) { }
+                    java.io.File(outputPath).length() == bestSize
+                } catch (_: Throwable) { false }
+                if (!copiedOk) {
+                    try { java.io.File(outputPath).delete() } catch (_: Throwable) { }
+                    onDone(false, "Not enough storage — free some space and try again")
+                    return
+                }
+                try { best.delete() } catch (_: Throwable) { }
                 val savedPct = ((1.0 - bestSize.toDouble() / inputSize.toDouble()) * 100.0).toInt()
                 val note = when {
                     targetBytes != null && bestSize > targetBytes ->
@@ -590,8 +603,20 @@ object VideoCompressor {
                 when {
                     fitsTarget && meaningful -> {
                         // A real saving at good quality — keep it.
-                        try {
+                        // v0.1.356 (H7): verify the copy landed
+                        // whole before claiming success.
+                        val copiedOk = try {
                             attemptFile.copyTo(java.io.File(outputPath), overwrite = true)
+                            java.io.File(outputPath).length() == size
+                        } catch (_: Throwable) { false }
+                        if (!copiedOk) {
+                            try { java.io.File(outputPath).delete() } catch (_: Throwable) { }
+                            try { attemptFile.delete() } catch (_: Throwable) { }
+                            try { bestFile?.delete() } catch (_: Throwable) { }
+                            onDone(false, "Not enough storage — free some space and try again")
+                            return@executeCommand
+                        }
+                        try {
                             attemptFile.delete()
                             bestFile?.delete()
                         } catch (_: Throwable) { }
@@ -874,6 +899,9 @@ object VideoCompressor {
         val vfIdx = argv.indexOf("-vf")
         val existingFilter = if (vfIdx >= 0) argv.getOrNull(vfIdx + 1) ?: "" else ""
         if (existingFilter.contains("scale=-2:")) return argv
+        // v0.1.356: orientation-aware resolution filter
+        // already guarantees even output.
+        if (existingFilter.contains("trunc(min(")) return argv
         val cropMatch = Regex("crop=(\\d+):(\\d+)").find(existingFilter)
         if (cropMatch != null) {
             val cw = cropMatch.groupValues[1].toIntOrNull() ?: 0

@@ -420,6 +420,25 @@ class AppIconActivity : AppCompatActivity() {
             isClickable = true; isFocusable = true
             setOnClickListener {
                 dialog.dismiss()
+                // v0.1.356: Restart Now exits the process —
+                // never kill a running encode. Defer to Later
+                // (applies on app close) with a clear toast,
+                // consistent with the Later journal guards.
+                val encodeRunning = try {
+                    com.hakunaa.app.video.MultiCompressService.isRunning() ||
+                        com.hakunaa.app.video.SingleCompressService.isRunning() ||
+                        com.hakunaa.app.whatsapp.WhatsAppOptimizeService.isRunning()
+                } catch (_: Throwable) { false }
+                if (encodeRunning) {
+                    AppIconManager.setPending(this@AppIconActivity, option)
+                    buildUi()
+                    Toast.makeText(
+                        this@AppIconActivity,
+                        "A video is still processing — icon will apply when you close the app",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setOnClickListener
+                }
                 AppIconManager.applyNow(this@AppIconActivity, option)
                 restartApp(option)
             }

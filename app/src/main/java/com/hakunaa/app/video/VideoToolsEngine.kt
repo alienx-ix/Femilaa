@@ -26,10 +26,20 @@ object VideoToolsEngine {
 
     data class ProbeInfo(
         val durationMs: Long,
+        // DISPLAY dimensions (v0.1.356 H5): swapped when the
+        // video carries a 90/270 rotation, matching what the
+        // user sees and what FFmpeg autorotate produces.
+        // Crop coords / preview aspect / resolution checks
+        // built on the raw coded size were wrong (crop could
+        // fail) for portrait phone videos.
         val width: Int,
         val height: Int,
         val hasAudio: Boolean,
-        val fps: Int = 0 // rounded whole fps from averageFrameRate; 0 = unknown
+        val fps: Int = 0, // rounded whole fps from averageFrameRate; 0 = unknown
+        val audioCount: Int = 0,
+        val subtitleCount: Int = 0,
+        val isHdr: Boolean = false,
+        val videoCodec: String = ""
     )
 
     fun probe(path: String): ProbeInfo? {
@@ -41,10 +51,46 @@ object VideoToolsEngine {
             var height = 0
             var hasAudio = false
             var fps = 0
+            var audioCount = 0
+            var subtitleCount = 0
+            var isHdr = false
+            var videoCodec = ""
+            var rotation = 0
             try {
                 for (stream in mi.streams ?: emptyList()) {
                     val type = stream.type ?: ""
+                    if (type.equals("audio", ignoreCase = true)) audioCount++
+                    if (type.equals("subtitle", ignoreCase = true)) subtitleCount++
                     if (type.equals("video", ignoreCase = true)) {
+                        videoCodec = try { stream.codec ?: "" } catch (_: Throwable) { "" }
+                        // HDR transfer (PQ / HLG) from stream
+                        // properties; re-encodes are 8-bit SDR,
+                        // so callers label this honestly.
+                        try {
+                            val trc = stream.getStringProperty("color_transfer") ?: ""
+                            if (trc.contains("smpte2084", true) ||
+                                trc.contains("arib-std-b67", true)
+                            ) isHdr = true
+                        } catch (_: Throwable) { }
+                        // Rotation: legacy tag, else display
+                        // matrix side data.
+                        try {
+                            rotation = stream.tags
+                                ?.optString("rotate")?.toIntOrNull() ?: 0
+                        } catch (_: Throwable) { }
+                        if (rotation == 0) {
+                            try {
+                                val side = stream.allProperties
+                                    ?.optJSONArray("side_data_list")
+                                if (side != null) {
+                                    for (i in 0 until side.length()) {
+                                        val r = side.optJSONObject(i)
+                                            ?.optInt("rotation", 0) ?: 0
+                                        if (r != 0) { rotation = r; break }
+                                    }
+                                }
+                            } catch (_: Throwable) { }
+                        }
                         width = try { stream.width.toInt() } catch (_: Throwable) { 0 }
                         height = try { stream.height.toInt() } catch (_: Throwable) { 0 }
                         // fps from averageFrameRate ("24/1", "30000/1001").
@@ -64,7 +110,30 @@ object VideoToolsEngine {
                 }
             } catch (_: Throwable) {
             }
-            ProbeInfo(durationMs, width, height, hasAudio, fps)
+            // Retriever fallback for rotation (some files
+            // carry it only in the container matrix).
+            if (rotation == 0 && width > 0) {
+                try {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(path)
+                        rotation = retriever.extractMetadata(
+                            android.media.MediaMetadataRetriever
+                                .METADATA_KEY_VIDEO_ROTATION
+                        )?.toIntOrNull() ?: 0
+                    } finally {
+                        try { retriever.release() } catch (_: Throwable) { }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            val rotNorm = ((rotation % 360) + 360) % 360
+            val dispW = if (rotNorm == 90 || rotNorm == 270) height else width
+            val dispH = if (rotNorm == 90 || rotNorm == 270) width else height
+            ProbeInfo(
+                durationMs, dispW, dispH, hasAudio, fps,
+                audioCount, subtitleCount, isHdr, videoCodec
+            )
         } catch (_: Throwable) {
             null
         }
@@ -216,6 +285,17 @@ object VideoToolsEngine {
         if (token != cancelGeneration) {
             onDone(false, "Cancelled")
             return
+        }
+        // v0.1.356: early storage check — fail at once with
+        // a clear message instead of after a long encode.
+        try {
+            val outParent = java.io.File(argv.last()).parentFile
+            val free = outParent?.usableSpace ?: Long.MAX_VALUE
+            if (free in 1 until 20L * 1024 * 1024) {
+                onDone(false, "Not enough storage — free some space and try again")
+                return
+            }
+        } catch (_: Throwable) {
         }
         // v0.1.350: odd-dimension safety for every Engine encode
         // (Convert 12, Advanced, Crop, Smart via runWithProbe):

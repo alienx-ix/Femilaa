@@ -89,6 +89,20 @@ object ImageCompressor {
      * [quality] — the exact encoders [compress] always used.
      * Does NOT recycle [bitmap] (caller owns it), so level
      * ladders can encode every quality from ONE decode. */
+    /** v0.1.356: flatten alpha on white for JPEG (JPEG has
+     *  no alpha — transparent areas encoded straight came
+     *  out BLACK). Returns the original when opaque. */
+    private fun flattenOnWhite(bitmap: Bitmap): Bitmap {
+        if (!bitmap.hasAlpha()) return bitmap
+        val out = Bitmap.createBitmap(
+            bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888
+        )
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.drawBitmap(bitmap, 0f, 0f, null)
+        return out
+    }
+
     private fun encodeBitmap(
         bitmap: Bitmap,
         output: File,
@@ -108,8 +122,19 @@ object ImageCompressor {
                         Format.PNG -> Bitmap.CompressFormat.PNG
                         else -> Bitmap.CompressFormat.JPEG
                     }
-                    FileOutputStream(output).use { out ->
-                        bitmap.compress(compressFormat, quality, out)
+                    val toEncode = if (format == Format.JPEG) {
+                        flattenOnWhite(bitmap)
+                    } else {
+                        bitmap
+                    }
+                    try {
+                        FileOutputStream(output).use { out ->
+                            toEncode.compress(compressFormat, quality, out)
+                        }
+                    } finally {
+                        if (toEncode !== bitmap) {
+                            try { toEncode.recycle() } catch (_: Throwable) { }
+                        }
                     }
                     true
                 }
@@ -254,9 +279,11 @@ object ImageCompressor {
                 input, largest / sample
             ) ?: return false
             val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+            val flat = flattenOnWhite(scaled)
             FileOutputStream(output).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                flat.compress(Bitmap.CompressFormat.JPEG, 90, out)
             }
+            if (flat !== scaled) flat.recycle()
             bitmap.recycle()
             scaled.recycle()
             true
@@ -589,6 +616,11 @@ object ImageCompressor {
                     bytes[8] == 0x57.toByte() && bytes[9] == 0x45.toByte() &&
                     bytes[10] == 0x42.toByte() && bytes[11] == 0x50.toByte() -> Format.WEBP
                 bytes[0] == 0x42.toByte() && bytes[1] == 0x4D.toByte() -> Format.BMP
+                // v0.1.356: GIF magic was missing — a GIF fell
+                // through to JPEG attempts and silently became
+                // a static first-frame JPG with no warning.
+                bytes[0] == 0x47.toByte() && bytes[1] == 0x49.toByte() &&
+                    bytes[2] == 0x46.toByte() && bytes[3] == 0x38.toByte() -> Format.GIF
                 bytes[0] == 0x49.toByte() && bytes[1] == 0x49.toByte() &&
                     bytes[2] == 0x2A.toByte() && bytes[3] == 0x00.toByte() -> Format.TIFF
                 bytes[0] == 0x4D.toByte() && bytes[1] == 0x4D.toByte() &&
@@ -610,6 +642,21 @@ object ImageCompressor {
             }
         } catch (_: Throwable) {
             Format.JPEG
+        }
+    }
+
+    /** v0.1.356: true for an animated GIF (NETSCAPE loop
+     *  extension) — bitmap tools only see the first frame,
+     *  so callers warn instead of silently flattening it. */
+    fun isAnimatedGif(file: File): Boolean {
+        if (formatOf(file) != Format.GIF) return false
+        return try {
+            val buf = ByteArray(64 * 1024)
+            val n = java.io.FileInputStream(file).use { it.read(buf) }
+            if (n <= 0) return false
+            String(buf, 0, n, Charsets.ISO_8859_1).contains("NETSCAPE")
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -667,6 +714,9 @@ object ImageCompressor {
             }
         }
         bitmap.recycle()
+        if (bestFile != null && isAnimatedGif(input)) {
+            bestNote += " (animated GIF: first frame only)"
+        }
         return if (bestFile != null) Triple(bestFile, bestFormat, bestNote) else null
     }
 
@@ -704,6 +754,9 @@ object ImageCompressor {
                 try { raw.recycle() } catch (_: Throwable) { }
                 return null
             }
+            // v0.1.356: JPEG target — flatten alpha on white
+            // (was black). Qualities/search unchanged.
+            val flatBitmap = flattenOnWhite(bitmap)
             var low = 10
             var high = 95
             var bestBytes: ByteArray? = null
@@ -711,7 +764,7 @@ object ImageCompressor {
             while (low <= high) {
                 val mid = (low + high) / 2
                 val bytes = ByteArrayOutputStream().use { stream ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, mid, stream)
+                    flatBitmap.compress(Bitmap.CompressFormat.JPEG, mid, stream)
                     stream.toByteArray()
                 }
                 if (bytes.size <= targetBytes) {
@@ -723,9 +776,10 @@ object ImageCompressor {
             }
             // If nothing fit, use the lowest quality tried.
             val result = bestBytes ?: ByteArrayOutputStream().use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 10, stream)
+                flatBitmap.compress(Bitmap.CompressFormat.JPEG, 10, stream)
                 stream.toByteArray()
             }
+            if (flatBitmap !== bitmap) flatBitmap.recycle()
             bitmap.recycle()
             FileOutputStream(output).use { it.write(result) }
             output

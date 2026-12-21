@@ -106,6 +106,9 @@ class MainActivity : AppCompatActivity() {
     private var cacheValue: TextView? = null
     private var notifValue: TextView? = null
     private var profileIcon: ImageView? = null
+    // v0.1.356: App Icon row value — refreshed on resume
+    // (it showed the old icon name after a picker change).
+    private var appIconValue: TextView? = null
     // Splash Candy Pop (v0.1.344): cold launcher overlay only.
     private var splashOverlay: View? = null
     private var splashDismiss: Runnable? = null
@@ -234,6 +237,8 @@ class MainActivity : AppCompatActivity() {
         profileIcon?.setImageResource(
             com.hakunaa.app.core.AppIconManager.effective(this).iconRes
         )
+        appIconValue?.text =
+            com.hakunaa.app.core.AppIconManager.effective(this).name
     }
 
     override fun onDestroy() {
@@ -2021,14 +2026,15 @@ class MainActivity : AppCompatActivity() {
         notifValue = textView(
             if (notificationsOn()) "On" else "Off", 14f, MainColors.secondary
         )
+        appIconValue = textView(
+            com.hakunaa.app.core.AppIconManager.effective(this).name,
+            14f, MainColors.secondary
+        )
         col.addView(settingsCard(Color.parseColor("#FFF7E0"), listOf(
             ProfileRow(R.drawable.ic_main_theme, "#E3EDFD", MainColors.blue,
                 "Theme", themeValue) { showThemeDialog() },
             ProfileRow(R.drawable.ic_main_app_icon, "#EFE9FD", Color.parseColor("#7C3AED"),
-                "App Icon", textView(
-                    com.hakunaa.app.core.AppIconManager.effective(this).name,
-                    14f, MainColors.secondary
-                )) { startActivity(Intent(this, AppIconActivity::class.java)) },
+                "App Icon", appIconValue) { startActivity(Intent(this, AppIconActivity::class.java)) },
             ProfileRow(R.drawable.ic_main_bell, "#FCE4F1", Color.parseColor("#C2185B"),
                 "Notifications", notifValue) { openNotificationSettings() },
             ProfileRow(R.drawable.ic_main_clock, "#FFF3D6", Color.parseColor("#B26A00"),

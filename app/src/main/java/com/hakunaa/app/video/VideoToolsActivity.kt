@@ -137,6 +137,19 @@ class VideoToolsActivity : AppCompatActivity() {
     private var inputSize: Long = -1
     private var inputName: String = ""
     private var probeInfo: VideoToolsEngine.ProbeInfo? = null
+    // v0.1.356 (H4): unsaved result files owned by this
+    // screen — registered in-use so cleanExpired cannot
+    // delete a DONE result before Save. Dropped on destroy
+    // (normal Cache expiry then applies).
+    private val protectedResults =
+        java.util.Collections.synchronizedSet(mutableSetOf<File>())
+    private fun protectResult(f: File): File {
+        try {
+            protectedResults.add(f)
+            CacheManager.markInUse(f)
+        } catch (_: Throwable) { }
+        return f
+    }
 
     // Compress state (shared across the 3 tabs).
     private var compressTab = 0 // 0 Quick, 1 Smart, 2 Advanced
@@ -1638,6 +1651,17 @@ class VideoToolsActivity : AppCompatActivity() {
                             // only runs on a new pick.
                             smartResults.clear()
                             smartSelected = -1
+                            // v0.1.356: honest notes — re-encodes
+                            // are 8-bit SDR and keep the first
+                            // audio track only.
+                            val pi = probeInfo
+                            if (pi != null && pi.isHdr) {
+                                toast("HDR video: colours may look lighter after processing")
+                            } else if (pi != null &&
+                                (pi.audioCount > 1 || pi.subtitleCount > 0)
+                            ) {
+                                toast("Extra audio/subtitle tracks are not kept")
+                            }
                             action()
                         } else {
                             toast("Could not read this video")
@@ -2141,6 +2165,12 @@ class VideoToolsActivity : AppCompatActivity() {
         // Multi queue input are no longer a live job's files and
         // normal cache expiry applies again.
         inputFile?.let { try { CacheManager.unmarkInUse(it) } catch (_: Throwable) { } }
+        synchronized(protectedResults) {
+            for (f in protectedResults) {
+                try { CacheManager.unmarkInUse(f) } catch (_: Throwable) { }
+            }
+            protectedResults.clear()
+        }
         for (item in multiSnapshot()) {
             try { CacheManager.unmarkInUse(item.file) } catch (_: Throwable) { }
         }
@@ -3227,7 +3257,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // no status write, no done notification).
         val runGen = singleRunGeneration
         resultBox.removeAllViews()
-        val out = File(cacheDir, "femilaa_quick_${System.currentTimeMillis()}.mp4")
+        val out = protectResult(File(cacheDir, "femilaa_quick_${System.currentTimeMillis()}.mp4"))
         // v0.1.248 (user 2026-12-02 19:13 IST): Cancel button in
         // the Quick popup — same pattern as Convert (v0.1.199) and
         // Advanced (v0.1.236). Stops the encode + closes the popup;
@@ -3860,7 +3890,7 @@ class VideoToolsActivity : AppCompatActivity() {
             smartStatus.text = "Making $label version… (${index + 1}/${specs.size})"
             smartBar.progress = 0
             smartPct.text = "0%"
-            val out = File(cacheDir, "femilaa_smart_${label}_${System.currentTimeMillis()}.mp4")
+            val out = protectResult(File(cacheDir, "femilaa_smart_${label}_${System.currentTimeMillis()}.mp4"))
             // (audit M-V5): "medium", like Quick / Advanced — NOT
             // Presets.VIDEO_PRESET ("fast"). "fast" made an
             // already-compressed video BIGGER (11.7 MB → 12.0 MB,
@@ -5655,7 +5685,7 @@ class VideoToolsActivity : AppCompatActivity() {
         progDialog.show()
         activeCompressDialog = progDialog
         val ext = advFormat.lowercase()
-        val out = File(cacheDir, "femilaa_adv_${System.currentTimeMillis()}.$ext")
+        val out = protectResult(File(cacheDir, "femilaa_adv_${System.currentTimeMillis()}.$ext"))
         // v0.1.245: notification during Advanced compress (user
         // 2026-12-02 18:45 IST). Hidden in onDone below, in every
         // path (success / failure / cancel). v0.1.350: the
@@ -6044,7 +6074,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // mid-convert, onDone must do nothing.
         val runGen = singleRunGeneration
         val fmt = convertFormat
-        val out = File(cacheDir, "femilaa_convert_${System.currentTimeMillis()}.${fmt.extension}")
+        val out = protectResult(File(cacheDir, "femilaa_convert_${System.currentTimeMillis()}.${fmt.extension}"))
         // v0.1.199: Convert ONLY gets a Cancel button (user
         // 2026-11-27). Tapping it stops the FFmpeg session and the
         // dialog; onDone then returns silently (not a failure).
@@ -6802,7 +6832,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // V-H1: capture the run generation — if the user leaves
         // mid-rotate, onDone must do nothing.
         val runGen = singleRunGeneration
-        val out = File(cacheDir, "femilaa_rotate_${System.currentTimeMillis()}.mp4")
+        val out = protectResult(File(cacheDir, "femilaa_rotate_${System.currentTimeMillis()}.mp4"))
         val label = rotateTransformLabel()
         // v0.1.248 (user 2026-12-02 19:13 IST): Cancel button in
         // the Rotate popup — same pattern as Convert (v0.1.199) and
@@ -7047,7 +7077,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // 2026-12-02 18:47 IST: notification in ALL tools).
         showSingleCompressNotification("Extracting audio…")
         val fmt = audioFormat
-        val out = File(cacheDir, "femilaa_audio_${System.currentTimeMillis()}.${fmt.extension}")
+        val out = protectResult(File(cacheDir, "femilaa_audio_${System.currentTimeMillis()}.${fmt.extension}"))
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-extract, onDone must do nothing (no result
         // screen popping back over the menu).
@@ -7612,7 +7642,7 @@ class VideoToolsActivity : AppCompatActivity() {
             try {
                 val input = inputFile
                 if (input != null && durationMs > 0) {
-                    val thumbDir = File(cacheDir, "femilaa_trim_${System.currentTimeMillis()}").apply { mkdirs() }
+                    val thumbDir = protectResult(File(cacheDir, "femilaa_trim_${System.currentTimeMillis()}")).apply { mkdirs() }
                     VideoToolsEngine.extractThumbnails(input.absolutePath, thumbDir, 8, durationMs) { files ->
                         runOnUiThread {
                             try {
@@ -7690,7 +7720,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // switched apps, could be killed mid-cut with no signal.
         // Same protection as the other tools now.
         showSingleCompressNotification("Cutting clip…")
-        val out = File(cacheDir, "femilaa_cut_${System.currentTimeMillis()}.mp4")
+        val out = protectResult(File(cacheDir, "femilaa_cut_${System.currentTimeMillis()}.mp4"))
         val durationMs = probeInfo?.durationMs ?: 0L
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-cut, onDone must not open the result screen
@@ -8085,7 +8115,7 @@ class VideoToolsActivity : AppCompatActivity() {
                             val bmp = BitmapFactory.decodeFile(picked.absolutePath)
                             if (bmp != null) {
                                 val longEdge = Math.max(bmp.width, bmp.height)
-                                val out = File(cacheDir, "femilaa_cover_scaled_${System.currentTimeMillis()}.jpg")
+                                val out = protectResult(File(cacheDir, "femilaa_cover_scaled_${System.currentTimeMillis()}.jpg"))
                                 if (longEdge <= maxEdge) {
                                     java.io.FileOutputStream(out).use {
                                         bmp.compress(Bitmap.CompressFormat.JPEG, 90, it)
@@ -8158,7 +8188,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // channel via showSingleCompressNotification).
         showSingleCompressNotification("Capturing frame…")
         pv.status.text = "Capturing frame at ${formatClock(thumbFrameMs)}…"
-        val frame = File(cacheDir, "femilaa_frame_${System.currentTimeMillis()}.jpg")
+        val frame = protectResult(File(cacheDir, "femilaa_frame_${System.currentTimeMillis()}.jpg"))
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-capture, onDone must not set thumbFrameFile
         // (a discarded run's frame must not be reused later).
@@ -8214,7 +8244,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // V-H5: Attach had NO running notification and NO
         // foreground service — same protection as the other tools.
         showSingleCompressNotification("Setting cover…")
-        val out = File(cacheDir, "femilaa_cover_${System.currentTimeMillis()}.mp4")
+        val out = protectResult(File(cacheDir, "femilaa_cover_${System.currentTimeMillis()}.mp4"))
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-save, onDone must NOT save the discarded
         // cover (saveVideoAndShow publishes to Movies/Femilaa).
@@ -8566,7 +8596,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // v0.1.245: notification during Crop (user 2026-12-02
         // 18:47 IST: notification in ALL tools).
         showSingleCompressNotification("Cropping video…")
-        val out = File(cacheDir, "femilaa_crop_${System.currentTimeMillis()}.mp4")
+        val out = protectResult(File(cacheDir, "femilaa_crop_${System.currentTimeMillis()}.mp4"))
         // v0.1.270 (C1): capture the run generation — if the user
         // leaves mid-crop, onDone must NOT save the discarded
         // crop (saveVideoAndShow publishes to Movies/Femilaa).
@@ -11330,7 +11360,7 @@ class VideoToolsActivity : AppCompatActivity() {
         val codec = multiEffectiveCodec(item)
         val res = multiEffectiveRes(item)
         val ext = if (codec == VideoCompressor.Codec.H265) "mkv" else "mp4"
-        val outFile = File(cacheDir, "femilaa_multi_${System.currentTimeMillis()}_${System.nanoTime() % 100000}.$ext")
+        val outFile = protectResult(File(cacheDir, "femilaa_multi_${System.currentTimeMillis()}_${System.nanoTime() % 100000}.$ext"))
         var doneOk = false
         var doneNote = ""
         var leaveCancelSent = false

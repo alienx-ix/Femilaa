@@ -831,6 +831,9 @@ class GovtFormActivity : AppCompatActivity() {
     }
 
     private fun startResize(fromResult: Boolean = false) {
+        // v0.1.356: double-tap guard (busy was set but never
+        // checked, so two runs raced one progress dialog).
+        if (busy) return
         if (loadingPick) {
             Toast.makeText(this, "Loading image…", Toast.LENGTH_SHORT).show()
             return
@@ -886,20 +889,33 @@ class GovtFormActivity : AppCompatActivity() {
             var error: String? = null
             var outFile: File? = null
             var result: GovtFormEngine.Result? = null
+            var source: Bitmap? = null
             try {
-                val source: Bitmap = FileUtils.decodeBitmapWithExif(
-                    input.absolutePath, 4000
+                // v0.1.356 (H9): decode only as large as the
+                // exact output needs (typical form photo is
+                // ~200px; decoding 4000px + engine copies
+                // OOMed low-RAM phones). 6x headroom keeps
+                // crop quality; capped at the old 4000.
+                val decodeCap = (maxOf(w, h) * 6).coerceIn(1600, 4000)
+                source = FileUtils.decodeBitmapWithExif(
+                    input.absolutePath, decodeCap
                 ) ?: throw IllegalStateException("decode")
                 result = GovtFormEngine.process(source, req)
-                source.recycle()
                 outFile = File(
                     cacheDir,
                     "femilaa_govt_${System.currentTimeMillis()}." +
                         req.format.extension
                 )
                 outFile.writeBytes(result.bytes)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // v0.1.356 (H9): OutOfMemoryError is an Error,
+                // not an Exception — it killed this thread
+                // and left the progress dialog stuck forever
+                // with busy=true. Catch everything, always
+                // dismiss + report below.
                 error = "Could not resize that image"
+            } finally {
+                try { source?.recycle() } catch (_: Throwable) { }
             }
             runOnUiThread {
                 busy = false
@@ -939,6 +955,7 @@ class GovtFormActivity : AppCompatActivity() {
         if (resultSaved || busy) return
         busy = true
         thread {
+          try {
             val kind = if (mode == GovtFormEngine.Mode.PHOTO) "Photo" else "Signature"
             val dims = "${widthPx() ?: 0}x${heightPx() ?: 0}"
             val displayName = "Govt_${kind}_$dims.${file.extension}"
@@ -968,6 +985,14 @@ class GovtFormActivity : AppCompatActivity() {
                     onDismiss = { finish() }
                 )
             }
+          } catch (_: Throwable) {
+            runOnUiThread {
+                busy = false
+                if (!isDestroyed && !isFinishing) {
+                    Toast.makeText(this, "Save failed", Toast.LENGTH_SHORT).show()
+                }
+            }
+          }
         }
     }
 

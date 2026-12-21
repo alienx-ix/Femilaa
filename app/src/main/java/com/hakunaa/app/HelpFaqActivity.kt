@@ -1041,7 +1041,7 @@ class HelpFaqActivity : AppCompatActivity() {
         // Telegram option (exact logo: paper plane in blue circle)
         col.addView(buildContactOption(
             title = "Telegram",
-            subtitle = "Fast reply · send screenshots",
+            subtitle = "Coming soon · use Email for now",
             chevronTint = AppTheme.pick(
                 Color.parseColor("#128C7E"), Color.parseColor("#25D366")),
             topMarginDp = 14

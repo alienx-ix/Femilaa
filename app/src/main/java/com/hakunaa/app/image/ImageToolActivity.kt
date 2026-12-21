@@ -208,6 +208,17 @@ class ImageToolActivity : AppCompatActivity() {
                     }
                     return@Thread
                 }
+                // v0.1.356: animated GIF warning — tools use
+                // the first frame only, never silently.
+                if (ImageCompressor.isAnimatedGif(file)) {
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            "Animated GIF: tools use the first frame only",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
                 if (ImageCompressor.formatOf(file) == ImageCompressor.Format.HEIC) {
                     // 2026-12-06 (audit I-H10): an FFmpeg HEIC
                     // decode helper already exists

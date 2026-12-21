@@ -163,6 +163,9 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
      *  Smart settings used) — kept so a restored result (W-M4)
      *  shows the same line it had before recreation. */
     private var resultNote: String = ""
+    // v0.1.356: real codec of an as-is video result (the
+    // result card used to claim H.264 for every video).
+    private var resultCodecLabel: String = "H.264"
 
     // Full-screen in-app video player.
     private var fullScreenRoot: FrameLayout? = null
@@ -772,7 +775,11 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         cancelRequested = true
         optimizeGeneration++
         cancelWaVideoSession()
-        try { VideoCompressor.cancel() } catch (_: Throwable) { }
+        // v0.1.356 (H8): do NOT call VideoCompressor.cancel()
+        // here — it is global and killed a background Multi /
+        // Single encode too. The WA encode is this screen's
+        // own session (cancelWaVideoSession above); image/PDF
+        // workers are discarded by the generation guard.
         try { WhatsAppOptimizeService.stop(this) } catch (_: Throwable) { }
         encodeOutFile?.let { try { it.delete() } catch (_: Throwable) { } }
         unmarkEncodeOut()
@@ -936,7 +943,11 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         cancelRequested = true
         optimizeGeneration++
         cancelWaVideoSession()
-        try { VideoCompressor.cancel() } catch (_: Throwable) { }
+        // v0.1.356 (H8): do NOT call VideoCompressor.cancel()
+        // here — it is global and killed a background Multi /
+        // Single encode too. The WA encode is this screen's
+        // own session (cancelWaVideoSession above); image/PDF
+        // workers are discarded by the generation guard.
         try {
             WhatsAppOptimizeService.stop(this)
         } catch (_: Throwable) {
@@ -1383,15 +1394,62 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
      */
     private fun optimizeVideo(file: File, gen: Int) {
         val inputSize = file.length()
+        // v0.1.356: storage check before any work.
+        try {
+            val free = cacheDir.usableSpace
+            if (free in 1 until 20L * 1024 * 1024) {
+                optimizeFailed("Not enough storage — free some space and try again.")
+                return
+            }
+        } catch (_: Throwable) {
+        }
         if (inputSize <= VIDEO_TARGET_BYTES &&
             pickedExt.lowercase() in setOf("mp4", "m4v", "mov")
         ) {
-            finishWithOriginal(
-                file, Kind.VIDEO,
-                "Already under 16 MB — ready for WhatsApp as-is."
-            )
+            // v0.1.356: size+container alone do not make it
+            // WhatsApp-ready — an HEVC/AV1 mp4 under 16 MB
+            // was labelled "ready as-is · H.264". Probe the
+            // codec (bg thread); only H.264 (+AAC/no audio)
+            // is ready as-is, anything else gets the single
+            // encode below at its own size budget.
+            Thread {
+                var codec = ""
+                var audioCodec = ""
+                try {
+                    val info = FFprobeKit.getMediaInformation(file.absolutePath)
+                    for (stream in info.mediaInformation?.streams ?: emptyList()) {
+                        val t = stream.type ?: ""
+                        if (t.equals("video", true) && codec.isEmpty()) {
+                            codec = (stream.codec ?: "").lowercase()
+                        }
+                        if (t.equals("audio", true) && audioCodec.isEmpty()) {
+                            audioCodec = (stream.codec ?: "").lowercase()
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+                val waReady = codec == "h264" &&
+                    (audioCodec.isEmpty() || audioCodec == "aac")
+                runOnUiThread {
+                    if (!isCurrentRun(gen) || !isAlive()) return@runOnUiThread
+                    if (waReady) {
+                        resultCodecLabel = "H.264"
+                        finishWithOriginal(
+                            file, Kind.VIDEO,
+                            "Already under 16 MB — ready for WhatsApp as-is."
+                        )
+                    } else {
+                        startWaEncode(file, gen)
+                    }
+                }
+            }.start()
             return
         }
+        startWaEncode(file, gen)
+    }
+
+    private fun startWaEncode(file: File, gen: Int) {
+        val inputSize = file.length()
         val out = File(cacheDir, "femilaa_wa_video_${System.currentTimeMillis()}.mp4")
         encodeOutFile = out
         markEncodeOutIfExists()
@@ -1422,12 +1480,32 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         // Probe duration + audio presence (bg thread).
         var durationSec = 0.0
         var hasAudio = true
+        var audioCount = 0
+        var subtitleCount = 0
+        var isHdr = false
         try {
             val info = FFprobeKit.getMediaInformation(file.absolutePath)
             durationSec = info.mediaInformation?.duration?.toDoubleOrNull() ?: 0.0
-            hasAudio = info.mediaInformation?.streams?.any { stream ->
+            val streams = info.mediaInformation?.streams ?: emptyList()
+            hasAudio = streams.any { stream ->
                 stream.type?.equals("audio", ignoreCase = true) == true
-            } ?: true
+            }
+            audioCount = streams.count {
+                it.type?.equals("audio", ignoreCase = true) == true
+            }
+            subtitleCount = streams.count {
+                it.type?.equals("subtitle", ignoreCase = true) == true
+            }
+            for (stream in streams) {
+                if (stream.type?.equals("video", ignoreCase = true) == true) {
+                    try {
+                        val trc = stream.getStringProperty("color_transfer") ?: ""
+                        if (trc.contains("smpte2084", true) ||
+                            trc.contains("arib-std-b67", true)
+                        ) isHdr = true
+                    } catch (_: Throwable) { }
+                }
+            }
         } catch (_: Throwable) {
         }
         if (durationSec <= 0.0) {
@@ -1490,7 +1568,11 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         // First video stream + audio if present (optional map:
         // a silent video encodes fine instead of failing).
         args += "-map"; args += "0:v:0"
-        args += "-map"; args += "0:a?"
+        // v0.1.356: FIRST audio track only — "0:a?" mapped
+        // every audio track, each at the full audio bitrate,
+        // so multi-audio files blew past 16 MB. Extra tracks
+        // are noted honestly on the result.
+        args += "-map"; args += "0:a:0?"
         args += "-c:v"; args += "libx264"
         if (useBitrate) {
             args += "-b:v"; args += videoBps.toString()
@@ -1500,9 +1582,14 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             args += "-crf"; args += "33"
         }
         args += "-pix_fmt"; args += "yuv420p"
-        // Cap height to what the bitrate carries (never upscale,
-        // always even for yuv420p).
-        args += "-vf"; args += "scale=-2:trunc(min($maxHeight\\,ih)/2)*2"
+        // Cap the SHORT side to what the bitrate carries
+        // (never upscale, always even for yuv420p).
+        // v0.1.356 (H5): height-only cap made 720p portrait
+        // 405x720; now portrait caps width (720x1280) and
+        // landscape is unchanged.
+        args += "-vf"
+        args += "scale=w='if(gt(iw\\,ih)\\,-2\\,trunc(min($maxHeight\\,iw)/2)*2)':" +
+            "h='if(gt(iw\\,ih)\\,trunc(min($maxHeight\\,ih)/2)*2\\,-2)'"
         if (hasAudio) {
             args += "-c:a"; args += "aac"
             args += "-b:a"; args += audioBps.toString()
@@ -1549,8 +1636,15 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                         ok && size in 1 until inputSize -> {
                             // Whatever size came out is the result —
                             // labelled honestly if still over 16 MB.
-                            val note = if (size > VIDEO_TARGET_BYTES)
+                            var note = if (size > VIDEO_TARGET_BYTES)
                                 "Send it as a document." else ""
+                            if (isHdr) {
+                                note = (note + " HDR video: colours may look lighter.").trim()
+                            }
+                            if (audioCount > 1 || subtitleCount > 0) {
+                                note = (note + " Extra audio/subtitle tracks not kept.").trim()
+                            }
+                            resultCodecLabel = "H.264"
                             showResult(out, Kind.VIDEO, inputSize, note, "mp4")
                             clearEncodeOutTracking()
                         }
@@ -1826,7 +1920,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             if (note.isNotBlank()) "$targetText $note" else targetText
         findViewById<TextView>(R.id.tvResultFileName).text = pickedName
         findViewById<TextView>(R.id.tvResultFormat).text = when (kind) {
-            Kind.VIDEO -> "${ext.uppercase()} · H.264"
+            Kind.VIDEO -> "${ext.uppercase()} · $resultCodecLabel"
             Kind.IMAGE -> ext.uppercase()
             Kind.PDF -> "PDF · Document"
         }

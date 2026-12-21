@@ -214,6 +214,11 @@ class PdfToolsActivity : AppCompatActivity() {
     // file to Documents/Femilaa once via MediaStore and reuses
     // that URI — so View + Save never create duplicate copies.
     private val publishedUris = mutableMapOf<File, Uri>()
+    // v0.1.356 (H2): content stamp (length:lastModified) per
+    // published file — the same PATH reused with new content
+    // (re-merge saved under the same name) must publish the
+    // NEW bytes, not return the previous file's URI.
+    private val publishedStamps = mutableMapOf<File, String>()
 
     // Lossless Compress center result card state (v0.1.150).
     private var losslessOverlay: View? = null
@@ -1825,9 +1830,16 @@ class PdfToolsActivity : AppCompatActivity() {
     ): Uri? {
         // v0.1.150: reuse a published URI — View + Save of the
         // same file must never create duplicate copies.
-        publishedUris[file]?.let { return it }
+        // v0.1.356 (H2): only when the content is unchanged.
+        val stamp = "${file.length()}:${file.lastModified()}"
+        publishedUris[file]?.let {
+            if (publishedStamps[file] == stamp) return it
+        }
         val uri = MediaStoreSaver.save(this, file, MediaStoreSaver.Kind.DOCUMENT, displayName)
-        if (uri != null) publishedUris[file] = uri
+        if (uri != null) {
+            publishedUris[file] = uri
+            publishedStamps[file] = stamp
+        }
         return uri
     }
 
@@ -3488,11 +3500,18 @@ class PdfToolsActivity : AppCompatActivity() {
         if (name.isBlank()) name = "femilaa_merged.pdf"
         name = name.replace("/", "_").replace("\\", "_")
         if (!name.endsWith(".pdf", ignoreCase = true)) name += ".pdf"
-        val renamed = File(hakunaaCacheDir(), name)
+        // v0.1.356 (H2): publish from a UNIQUE temp file with
+        // the chosen display name — the old same-name temp
+        // (femilaa_merged.pdf) hit publishPdfUri's cache on a
+        // re-merge and saved the PREVIOUS merged PDF.
+        val renamed = File(
+            hakunaaCacheDir(),
+            "femilaa_merged_save_${System.currentTimeMillis()}.pdf"
+        )
         Thread {
             try {
-                if (renamed != file) file.copyTo(renamed, overwrite = true)
-                val savedUri = publishPdfUri(renamed)
+                file.copyTo(renamed, overwrite = true)
+                val savedUri = publishPdfUri(renamed, name)
                 safeUi {
                     if (savedUri != null && mergeOverlay != null) {
                         // v0.1.260 (audit M-P4): the ORIGINAL merged
@@ -3516,7 +3535,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         // savedUri. Name/size are captured from the
                         // rename copy before it is deleted, so the
                         // dialog shows the SAVED name and real size.
-                        val savedName = renamed.name
+                        val savedName = name
                         val savedSize = renamed.length()
                         try { renamed.delete() } catch (_: Throwable) { }
                         savingMerge = false
@@ -3902,14 +3921,20 @@ class PdfToolsActivity : AppCompatActivity() {
             if (t.contains("-")) {
                 val bits = t.split("-")
                 if (bits.size != 2) return null
-                val a = bits[0].trim().toIntOrNull() ?: return null
-                val b = bits[1].trim().toIntOrNull() ?: return null
-                if (a < 1 || b > total || a > b) return null
-                out.add((a..b).toSet())
+                // v0.1.356 (H1 clamp): Long parsing (no
+                // overflow on 1-9999999999); the range END
+                // clamps to the last page (1-999 on 390 pages
+                // = 1-390). A start below 1, a start beyond
+                // the last page, or start > end is invalid.
+                val a = bits[0].trim().toLongOrNull() ?: return null
+                val bRaw = bits[1].trim().toLongOrNull() ?: return null
+                if (a < 1 || a > total || a > bRaw) return null
+                val b = minOf(bRaw, total.toLong()).toInt()
+                out.add((a.toInt()..b).toSet())
             } else {
-                val n = t.toIntOrNull() ?: return null
+                val n = t.toLongOrNull() ?: return null
                 if (n < 1 || n > total) return null
-                out.add(setOf(n))
+                out.add(setOf(n.toInt()))
             }
         }
         return if (out.isEmpty()) null else out
@@ -3961,7 +3986,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         val text = runOnUiThreadBlocking { etSplitRange?.text?.toString()?.trim() ?: "" }
                         val ranges = parseSplitRanges(text, total)
                         if (ranges == null) {
-                            safeUi { if (jobAlive(job)) toast("Type valid ranges, e.g. 1-3, 4-6") }
+                            safeUi { if (jobAlive(job)) toast("Type valid ranges within 1-$total, e.g. 1-3, 4-6") }
                             return@Thread
                         }
                         // v0.1.353: one parse for all ranges
@@ -6632,6 +6657,9 @@ class PdfToolsActivity : AppCompatActivity() {
         var scrollRef: ScrollView? = null
         var pwRowRef: LinearLayout? = null
         var etPasswordRef: EditText? = null
+        // v0.1.356: confirm-password row (Lock mode only).
+        var confirmRowRef: LinearLayout? = null
+        var etConfirmRef: EditText? = null
         var ensurePwVisible: ((Boolean) -> Unit)? = null
         val root = newToolOverlay("Protect / Unlock")
         // v0.1.198 Fix 3a: block screenshots on this screen only
@@ -6804,6 +6832,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 infoLines.text = "• Sets a password on this PDF.\n" +
                     "• Anyone opening it must type the password.\n" +
                     "• Use at least 4 characters.\n" +
+                    "• Type it twice to confirm.\n" +
                     "• Keep the password safe — it cannot be recovered."
             } else {
                 infoTitle.text = "Unlock — Instructions"
@@ -6882,6 +6911,8 @@ class PdfToolsActivity : AppCompatActivity() {
                 mode = index
                 paintCards()
                 refreshInfoBox()
+                confirmRowRef?.visibility =
+                    if (mode == 0) View.VISIBLE else View.GONE
             }
             cards.add(card)
             return card
@@ -6934,6 +6965,7 @@ class PdfToolsActivity : AppCompatActivity() {
             } else {
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
+            etConfirmRef?.inputType = etPassword.inputType
             tvShowPw.text = if (pwVisible) "Hide" else "Show"
             try {
                 etPassword.setSelection(selStart.coerceAtLeast(0), selEnd.coerceAtLeast(0))
@@ -6952,6 +6984,46 @@ class PdfToolsActivity : AppCompatActivity() {
         body.addView(pwRow)
         pwRowRef = pwRow
         etPasswordRef = etPassword
+        // v0.1.356: confirm field, same style as the password
+        // row above, Lock mode only (Unlock needs no confirm).
+        // A typo here used to lock the PDF with a password
+        // nobody knew. Show/Hide above controls both fields.
+        val etConfirm = EditText(this).apply {
+            hint = "Type the password again"
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            background = inputBoxBackground()
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        val confirmRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (mode == 0) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        confirmRow.addView(etConfirm)
+        // Spacer matching the Show toggle width so both
+        // fields align exactly.
+        confirmRow.addView(TextView(this).apply {
+            text = "Show"
+            textSize = 13f
+            visibility = View.INVISIBLE
+            setPadding(dp(12), dp(12), dp(4), dp(12))
+        })
+        body.addView(confirmRow)
+        confirmRowRef = confirmRow
+        etConfirmRef = etConfirm
+        etConfirm.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                etConfirm.post { ensurePwVisible?.invoke(true) }
+            }
+        }
         // Lift the password row fully inside the visible
         // scroll area. Called on every IME animation frame
         // (smooth=false: small incremental steps that track
@@ -6960,9 +7032,14 @@ class PdfToolsActivity : AppCompatActivity() {
         // the row can always reach the visible area.
         ensurePwVisible = { smooth ->
             val sc = scrollRef
-            val row = pwRowRef
+            val row = if (etConfirmRef?.isFocused == true) {
+                confirmRowRef
+            } else {
+                pwRowRef
+            }
             if (sc != null && row != null &&
-                etPasswordRef?.isFocused == true && sc.height > 0
+                (etPasswordRef?.isFocused == true ||
+                    etConfirmRef?.isFocused == true) && sc.height > 0
             ) {
                 val viewTop = sc.scrollY
                 val viewBottom = viewTop + sc.height
@@ -7031,6 +7108,17 @@ class PdfToolsActivity : AppCompatActivity() {
             if (mode == 0 && password.length < 4) {
                 status.text = "Use at least 4 characters for the password"
                 return@popupPillButton
+            }
+            if (mode == 0) {
+                val confirm = etConfirmRef?.text?.toString() ?: ""
+                if (confirm.isEmpty()) {
+                    status.text = "Type the password again to confirm"
+                    return@popupPillButton
+                }
+                if (confirm != password) {
+                    status.text = "Passwords do not match — type again"
+                    return@popupPillButton
+                }
             }
             status.text = if (mode == 0) "Protecting PDF…" else "Unlocking PDF…"
             if (mode == 0) runProtect(input, password, total) else runUnlock(input, password, total)
@@ -10690,7 +10778,11 @@ private fun deletePagesPdf() {
          * all to a temp PDF in the cache, then show the PREVIEW /
          * result screen. Only that screen's Save button publishes
          * (no direct save). Used by both Done and the bottom Save. */
+        // v0.1.356: double-tap guard — two taps started two
+        // signing runs and two result screens.
+        var signFinishing = false
         fun finishSigning() {
+            if (signFinishing) return
             if (placedSigs.isEmpty()) {
                 toast("Tap Sign PDF and draw your signature first")
                 return
@@ -10724,6 +10816,7 @@ private fun deletePagesPdf() {
                 PdfTools.SignPlacement(copies[idx], sig.page, sig.xPt, sig.yPt, sig.wPt, sig.hPt)
             }
             val count = placedSigs.size
+            signFinishing = true
             val job = startPdfJob()
             Thread {
                 try {
@@ -10737,11 +10830,15 @@ private fun deletePagesPdf() {
                                 "Signed • $count signature${if (count == 1) "" else "s"}"
                             )
                         } else {
+                            signFinishing = false
                             toast("Sign failed — check the file and try again")
                         }
                     }
                 } catch (_: Throwable) {
-                    safeUi { if (jobAlive(job)) toast("Sign failed — check the file and try again") }
+                    safeUi {
+                        signFinishing = false
+                        if (jobAlive(job)) toast("Sign failed — check the file and try again")
+                    }
                 } finally {
                     // Recycle only real copies — never the placed
                     // bitmap itself (it still belongs to the screen).
