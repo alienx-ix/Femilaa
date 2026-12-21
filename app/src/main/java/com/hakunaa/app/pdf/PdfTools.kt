@@ -45,6 +45,107 @@ object PdfTools {
      *  unreadable files individually instead of cancelling all. */
     enum class PdfState { OK, LOCKED, INVALID }
 
+    /** v0.1.353 (big-PDF lag fix): load with mixed memory +
+     *  temp-file storage (8 MB RAM cap, temp files beside the
+     *  input in the app cache) instead of PDFBox's main-memory-
+     *  only default — a 390-page / 39 MB PDF then does not hold
+     *  every stream in RAM or churn the GC. Falls back to the
+     *  plain load if temp storage is unavailable; a locked PDF
+     *  still throws InvalidPasswordException exactly as before.
+     *  Same document, same results — storage only. */
+    internal fun loadMixed(input: File, mb: Long = 8L): PDDocument {
+        return try {
+            val setting = MemoryUsageSetting.setupMixed(mb * 1024L * 1024L)
+            val dir = input.parentFile
+            if (dir != null) try { setting.setTempDir(dir) } catch (_: Throwable) { }
+            PDDocument.load(input, setting)
+        } catch (e: InvalidPasswordException) {
+            throw e
+        } catch (_: Throwable) {
+            PDDocument.load(input)
+        }
+    }
+
+    /** v0.1.353 (big-PDF lag fix): one parsed document reused
+     *  for many page-thumbnail renders. The old grid code called
+     *  renderPageThumb per visible cell, and every call was a
+     *  FULL PDDocument.load parse of the whole file — a dozen
+     *  parallel parses of a 39 MB / 390-page PDF froze Organize,
+     *  Delete and Rotate, and Sign re-parsed twice per page turn
+     *  while its strip rendered all 390 pages. A session keeps
+     *  at most [maxDocs] documents open (LRU, eldest closed),
+     *  renders are serialised (PDFRenderer is not thread-safe,
+     *  and one render at a time is what the CPU can do anyway),
+     *  and close() releases everything. Callers queue only
+     *  visible pages, so opening/scrolling a big PDF renders
+     *  ~12 small thumbs from ONE parse. */
+    class ThumbSession(private val maxDocs: Int = 3) {
+        private val docs = LinkedHashMap<File, PDDocument>(16, 0.75f, true)
+        @Volatile private var closed = false
+        fun isClosed(): Boolean = closed
+
+        private fun docFor(file: File): PDDocument? {
+            docs[file]?.let { return it }
+            val doc = try { loadMixed(file) } catch (_: Throwable) { return null }
+            docs[file] = doc
+            while (docs.size > maxDocs) {
+                val eldest = docs.keys.firstOrNull { it != file } ?: break
+                try { docs.remove(eldest)?.close() } catch (_: Throwable) { }
+            }
+            return doc
+        }
+
+        /** Render [pageIndex] at about [maxWidthPx] wide — same
+         *  rotation-aware sizing as renderPageThumb. */
+        @Synchronized
+        fun render(file: File, pageIndex: Int, maxWidthPx: Int): Bitmap? {
+            if (closed) return null
+            return try {
+                val doc = docFor(file) ?: return null
+                if (pageIndex !in 0 until doc.numberOfPages) return null
+                val page = doc.getPage(pageIndex)
+                val box = page.mediaBox
+                val rot = ((page.rotation % 360) + 360) % 360
+                val pageW = if (rot == 90 || rot == 270) box.height else box.width
+                if (pageW <= 0) return null
+                val dpi = (72f * maxWidthPx / pageW).coerceIn(36f, 150f)
+                PDFRenderer(doc).renderImageWithDPI(pageIndex, dpi)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        /** pageInfo() from the already-parsed document — no
+         *  extra full parse per page turn (Sign). Same
+         *  cropBox/displayed-size rules as pageInfo(). */
+        @Synchronized
+        fun pageInfo(file: File, pageIndex: Int): Triple<Int, Float, Float>? {
+            if (closed) return null
+            return try {
+                val doc = docFor(file) ?: return null
+                val total = doc.numberOfPages
+                if (pageIndex !in 0 until total) return null
+                val page = doc.getPage(pageIndex)
+                val box = page.cropBox
+                val rot = ((page.rotation % 360) + 360) % 360
+                val w = if (rot == 90 || rot == 270) box.height else box.width
+                val h = if (rot == 90 || rot == 270) box.width else box.height
+                Triple(total, w, h)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        @Synchronized
+        fun close() {
+            closed = true
+            for (doc in docs.values) {
+                try { doc.close() } catch (_: Throwable) { }
+            }
+            docs.clear()
+        }
+    }
+
     fun pdfState(input: File): PdfState {
         return try {
             PDDocument.load(input).use { doc ->
@@ -1209,22 +1310,32 @@ object PdfTools {
     )
 
     /**
-     * Custom-size Smart Compress — SINGLE RUN (v0.1.352, user:
-     * one output, truthful progress). The old binary search
-     * encoded up to 8 ladder levels and reported progress
-     * against 8, so the result landed at ~30% after several
-     * runs. Now exactly ONE encode pass at one ladder level
-     * (same DPI/JPEG values as before — estimation only picks
-     * WHICH existing level, quality params untouched):
-     *  - if Smart levels already computed, their REAL sizes
-     *    pick the best-quality level that fits the target
-     *    (none fits -> strongest level, reached=false);
-     *  - otherwise the target/original ratio estimates the
-     *    level. The result may then miss the target — the UI
-     *    says so honestly with the real result size.
-     * Progress is that single pass's real page progress
-     * (0..99; caller shows 100% at completion). Output is
-     * never bigger than the original; cancel deletes the temp.
+     * Custom-size Smart Compress — TARGET REACH (v0.1.353,
+     * user: "target 10 MB -> result 12.4 MB" is a bug; the
+     * result must reach at/below the target whenever that is
+     * physically possible, at the best quality that fits).
+     * The v0.1.352 single encode overshot whenever the size
+     * estimate was off. Now a BOUNDED search, max 4 encodes:
+     *  - attempt 1 at the estimated level (real Smart sizes
+     *    when known, else the target/original ratio — same
+     *    estimation as v0.1.352, Smart levels untouched);
+     *  - overshoot: jump down the ladder by the measured
+     *    overshoot ratio and encode again;
+     *  - big undershoot (<75% of target): try a higher level
+     *    for better quality, keeping the fitting result if
+     *    the stronger-quality attempt overshoots;
+     *  - the ladder extends below the old floor (72 DPI/20%)
+     *    for Custom ONLY — 60/18, 50/15, 42/12, 36/10, 30/8,
+     *    24/6 — so a tiny target gets the smallest honest
+     *    result instead of stopping at 8 MB for a 10 KB ask.
+     *    A target below even that floor (10 KB for 390 pages)
+     *    returns the floor result with reached=false; the UI
+     *    says so truthfully. Never loops, never returns a
+     *    file bigger than the original, cancel deletes every
+     *    temp. Progress percent is monotonic across attempts
+     *    (attempt ranges 0-55 / 55-80 / 80-92 / 92-99), so it
+     *    never shows 100% and then continues; the caller
+     *    shows 100% only at the real end.
      */
     fun compressSmartToTarget(
         input: File,
@@ -1239,20 +1350,28 @@ object PdfTools {
         val inputSize = input.length()
         val ladder = listOf(
             200 to 0.90f, 150 to 0.82f, 100 to 0.70f, 72 to 0.60f,
-            72 to 0.50f, 72 to 0.40f, 72 to 0.30f, 72 to 0.20f
+            72 to 0.50f, 72 to 0.40f, 72 to 0.30f, 72 to 0.20f,
+            60 to 0.18f, 50 to 0.15f, 42 to 0.12f, 36 to 0.10f,
+            30 to 0.08f, 24 to 0.06f
         )
         fun ladderIndex(dpi: Int, q: Float): Int =
             ladder.indexOfFirst { it.first == dpi && it.second == q }
-        val idx: Int = if (knownSizes.isNotEmpty()) {
+        var idx: Int = if (knownSizes.isNotEmpty()) {
             val fitting = knownSizes.firstOrNull {
                 it.third in 1..targetBytes && it.third < inputSize
             }
             if (fitting != null) {
                 ladderIndex(fitting.first, fitting.second)
-                    .takeIf { it >= 0 } ?: ladder.lastIndex
+                    .takeIf { it >= 0 } ?: 7
             } else {
-                // No computed level fits: strongest single run.
-                ladder.lastIndex
+                // No computed level fits: start just below the
+                // strongest computed level instead of jumping
+                // straight to the floor — quality stays as high
+                // as the target allows.
+                val strongestKnown = knownSizes.maxOfOrNull {
+                    ladderIndex(it.first, it.second)
+                } ?: 7
+                (strongestKnown + 1).coerceIn(0, ladder.lastIndex)
             }
         } else {
             val ratio = if (inputSize > 0) {
@@ -1266,39 +1385,133 @@ object PdfTools {
                 ratio >= 0.15 -> 4
                 ratio >= 0.11 -> 5
                 ratio >= 0.08 -> 6
-                else -> 7
+                ratio >= 0.055 -> 7
+                ratio >= 0.04 -> 8
+                ratio >= 0.03 -> 9
+                ratio >= 0.022 -> 10
+                ratio >= 0.016 -> 11
+                ratio >= 0.012 -> 12
+                else -> 13
             }
         }
-        if (isCancelled?.invoke() == true) {
-            return SmartTargetResult(null, inputSize, false, inputSize)
+        val maxAttempts = 4
+        // Progress range per attempt (percent): monotonic, and
+        // 100 is reserved for the caller's completion.
+        val rangeStart = intArrayOf(0, 55, 80, 92)
+        val rangeEnd = intArrayOf(55, 80, 92, 99)
+        var bestFit: File? = null
+        var bestFitSize = 0L
+        var smallest: File? = null
+        var smallestSize = Long.MAX_VALUE
+        fun deleteQuiet(f: File?) {
+            if (f != null) try { f.delete() } catch (_: Throwable) { }
         }
-        val (dpi, q) = ladder[idx]
-        val f = File(outDir, "target_${dpi}_${(q * 100).toInt()}.pdf")
-        val replaced = compressSmart(
-            input, f, dpi, q,
-            onPage = { page, totalPages ->
-                val percent = if (totalPages > 0) {
-                    (page * 100 / totalPages).coerceIn(0, 99)
-                } else 0
-                try { onProgress?.invoke(page, totalPages, percent) }
-                catch (_: Throwable) { }
-            },
-            isCancelled = isCancelled
-        )
-        if (isCancelled?.invoke() == true || replaced < 0 ||
-            !f.exists() || f.length() <= 0L
-        ) {
-            try { f.delete() } catch (_: Throwable) { }
-            return SmartTargetResult(null, inputSize, false, inputSize)
+        fun cleanupAll() {
+            deleteQuiet(bestFit); deleteQuiet(smallest)
+            bestFit = null; smallest = null
         }
-        val size = f.length()
-        if (size >= inputSize) {
-            try { f.delete() } catch (_: Throwable) { }
-            return SmartTargetResult(null, inputSize, false, inputSize)
+        var attempt = 0
+        val triedLevels = mutableSetOf<Int>()
+        while (attempt < maxAttempts) {
+            // Never encode the same level twice (an overshoot
+            // after a quality-up attempt would otherwise jump
+            // back to the level that already fit).
+            if (!triedLevels.add(idx)) break
+            if (isCancelled?.invoke() == true) {
+                cleanupAll()
+                return SmartTargetResult(null, inputSize, false, inputSize)
+            }
+            val (dpi, q) = ladder[idx]
+            val f = File(
+                outDir,
+                "target_${dpi}_${(q * 100).toInt()}_a$attempt.pdf"
+            )
+            val a = attempt
+            val replaced = compressSmart(
+                input, f, dpi, q,
+                onPage = { page, totalPages ->
+                    val frac = if (totalPages > 0) {
+                        page.toFloat() / totalPages
+                    } else 0f
+                    val percent = (rangeStart[a] +
+                        (rangeEnd[a] - rangeStart[a]) * frac)
+                        .toInt().coerceIn(0, 99)
+                    try { onProgress?.invoke(page, totalPages, percent) }
+                    catch (_: Throwable) { }
+                },
+                isCancelled = isCancelled
+            )
+            attempt++
+            if (isCancelled?.invoke() == true) {
+                deleteQuiet(f); cleanupAll()
+                return SmartTargetResult(null, inputSize, false, inputSize)
+            }
+            if (replaced < 0 || !f.exists() || f.length() <= 0L) {
+                deleteQuiet(f)
+                break
+            }
+            val size = f.length()
+            if (size < smallestSize && size < inputSize) {
+                if (smallest !== bestFit) deleteQuiet(smallest)
+                smallest = f; smallestSize = size
+            } else if (f !== bestFit) {
+                deleteQuiet(f)
+            }
+            if (size <= targetBytes && size < inputSize) {
+                // Fits. The best fitting result is the LARGEST
+                // size at/below target (highest quality); a
+                // smaller fit never replaces it. If it
+                // undershoots a lot and a higher level is
+                // untried, spend one attempt on better quality.
+                if (size > bestFitSize) {
+                    if (bestFit !== f && bestFit !== smallest) {
+                        deleteQuiet(bestFit)
+                    }
+                    bestFit = f; bestFitSize = size
+                } else if (f !== smallest) {
+                    deleteQuiet(f)
+                }
+                val undershoot = targetBytes > 0 &&
+                    size * 100 < targetBytes * 75
+                if (undershoot && idx > 0 && attempt < maxAttempts) {
+                    // Jump up by the measured headroom (each
+                    // ladder step grows the file ~1.25x).
+                    val headroom = targetBytes.toDouble() / size
+                    var steps = 1
+                    var grown = 1.25
+                    while (grown * 1.25 <= headroom && steps < idx) {
+                        grown *= 1.25; steps++
+                    }
+                    idx = (idx - steps).coerceAtLeast(0)
+                    continue
+                }
+                break
+            }
+            // Overshoot (or not smaller than the original):
+            // jump down by the measured ratio. Each ladder
+            // step shrinks the file to roughly 0.78x.
+            if (idx >= ladder.lastIndex) break
+            val ratio = if (size > 0) {
+                targetBytes.toDouble() / size
+            } else 0.0
+            var steps = 1
+            var shrunk = 0.78
+            while (shrunk > ratio && idx + steps < ladder.lastIndex) {
+                shrunk *= 0.78; steps++
+            }
+            idx = (idx + steps).coerceAtMost(ladder.lastIndex)
+            if (attempt >= maxAttempts) break
         }
-        return SmartTargetResult(
-            f, size, size <= targetBytes, size
-        )
+        if (bestFit != null) {
+            if (smallest !== bestFit) deleteQuiet(smallest)
+            return SmartTargetResult(bestFit, bestFitSize, true, bestFitSize)
+        }
+        if (smallest != null) {
+            return SmartTargetResult(
+                smallest, smallestSize, false, smallestSize
+            )
+        }
+        return SmartTargetResult(null, inputSize, false, inputSize)
     }
 
     /** Walk a page's XObjects (including nested Form XObjects) and downscale images. Returns the count replaced. */
@@ -2045,6 +2258,56 @@ object PdfTools {
         }
     }
 
+    /** v0.1.353 (big-PDF lag fix): extract many CONTIGUOUS
+     *  page ranges from ONE document parse. Split used to call
+     *  extractPages per range — a full parse + page-removal
+     *  pass per part (78 parses splitting 390 pages every 5).
+     *  Here the Splitter engine split() already trusts cuts
+     *  each range from the same parsed document; each part is
+     *  saved and closed before the next. Returns one Boolean
+     *  per requested (output, firstPage1Based, lastPage1Based)
+     *  in order; a failed part deletes its partial file and
+     *  the rest still run (partial-split honesty preserved).
+     *  [isCancelled] is checked between parts. */
+    fun extractRangesBatch(
+        input: File,
+        parts: List<Triple<File, Int, Int>>,
+        isCancelled: (() -> Boolean)? = null
+    ): List<Boolean> {
+        val results = MutableList(parts.size) { false }
+        if (parts.isEmpty()) return results
+        try {
+            loadMixed(input).use { doc ->
+                val total = doc.numberOfPages
+                for ((i, part) in parts.withIndex()) {
+                    if (isCancelled?.invoke() == true) break
+                    val (out, first, last) = part
+                    if (first < 1 || last > total || first > last) continue
+                    try {
+                        val splitter =
+                            com.tom_roush.pdfbox.multipdf.Splitter()
+                        splitter.setStartPage(first)
+                        splitter.setEndPage(last)
+                        val cut = splitter.split(doc)
+                        if (cut.size != 1) {
+                            for (d in cut) try { d.close() } catch (_: Throwable) { }
+                            continue
+                        }
+                        cut[0].use { it.save(out) }
+                        results[i] = out.exists() && out.length() > 0L
+                        if (!results[i]) try { out.delete() } catch (_: Throwable) { }
+                    } catch (_: Throwable) {
+                        try { out.delete() } catch (_: Throwable) { }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // Whole-document failure: every part reports false,
+            // exactly like extractPages failing per part.
+        }
+        return results
+    }
+
     /**
      * Extract Images: save every embedded image to [outputDir] as
      * PNG or JPEG (matching its stored format). Returns the created
@@ -2053,16 +2316,23 @@ object PdfTools {
      * is not "no images found"; a genuinely image-free PDF returns
      * an empty list.
      */
-    fun extractImages(input: File, outputDir: File): List<File>? {
+    fun extractImages(
+        input: File, outputDir: File,
+        // v0.1.353: stop between pages when the user leaves,
+        // instead of decoding every image of a 390-page PDF
+        // for a screen that is already gone.
+        isCancelled: (() -> Boolean)? = null
+    ): List<File>? {
         val created = mutableListOf<File>()
         // Identity keys of images already extracted (v0.1.260,
         // audit M-P12): a logo repeated on every page is one
         // stored stream — extract it once, not once per page.
         val seen = mutableSetOf<String>()
         try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 var index = 1
                 for (page in doc.pages) {
+                    if (isCancelled?.invoke() == true) return created
                     index = extractImagesFromResources(
                         page.resources, outputDir, index, created, seen
                     )
@@ -2179,14 +2449,24 @@ object PdfTools {
      * 150). Returns the list of image files created, or an empty
      * list on failure. Files are named <base>_page1.jpg, etc.
      */
-    fun pdfToJpg(input: File, outputDir: File, dpi: Float = 150f): List<File> {
+    fun pdfToJpg(
+        input: File, outputDir: File, dpi: Float = 150f,
+        // v0.1.353 (big-PDF): real page progress + cancel
+        // between pages — 390 pages at 300 DPI used to run
+        // silent and unstoppable until every page was done.
+        onProgress: ((page: Int, totalPages: Int) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
+    ): List<File> {
         val created = mutableListOf<File>()
         return try {
             if (!outputDir.exists()) outputDir.mkdirs()
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val renderer = PDFRenderer(doc)
                 val base = input.nameWithoutExtension
                 for (page in 0 until doc.numberOfPages) {
+                    if (isCancelled?.invoke() == true) break
+                    try { onProgress?.invoke(page + 1, doc.numberOfPages) }
+                    catch (_: Throwable) { }
                     val bitmap = renderer.renderImageWithDPI(page, dpi)
                     var out: File? = null
                     try {
@@ -2652,15 +2932,31 @@ object PdfTools {
      * own rotation. Vector/text content stays vector — pages are
      * imported as forms, never rasterised. Returns true on success.
      */
-    fun rebuildPages(items: List<PageRef>, output: File): Boolean {
+    fun rebuildPages(
+        items: List<PageRef>, output: File,
+        // v0.1.353 (big-PDF): page progress for the status
+        // line — rebuilding 390 pages used to look frozen.
+        onProgress: ((page: Int, totalPages: Int) -> Unit)? = null
+    ): Boolean {
         return try {
             if (items.isEmpty()) return false
-            PDDocument().use { dst ->
+            // v0.1.353: mixed memory + temp storage for the
+            // destination and each source (storage only, same
+            // rebuilt pages) — a 390-page rebuild no longer
+            // holds the whole document in RAM.
+            val dstSetting = MemoryUsageSetting.setupMixed(16L * 1024L * 1024L)
+            val dstDir = output.parentFile
+            if (dstDir != null) try { dstSetting.setTempDir(dstDir) } catch (_: Throwable) { }
+            PDDocument(dstSetting).use { dst ->
                 val layer = LayerUtility(dst)
                 val docs = mutableMapOf<File, PDDocument>()
                 try {
-                    for (item in items) {
-                        val src = docs.getOrPut(item.file) { PDDocument.load(item.file) }
+                    for ((itemIndex, item) in items.withIndex()) {
+                        if (itemIndex % 10 == 0 || itemIndex == items.lastIndex) {
+                            try { onProgress?.invoke(itemIndex + 1, items.size) }
+                            catch (_: Throwable) { }
+                        }
+                        val src = docs.getOrPut(item.file) { loadMixed(item.file) }
                         val srcPage = src.getPage(item.page)
                         val box = srcPage.mediaBox
                         val rot = ((item.rotation % 360) + 360) % 360

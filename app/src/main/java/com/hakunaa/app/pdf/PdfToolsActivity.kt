@@ -21,7 +21,6 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.ImageView
@@ -138,7 +137,7 @@ class PdfToolsActivity : AppCompatActivity() {
 
     // Sign screen state (v0.1.153, Fix #23).
     private var signInput: File? = null
-    private var signPageIndex = 0
+    @Volatile private var signPageIndex = 0
     private var signPageTotal = 0
     private var signPageW = 0f
     private var signPageH = 0f
@@ -172,6 +171,16 @@ class PdfToolsActivity : AppCompatActivity() {
     private var smartCustomInputRow: LinearLayout? = null
     private var smartCustomUnitPills: List<TextView> = emptyList()
     private var smartCustomActionRow: LinearLayout? = null
+    // v0.1.353 (approved v12 result popup): refs the result
+    // state fills/hides — title row + circle X, hint, target
+    // pill, original/result sizes, smaller %, ready line.
+    private var smartCustomTitle: TextView? = null
+    private var smartCustomCloseX: TextView? = null
+    private var smartCustomHint: TextView? = null
+    private var tvCustomTargetPill: TextView? = null
+    private var tvCustomOriginalSize: TextView? = null
+    private var tvCustomSmaller: TextView? = null
+    private var tvCustomReadyLine: TextView? = null
     private var ivSmartPreview: ImageView? = null
     private var smartPreviewBitmap: Bitmap? = null
     // v0.1.351: Smart inline large-PDF info (no popup) + button
@@ -258,6 +267,106 @@ class PdfToolsActivity : AppCompatActivity() {
     private fun startPdfJob(): Int { pdfJobSeq += 1; return pdfJobSeq }
     private fun cancelPdfJobs() { pdfJobSeq += 1 }
     private fun jobAlive(job: Int): Boolean = job == pdfJobSeq
+
+    // v0.1.353 (big-PDF lag fix): thumbnail sessions open for
+    // the current generic-overlay screen (Organize / Delete /
+    // Rotate / Sign). dismissGenericOverlay closes them all —
+    // including when a result screen replaces the tool screen
+    // via newToolOverlay — so a parsed 39 MB document never
+    // outlives its screen.
+    private val thumbSessions = mutableListOf<PdfTools.ThumbSession>()
+    private fun registerThumbSession(): PdfTools.ThumbSession {
+        val session = PdfTools.ThumbSession()
+        thumbSessions.add(session)
+        return session
+    }
+    private fun closeThumbSessions() {
+        for (session in thumbSessions) {
+            try { session.close() } catch (_: Throwable) { }
+        }
+        thumbSessions.clear()
+    }
+
+    /** v0.1.353 (big-PDF lag fix): ONE worker thread rendering
+     *  queued thumbnails, visible-first. The old code spawned a
+     *  thread per grid cell and every thread fully re-parsed
+     *  the PDF — scrolling a 390-page grid queued hundreds of
+     *  parses and froze the app. Now: binds enqueue, the single
+     *  worker picks the first still-wanted item (priority items
+     *  first — Sign's current page), stale items (scrolled away
+     *  / page left) are dropped via [onDrop] so their loading
+     *  flag clears and a later bind re-queues them, and renders
+     *  go through a ThumbSession (one parse total). */
+    private inner class ThumbQueue<T>(
+        private val isWanted: (T) -> Boolean,
+        private val isPriority: (T) -> Boolean = { false },
+        private val render: (T) -> Bitmap?,
+        private val onDrop: (T) -> Unit,
+        private val deliver: (T, Bitmap?) -> Unit
+    ) {
+        private val lock = Object()
+        private val pending = ArrayDeque<T>()
+        private var running = false
+        private var stopped = false
+
+        fun enqueue(item: T) {
+            synchronized(lock) {
+                if (stopped || pending.contains(item)) return
+                pending.addLast(item)
+                if (!running) {
+                    running = true
+                    Thread { loop() }.start()
+                }
+            }
+        }
+
+        fun stop() {
+            synchronized(lock) {
+                stopped = true
+                pending.clear()
+            }
+        }
+
+        private fun loop() {
+            while (true) {
+                var picked: T? = null
+                val drops = mutableListOf<T>()
+                synchronized(lock) {
+                    if (stopped) {
+                        running = false
+                        return
+                    }
+                    // Priority + wanted first, then first wanted;
+                    // unwanted items met on the way are dropped.
+                    var firstWanted: T? = null
+                    val it = pending.iterator()
+                    while (it.hasNext()) {
+                        val cand = it.next()
+                        if (!isWanted(cand)) {
+                            drops.add(cand); it.remove()
+                        } else if (isPriority(cand)) {
+                            picked = cand; it.remove(); break
+                        } else if (firstWanted == null) {
+                            firstWanted = cand
+                        }
+                    }
+                    if (picked == null && firstWanted != null) {
+                        picked = firstWanted
+                        pending.remove(firstWanted)
+                    }
+                    if (picked == null) running = false
+                }
+                for (d in drops) {
+                    try { onDrop(d) } catch (_: Throwable) { }
+                }
+                val item = picked ?: return
+                val bmp = try { render(item) } catch (_: Throwable) { null }
+                try { deliver(item, bmp) } catch (_: Throwable) {
+                    try { bmp?.recycle() } catch (_: Throwable) { }
+                }
+            }
+        }
+    }
     // (P-M15): double-tap guards for saves that had none.
     private var savingMerge = false
     private var savingSplit = false
@@ -561,6 +670,9 @@ class PdfToolsActivity : AppCompatActivity() {
         // afterwards. (P-M6a): the screen's picked inputs stop
         // being in-use. (P-M1): no tool is open any more.
         cancelPdfJobs()
+        // v0.1.353: release parsed thumbnail documents with
+        // the screen (also when newToolOverlay replaces it).
+        closeThumbSessions()
         releaseToolInputs()
         currentToolKey = null
         currentToolInput = null
@@ -621,6 +733,25 @@ class PdfToolsActivity : AppCompatActivity() {
         genericOverlayBitmaps = mutableListOf()
         signInput = null
         signPageBitmap = null
+    }
+
+    /** v0.1.353: sampled thumbnail decode for Extract/JPG
+     *  grids (same sampling as before) — called only for
+     *  visible cells via ThumbQueue, never for all 390. */
+    private fun decodeSampledThumb(file: File): Bitmap? {
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options()
+                .apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val smaller = minOf(bounds.outWidth, bounds.outHeight)
+            if (smaller <= 0) return null
+            val sample = (smaller / 240).coerceAtLeast(1)
+            val opts = android.graphics.BitmapFactory.Options()
+                .apply { inSampleSize = sample }
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /** Dismiss whichever PDF tool overlay is open (same priority
@@ -890,6 +1021,7 @@ class PdfToolsActivity : AppCompatActivity() {
     override fun onDestroy() {
         // (P-H3): no job may post to a destroyed activity.
         cancelPdfJobs()
+        closeThumbSessions()
         // (P-M1): a rotation destroys the activity without any
         // dismiss — unsaved results still go to Cache.
         moveAllUnsavedResultsToCache()
@@ -2598,10 +2730,72 @@ class PdfToolsActivity : AppCompatActivity() {
         private val loading = mutableSetOf<PdfTools.PageRef>()
         // (P-M9): thumbs currently shown in a bound holder — the
         // LRU eviction below must never recycle one of these.
-        private val visibleItems = mutableSetOf<PdfTools.PageRef>()
+        // Synchronized: the thumb worker reads it (wanted?)
+        // while binds mutate it on the UI thread.
+        private val visibleItems: MutableSet<PdfTools.PageRef> =
+            Collections.synchronizedSet(mutableSetOf<PdfTools.PageRef>())
         // (P-M9): cap on cached thumbs — scrolling a 500-page grid
         // used to keep every thumb in memory at once.
         private val thumbCap = 60
+        // v0.1.353 (big-PDF lag fix): one parsed document +
+        // one render worker for the whole grid (see
+        // ThumbQueue). Registered so dismiss closes the doc.
+        private val thumbSession = registerThumbSession()
+        private val thumbQueue = ThumbQueue<PdfTools.PageRef>(
+            isWanted = { it in visibleItems },
+            render = { item ->
+                var bmp = thumbSession.render(item.file, item.page, 240)
+                if (bmp != null && item.rotation != 0) {
+                    val m = Matrix()
+                    m.postRotate(item.rotation.toFloat())
+                    val rotated = Bitmap.createBitmap(
+                        bmp, 0, 0, bmp.width, bmp.height, m, true
+                    )
+                    bmp.recycle()
+                    bmp = rotated
+                }
+                bmp
+            },
+            onDrop = { item ->
+                // Scrolled away before rendering: clear the
+                // loading flag so the next bind re-queues it.
+                safeUi { loading.remove(item) }
+            },
+            deliver = { item, finalBmp ->
+                safeUi {
+                    loading.remove(item)
+                    if (finalBmp != null && genericOverlay != null &&
+                        !thumbSession.isClosed() && item in items) {
+                        thumbs[item] = finalBmp
+                        genericOverlayBitmaps.add(finalBmp)
+                        // (P-M9): LRU-cap the cache — evict the
+                        // eldest thumbs that are NOT currently
+                        // displayed (a displayed bitmap must
+                        // never be recycled under its holder).
+                        while (thumbs.size > thumbCap) {
+                            val eldest = thumbs.keys.firstOrNull {
+                                it != item && it !in visibleItems
+                            } ?: break
+                            val old = thumbs.remove(eldest)
+                            if (old != null) {
+                                genericOverlayBitmaps.remove(old)
+                                try { old.recycle() } catch (_: Throwable) { }
+                            }
+                        }
+                        // v0.1.353: refresh ONLY the cells showing
+                        // this page (duplicates included) — the
+                        // old notifyDataSetChanged rebound every
+                        // visible cell per thumbnail, which with
+                        // 390 pages kept the UI thread saturated.
+                        for (i in items.indices) {
+                            if (items[i] == item) notifyItemChanged(i)
+                        }
+                    } else if (finalBmp != null) {
+                        try { finalBmp.recycle() } catch (_: Throwable) { }
+                    }
+                }
+            }
+        )
 
         /** (LOW): drop a page's cached thumbnail (recycled) — used
          *  when Rotate/Delete replaces the page, so the old bitmap
@@ -2795,51 +2989,9 @@ class PdfToolsActivity : AppCompatActivity() {
         private fun loadThumb(item: PdfTools.PageRef) {
             if (thumbs.containsKey(item) || loading.contains(item)) return
             loading.add(item)
-            // (L-3): capture the overlay instance at load start —
-            // a thumb for a departed screen must not attach to the
-            // screen open now.
-            val overlayAtStart = genericOverlay
-            Thread {
-                try {
-                    var bmp = PdfTools.renderPageThumb(item.file, item.page, 240)
-                    if (bmp != null && item.rotation != 0) {
-                        val m = Matrix()
-                        m.postRotate(item.rotation.toFloat())
-                        val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
-                        bmp.recycle()
-                        bmp = rotated
-                    }
-                    val finalBmp = bmp
-                    safeUi {
-                        loading.remove(item)
-                        if (finalBmp != null && genericOverlay != null && genericOverlay === overlayAtStart) {
-                            thumbs[item] = finalBmp
-                            genericOverlayBitmaps.add(finalBmp)
-                            // (P-M9): LRU-cap the cache — evict the
-                            // eldest thumbs that are NOT currently
-                            // displayed (a displayed bitmap must
-                            // never be recycled under its holder).
-                            // An evicted page re-renders on its next
-                            // bind, so scrolling still shows thumbs.
-                            while (thumbs.size > thumbCap) {
-                                val eldest = thumbs.keys.firstOrNull { it != item && it !in visibleItems } ?: break
-                                val old = thumbs.remove(eldest)
-                                if (old != null) {
-                                    genericOverlayBitmaps.remove(old)
-                                    try { old.recycle() } catch (_: Throwable) { }
-                                }
-                            }
-                            notifyDataSetChanged()
-                        } else if (finalBmp != null) {
-                            // (P-M14): the screen is gone — recycle
-                            // instead of dropping the bitmap.
-                            try { finalBmp.recycle() } catch (_: Throwable) { }
-                        }
-                    }
-                } catch (_: Throwable) {
-                    safeUi { loading.remove(item) }
-                }
-            }.start()
+            // v0.1.353: queue on the single worker instead of a
+            // thread + full PDF parse per cell.
+            thumbQueue.enqueue(item)
         }
     }
 
@@ -3806,12 +3958,23 @@ class PdfToolsActivity : AppCompatActivity() {
                             safeUi { if (jobAlive(job)) toast("Type valid ranges, e.g. 1-3, 4-6") }
                             return@Thread
                         }
-                        for (range in ranges) {
-                            if (!jobAlive(job)) return@Thread
-                            val first = range.minOrNull() ?: continue
-                            val last = range.maxOrNull() ?: continue
-                            val out = File(outDir, "femilaa_split_$first-$last.pdf")
-                            if (PdfTools.extractPages(input, out, range) > 0) created.add(out)
+                        // v0.1.353: one parse for all ranges
+                        // (was a full parse per range).
+                        val parts = ranges.mapNotNull { range ->
+                            val first = range.minOrNull()
+                            val last = range.maxOrNull()
+                            if (first == null || last == null) null
+                            else Triple(
+                                File(outDir, "femilaa_split_$first-$last.pdf"),
+                                first, last
+                            )
+                        }
+                        val results = PdfTools.extractRangesBatch(
+                            input, parts, isCancelled = { !jobAlive(job) }
+                        )
+                        if (!jobAlive(job)) return@Thread
+                        for ((i, part) in parts.withIndex()) {
+                            if (results[i]) created.add(part.first)
                             else failed++
                         }
                     }
@@ -3822,14 +3985,30 @@ class PdfToolsActivity : AppCompatActivity() {
                             safeUi { if (jobAlive(job)) toast("Type how many pages per file, e.g. 5") }
                             return@Thread
                         }
+                        // v0.1.353: one parse for every part
+                        // (390 pages every 5 = 78 parts, was
+                        // 78 full parses).
+                        val parts = mutableListOf<Triple<File, Int, Int>>()
                         var start = 1
                         while (start <= total) {
-                            if (!jobAlive(job)) return@Thread
-                            val end = minOf(start.toLong() + n - 1, total.toLong()).toInt()
-                            val out = File(outDir, "femilaa_split_$start-$end.pdf")
-                            if (PdfTools.extractPages(input, out, (start..end).toSet()) > 0) created.add(out)
-                            else failed++
+                            val end = minOf(
+                                start.toLong() + n - 1, total.toLong()
+                            ).toInt()
+                            parts.add(
+                                Triple(
+                                    File(outDir, "femilaa_split_$start-$end.pdf"),
+                                    start, end
+                                )
+                            )
                             start = end + 1
+                        }
+                        val results = PdfTools.extractRangesBatch(
+                            input, parts, isCancelled = { !jobAlive(job) }
+                        )
+                        if (!jobAlive(job)) return@Thread
+                        for ((i, part) in parts.withIndex()) {
+                            if (results[i]) created.add(part.first)
+                            else failed++
                         }
                     }
                     else -> {
@@ -3855,10 +4034,18 @@ class PdfToolsActivity : AppCompatActivity() {
                                 safeUi { if (jobAlive(job)) toast("Type valid pages, e.g. 1,3,5") }
                                 return@Thread
                             }
-                            for (page in pages.sorted()) {
-                                if (!jobAlive(job)) return@Thread
-                                val out = File(outDir, "femilaa_page_$page.pdf")
-                                if (PdfTools.extractPages(input, out, setOf(page)) > 0) created.add(out)
+                            val parts = pages.sorted().map { page ->
+                                Triple(
+                                    File(outDir, "femilaa_page_$page.pdf"),
+                                    page, page
+                                )
+                            }
+                            val results = PdfTools.extractRangesBatch(
+                                input, parts, isCancelled = { !jobAlive(job) }
+                            )
+                            if (!jobAlive(job)) return@Thread
+                            for ((i, part) in parts.withIndex()) {
+                                if (results[i]) created.add(part.first)
                                 else failed++
                             }
                         }
@@ -4669,6 +4856,10 @@ class PdfToolsActivity : AppCompatActivity() {
         var allDegrees = 0
         val pageRotations = IntArray(total) { 0 }
         val root = newToolOverlay("Rotate PDF")
+        // v0.1.353 (big-PDF): one parsed document for the
+        // preview + every grid thumbnail (was a full parse
+        // per cell, thread per bind).
+        val rotateSession = registerThumbSession()
         root.addView(toolFileLine("${input.name} • $total page(s)"))
 
         // ---- segmented control: All pages | Every single page ----
@@ -4787,7 +4978,7 @@ class PdfToolsActivity : AppCompatActivity() {
             val overlayAtStart = genericOverlay
             Thread {
                 try {
-                    val bmp = PdfTools.renderPageThumb(input, index, 720)
+                    val bmp = rotateSession.render(input, index, 720)
                     safeUi {
                         if (bmp != null && genericOverlay != null && genericOverlay === overlayAtStart) {
                             pageBitmap?.let {
@@ -4858,6 +5049,14 @@ class PdfToolsActivity : AppCompatActivity() {
         // thread). Only one render per page at a time now.
         val thumbRendering = mutableSetOf<Int>()
         var gridAdapter: RecyclerView.Adapter<*>? = null
+        // v0.1.353: visible cells (worker wanted-check),
+        // which rotation each shown thumb reflects, and a
+        // bounded cache order (60 bases max — scrolling 390
+        // pages used to keep every thumb forever).
+        val thumbVisible: MutableSet<Int> =
+            Collections.synchronizedSet(mutableSetOf<Int>())
+        val thumbShownDeg = IntArray(total) { -1 }
+        val thumbCacheOrder = mutableListOf<Int>()
         fun rotateThumb(src: Bitmap, deg: Int): Bitmap {
             if (deg == 0) return src
             val m = Matrix()
@@ -4868,29 +5067,20 @@ class PdfToolsActivity : AppCompatActivity() {
         // that lands after a newer tap for the same page is discarded
         // + recycled, never attached to a newer state.
         val rotateGens = IntArray(total) { 0 }
-        fun setPageRotation(idx: Int, delta: Int) {
-            // C-2 (2026-12-06): a tap on a detached/recycled
-            // holder used to index pageRotations out of bounds
-            // and crash the UI thread — ignore it.
-            if (idx !in pageRotations.indices) return
-            pageRotations[idx] = ((pageRotations[idx] + delta) % 360 + 360) % 360
-            val base = thumbBase[idx]
-            if (base == null) {
-                // No thumb yet — the badge still updates, and the
-                // thumb rotates when it renders (see the render
-                // callback below).
-                gridAdapter?.notifyItemChanged(idx)
-                return
-            }
+        /** Make thumbShown[idx] match pageRotations[idx]
+         *  (async rotate off the UI thread, generation-guarded). */
+        fun refreshShownThumb(idx: Int) {
+            val base = thumbBase[idx] ?: return
             val deg = pageRotations[idx]
+            if (thumbShownDeg[idx] == deg && thumbShown[idx] != null) return
             if (deg == 0) {
-                // No bitmap work — show the base thumb as-is.
                 val old = thumbShown[idx]
                 if (old != null && old != base) {
                     genericOverlayBitmaps.remove(old)
                     try { old.recycle() } catch (_: Throwable) { }
                 }
                 thumbShown[idx] = base
+                thumbShownDeg[idx] = 0
                 gridAdapter?.notifyItemChanged(idx)
                 return
             }
@@ -4899,9 +5089,9 @@ class PdfToolsActivity : AppCompatActivity() {
                 try {
                     val shown = rotateThumb(base, deg)
                     safeUi {
-                        if (gen != rotateGens[idx] || genericOverlay == null || thumbBase[idx] !== base) {
-                            // Stale — a newer tap won; recycle the
-                            // bitmap instead of attaching it.
+                        if (gen != rotateGens[idx] || genericOverlay == null ||
+                            thumbBase[idx] !== base
+                        ) {
                             try { shown.recycle() } catch (_: Throwable) { }
                             return@safeUi
                         }
@@ -4911,19 +5101,98 @@ class PdfToolsActivity : AppCompatActivity() {
                             try { old.recycle() } catch (_: Throwable) { }
                         }
                         thumbShown[idx] = shown
+                        thumbShownDeg[idx] = deg
                         genericOverlayBitmaps.add(shown)
                         gridAdapter?.notifyItemChanged(idx)
                     }
                 } catch (_: Throwable) { }
             }.start()
         }
+        fun setPageRotation(idx: Int, delta: Int) {
+            // C-2 (2026-12-06): a tap on a detached/recycled
+            // holder used to index pageRotations out of bounds
+            // and crash the UI thread — ignore it.
+            if (idx !in pageRotations.indices) return
+            pageRotations[idx] = ((pageRotations[idx] + delta) % 360 + 360) % 360
+            if (thumbBase[idx] == null) {
+                // No thumb yet — badge updates, thumb rotates
+                // when it renders (deliver path below).
+                gridAdapter?.notifyItemChanged(idx)
+                return
+            }
+            refreshShownThumb(idx)
+        }
+        // v0.1.353: All left/right on 390 pages used to call
+        // setPageRotation per page — 390 notifyItemChanged +
+        // a rotate thread per cached thumb. Now: update every
+        // rotation, ONE grid refresh, re-rotate only visible
+        // thumbs; off-screen thumbs fix themselves on bind
+        // (thumbShownDeg mismatch).
+        fun rotateAllPages(delta: Int) {
+            for (i in 0 until total) {
+                pageRotations[i] =
+                    ((pageRotations[i] + delta) % 360 + 360) % 360
+            }
+            gridAdapter?.notifyDataSetChanged()
+            val visibleCopy = synchronized(thumbVisible) {
+                thumbVisible.toList()
+            }
+            for (i in visibleCopy) refreshShownThumb(i)
+        }
+        // v0.1.353: single worker, visible-first, one parse.
+        val rotateThumbQueue = ThumbQueue<Int>(
+            isWanted = { it in thumbVisible },
+            render = { pos -> rotateSession.render(input, pos, 240) },
+            onDrop = { pos -> safeUi { thumbRendering.remove(pos) } },
+            deliver = { pos, bmp ->
+                safeUi {
+                    thumbRendering.remove(pos)
+                    if (bmp != null && genericOverlay != null &&
+                        !rotateSession.isClosed() && thumbBase[pos] == null
+                    ) {
+                        thumbBase[pos] = bmp
+                        genericOverlayBitmaps.add(bmp)
+                        thumbCacheOrder.remove(pos)
+                        thumbCacheOrder.add(pos)
+                        while (thumbCacheOrder.size > 60) {
+                            val eldest = thumbCacheOrder
+                                .firstOrNull { it !in thumbVisible }
+                                ?: break
+                            thumbCacheOrder.remove(eldest)
+                            val oldBase = thumbBase[eldest]
+                            val oldShown = thumbShown[eldest]
+                            thumbBase[eldest] = null
+                            thumbShown[eldest] = null
+                            thumbShownDeg[eldest] = -1
+                            if (oldShown != null && oldShown !== oldBase) {
+                                genericOverlayBitmaps.remove(oldShown)
+                                try { oldShown.recycle() } catch (_: Throwable) { }
+                            }
+                            if (oldBase != null) {
+                                genericOverlayBitmaps.remove(oldBase)
+                                try { oldBase.recycle() } catch (_: Throwable) { }
+                            }
+                        }
+                        if (pageRotations[pos] == 0) {
+                            thumbShown[pos] = bmp
+                            thumbShownDeg[pos] = 0
+                            gridAdapter?.notifyItemChanged(pos)
+                        } else {
+                            refreshShownThumb(pos)
+                        }
+                    } else {
+                        try { bmp?.recycle() } catch (_: Throwable) { }
+                    }
+                }
+            }
+        )
         val btnPerAllLeft = popupPillButton("↺  All left", false) {
-            for (i in 0 until total) setPageRotation(i, -90)
+            rotateAllPages(-90)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) }
         }
         val btnPerAllRight = popupPillButton("↻  All right", false) {
-            for (i in 0 until total) setPageRotation(i, 90)
+            rotateAllPages(90)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) }
         }
@@ -4946,7 +5215,9 @@ class PdfToolsActivity : AppCompatActivity() {
             val iv: ImageView,
             val badge: TextView,
             val tvPage: TextView
-        ) : RecyclerView.ViewHolder(card)
+        ) : RecyclerView.ViewHolder(card) {
+            var page: Int = -1
+        }
         gridAdapter = object : RecyclerView.Adapter<RotateVH>() {
             override fun getItemCount(): Int = total
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RotateVH {
@@ -5053,63 +5324,31 @@ class PdfToolsActivity : AppCompatActivity() {
                 return holder
             }
             override fun onBindViewHolder(holder: RotateVH, position: Int) {
+                holder.page = position
+                thumbVisible.add(position)
                 holder.tvPage.text = "Page ${position + 1}"
                 val deg = pageRotations[position]
                 holder.badge.visibility = if (deg == 0) View.GONE else View.VISIBLE
                 if (deg != 0) holder.badge.text = "$deg°"
                 val shown = thumbShown[position]
-                if (shown != null) {
+                if (shown != null && thumbShownDeg[position] == deg) {
                     holder.iv.setImageBitmap(shown)
-                } else if (!thumbRendering.contains(position)) {
+                } else if (thumbBase[position] != null) {
+                    // Cached base, stale rotation (bulk rotate):
+                    // show what we have, fix async.
+                    holder.iv.setImageBitmap(shown ?: thumbBase[position])
+                    refreshShownThumb(position)
+                } else {
                     holder.iv.setImageBitmap(null)
-                    thumbRendering.add(position)
-                    // (L-3): capture the overlay instance at load start.
-                    val overlayAtStart = genericOverlay
-                    Thread {
-                        try {
-                            val bmp = PdfTools.renderPageThumb(input, position, 240)
-                            safeUi {
-                                thumbRendering.remove(position)
-                                if (bmp != null && genericOverlay != null && genericOverlay === overlayAtStart && thumbBase[position] == null) {
-                                    thumbBase[position] = bmp
-                                    genericOverlayBitmaps.add(bmp)
-                                    val deg = pageRotations[position]
-                                    if (deg == 0) {
-                                        thumbShown[position] = bmp
-                                        notifyItemChanged(position)
-                                    } else {
-                                        // (P-M6): rotate off the UI thread,
-                                        // with the same generation check as
-                                        // setPageRotation — a tap that lands
-                                        // while this rotates wins instead.
-                                        val gen = ++rotateGens[position]
-                                        Thread {
-                                            try {
-                                                val s = rotateThumb(bmp, deg)
-                                                safeUi {
-                                                    if (gen != rotateGens[position] || genericOverlay == null || thumbBase[position] !== bmp) {
-                                                        try { s.recycle() } catch (_: Throwable) { }
-                                                        return@safeUi
-                                                    }
-                                                    thumbShown[position] = s
-                                                    genericOverlayBitmaps.add(s)
-                                                    notifyItemChanged(position)
-                                                }
-                                            } catch (_: Throwable) { }
-                                        }.start()
-                                    }
-                                } else {
-                                    try { bmp?.recycle() } catch (_: Throwable) { }
-                                }
-                            }
-                        } catch (_: Throwable) {
-                            // Render failed — clear the flag so a
-                            // later bind retries instead of leaving
-                            // the page blank forever.
-                            safeUi { thumbRendering.remove(position) }
-                        }
-                    }.start()
+                    if (thumbRendering.add(position)) {
+                        rotateThumbQueue.enqueue(position)
+                    }
                 }
+            }
+            override fun onViewRecycled(holder: RotateVH) {
+                if (holder.page >= 0) thumbVisible.remove(holder.page)
+                holder.page = -1
+                super.onViewRecycled(holder)
             }
         }
         grid.adapter = gridAdapter
@@ -5763,8 +6002,49 @@ class PdfToolsActivity : AppCompatActivity() {
         root.addView(toolExplain("Tick the images you want, then save only those to Pictures/Femilaa."))
         val status = toolStatusLine("Extracting images…")
         root.addView(status)
-        data class ExtractedImage(val file: File, val bitmap: Bitmap, var selected: Boolean = true)
+        data class ExtractedImage(val file: File, var selected: Boolean = true)
         val extracted = mutableListOf<ExtractedImage>()
+        // v0.1.353 (big-PDF): lazy bounded thumbnails — the
+        // old code decoded EVERY extracted image before the
+        // grid appeared (390 bitmaps held at once).
+        val extractThumbCache = LinkedHashMap<Int, Bitmap>(16, 0.75f, true)
+        val extractVisible: MutableSet<Int> =
+            Collections.synchronizedSet(mutableSetOf<Int>())
+        val extractLoading = mutableSetOf<Int>()
+        var extractAdapterRef: RecyclerView.Adapter<*>? = null
+        val extractThumbQueue = ThumbQueue<Int>(
+            isWanted = { it in extractVisible },
+            render = { pos ->
+                extracted.getOrNull(pos)?.let { decodeSampledThumb(it.file) }
+            },
+            onDrop = { pos -> safeUi { extractLoading.remove(pos) } },
+            deliver = { pos, bmp ->
+                safeUi {
+                    extractLoading.remove(pos)
+                    if (bmp != null && genericOverlay != null) {
+                        if (extractThumbCache.containsKey(pos)) {
+                            try { bmp.recycle() } catch (_: Throwable) { }
+                        } else {
+                            extractThumbCache[pos] = bmp
+                            genericOverlayBitmaps.add(bmp)
+                            while (extractThumbCache.size > 60) {
+                                val eldest = extractThumbCache.keys
+                                    .firstOrNull { it !in extractVisible }
+                                    ?: break
+                                val old = extractThumbCache.remove(eldest)
+                                if (old != null) {
+                                    genericOverlayBitmaps.remove(old)
+                                    try { old.recycle() } catch (_: Throwable) { }
+                                }
+                            }
+                        }
+                        extractAdapterRef?.notifyItemChanged(pos)
+                    } else if (bmp != null) {
+                        try { bmp.recycle() } catch (_: Throwable) { }
+                    }
+                }
+            }
+        )
         // Save button, declared up front so its label can follow
         // the selection count ("Save 13 images" → "Save 5 images").
         var btnSave: TextView? = null
@@ -5810,10 +6090,16 @@ class PdfToolsActivity : AppCompatActivity() {
             }
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                 val item = extracted[position]
+                holder.itemView.tag = position
+                extractVisible.add(position)
                 val cell = holder.itemView as FrameLayout
                 val iv = cell.getChildAt(0) as ImageView
                 val badge = cell.getChildAt(1) as TextView
-                iv.setImageBitmap(item.bitmap)
+                val thumb = extractThumbCache[position]
+                iv.setImageBitmap(thumb)
+                if (thumb == null && extractLoading.add(position)) {
+                    extractThumbQueue.enqueue(position)
+                }
                 iv.alpha = if (item.selected) 1f else 0.45f
                 badge.visibility = if (item.selected) View.VISIBLE else View.GONE
                 cell.background = GradientDrawable().apply {
@@ -5828,6 +6114,10 @@ class PdfToolsActivity : AppCompatActivity() {
                     updateSaveButton()
                 }
             }
+            override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+                (holder.itemView.tag as? Int)?.let { extractVisible.remove(it) }
+                super.onViewRecycled(holder)
+            }
         }
         val grid = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(this@PdfToolsActivity, 3)
@@ -5837,6 +6127,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             ).apply { topMargin = dp(8) }
         }
+        extractAdapterRef = adapter
         grid.adapter = adapter
         root.addView(grid)
         // Bottom row: Back (with the leave dialog) + Save selected.
@@ -5912,47 +6203,27 @@ class PdfToolsActivity : AppCompatActivity() {
                 val outDir = File(hakunaaCacheDir(), "images_${System.currentTimeMillis()}").apply { mkdirs() }
                 // (P-M12): null = the PDF could not be read at all
                 // (corrupt/locked) — not "no images found".
-                val created = PdfTools.extractImages(input, outDir)
+                val created = PdfTools.extractImages(
+                    input, outDir, isCancelled = { !jobAlive(job) }
+                )
                     ?: run {
                         safeUi { if (jobAlive(job)) status.text = "Couldn't read this PDF" }
                         return@Thread
                     }
-                val items = mutableListOf<ExtractedImage>()
-                for (file in created) {
-                    try {
-                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
-                        val smaller = if (bounds.outWidth < bounds.outHeight) bounds.outWidth else bounds.outHeight
-                        val sample = (smaller / 240).coerceAtLeast(1)
-                        val bmpOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-                        val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath, bmpOpts)
-                        if (bmp != null) {
-                            items.add(ExtractedImage(file, bmp))
-                        }
-                    } catch (_: Throwable) { }
-                }
+                // v0.1.353: no decode-all here — thumbnails
+                // load lazily for visible cells only.
+                val items = created.map { ExtractedImage(it) }
                 safeUi {
                     if (!jobAlive(job)) return@safeUi
                     if (genericOverlay !== root) {
-                        // v0.1.260 (audit M-P3): the user already
-                        // left this screen (or opened another tool)
-                        // — move the extracted files to Cache now
-                        // instead of stranding them, and recycle
-                        // the thumbnails (dismiss already ran).
                         for (file in created) {
                             if (!publishedUris.containsKey(file)) {
                                 moveUnsavedToCache(file)
                             }
                         }
-                        for (item in items) {
-                            try { item.bitmap.recycle() } catch (_: Throwable) { }
-                        }
                         return@safeUi
                     }
-                    // Track the result files so dismiss moves any
-                    // UNSAVED one to Cache (global rule).
                     genericImageResultFiles = created
-                    for (item in items) genericOverlayBitmaps.add(item.bitmap)
                     extracted.addAll(items)
                     adapter.notifyDataSetChanged()
                     updateSaveButton()
@@ -6030,7 +6301,23 @@ class PdfToolsActivity : AppCompatActivity() {
             Thread {
                 try {
                     val outDir = File(hakunaaCacheDir(), "jpg_${System.currentTimeMillis()}").apply { mkdirs() }
-                    val created = PdfTools.pdfToJpg(input, outDir, dpi)
+                    // v0.1.353: real page progress in the
+                    // status line + stops when the user leaves
+                    // (390 pages no longer run silent/blind).
+                    val created = PdfTools.pdfToJpg(
+                        input, outDir, dpi,
+                        onProgress = { page, totalPages ->
+                            if (page % 5 == 0 || page == totalPages) {
+                                safeUi {
+                                    if (jobAlive(job)) {
+                                        status.text =
+                                            "Converting page $page of $totalPages…"
+                                    }
+                                }
+                            }
+                        },
+                        isCancelled = { !jobAlive(job) }
+                    )
                     safeUi {
                         jpgConvertRunning = false
                         if (!jobAlive(job) || genericOverlay == null) return@safeUi
@@ -6072,8 +6359,48 @@ class PdfToolsActivity : AppCompatActivity() {
         root.addView(toolExplain("Tick the images you want, then save only those to Pictures/Femilaa."))
         val status = toolStatusLine("${files.size} image(s) — all selected")
         root.addView(status)
-        data class JpgImage(val file: File, val bitmap: Bitmap, var selected: Boolean = true)
-        val images = mutableListOf<JpgImage>()
+        data class JpgImage(val file: File, var selected: Boolean = true)
+        // v0.1.353 (big-PDF): lazy bounded thumbnails (was:
+        // decode all 390 pages before the grid appeared).
+        val images = files.map { JpgImage(it) }.toMutableList()
+        val jpgThumbCache = LinkedHashMap<Int, Bitmap>(16, 0.75f, true)
+        val jpgVisible: MutableSet<Int> =
+            Collections.synchronizedSet(mutableSetOf<Int>())
+        val jpgLoading = mutableSetOf<Int>()
+        var jpgAdapterRef: RecyclerView.Adapter<*>? = null
+        val jpgThumbQueue = ThumbQueue<Int>(
+            isWanted = { it in jpgVisible },
+            render = { pos ->
+                images.getOrNull(pos)?.let { decodeSampledThumb(it.file) }
+            },
+            onDrop = { pos -> safeUi { jpgLoading.remove(pos) } },
+            deliver = { pos, bmp ->
+                safeUi {
+                    jpgLoading.remove(pos)
+                    if (bmp != null && genericOverlay != null) {
+                        if (jpgThumbCache.containsKey(pos)) {
+                            try { bmp.recycle() } catch (_: Throwable) { }
+                        } else {
+                            jpgThumbCache[pos] = bmp
+                            genericOverlayBitmaps.add(bmp)
+                            while (jpgThumbCache.size > 60) {
+                                val eldest = jpgThumbCache.keys
+                                    .firstOrNull { it !in jpgVisible }
+                                    ?: break
+                                val old = jpgThumbCache.remove(eldest)
+                                if (old != null) {
+                                    genericOverlayBitmaps.remove(old)
+                                    try { old.recycle() } catch (_: Throwable) { }
+                                }
+                            }
+                        }
+                        jpgAdapterRef?.notifyItemChanged(pos)
+                    } else if (bmp != null) {
+                        try { bmp.recycle() } catch (_: Throwable) { }
+                    }
+                }
+            }
+        )
         var btnSaveSelected: TextView? = null
         fun updateSaveButton() {
             val n = images.count { it.selected }
@@ -6164,10 +6491,16 @@ class PdfToolsActivity : AppCompatActivity() {
             }
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                 val item = images[position]
+                holder.itemView.tag = position
+                jpgVisible.add(position)
                 val cell = holder.itemView as FrameLayout
                 val iv = cell.getChildAt(0) as ImageView
                 val badge = cell.getChildAt(1) as TextView
-                iv.setImageBitmap(item.bitmap)
+                val thumb = jpgThumbCache[position]
+                iv.setImageBitmap(thumb)
+                if (thumb == null && jpgLoading.add(position)) {
+                    jpgThumbQueue.enqueue(position)
+                }
                 iv.alpha = if (item.selected) 1f else 0.45f
                 badge.visibility = if (item.selected) View.VISIBLE else View.GONE
                 cell.background = GradientDrawable().apply {
@@ -6182,6 +6515,10 @@ class PdfToolsActivity : AppCompatActivity() {
                     updateSaveButton()
                 }
             }
+            override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+                (holder.itemView.tag as? Int)?.let { jpgVisible.remove(it) }
+                super.onViewRecycled(holder)
+            }
         }
         val grid = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(this@PdfToolsActivity, 3)
@@ -6191,6 +6528,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             ).apply { topMargin = dp(8) }
         }
+        jpgAdapterRef = adapter
         grid.adapter = adapter
         root.addView(grid)
         btnSaveSelected = popupPillButton("Save Selected", true) {
@@ -6227,69 +6565,11 @@ class PdfToolsActivity : AppCompatActivity() {
         bottomRow.addView(btnBack)
         bottomRow.addView(btnDone)
         root.addView(bottomRow)
-        // Decode the converted pages into thumbnails (sampled).
-        // (P-H7): bitmaps are added to genericOverlayBitmaps on
-        // the UI thread, inside safeUi — the old code added them
-        // on this worker thread while dismissGenericOverlay
-        // iterated the same list on the UI thread.
-        val job = startPdfJob()
-        // (L-9): declared outside the try so the catch below can
-        // recycle pages decoded before an exception, too.
-        val items = mutableListOf<JpgImage>()
-        Thread {
-            try {
-                for (file in files) {
-                    if (!jobAlive(job)) {
-                        // (L-9): cancelled mid-loop (Back path) —
-                        // recycle the pages already decoded instead
-                        // of dropping them unrecycled.
-                        for (item in items) {
-                            try { item.bitmap.recycle() } catch (_: Throwable) { }
-                        }
-                        return@Thread
-                    }
-                    try {
-                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
-                        val smaller = if (bounds.outWidth < bounds.outHeight) bounds.outWidth else bounds.outHeight
-                        val sample = (smaller / 240).coerceAtLeast(1)
-                        val bmpOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-                        val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath, bmpOpts)
-                        if (bmp != null) {
-                            items.add(JpgImage(file, bmp))
-                        }
-                    } catch (_: Throwable) { }
-                }
-                safeUi {
-                    if (!jobAlive(job) || genericOverlay == null) {
-                        // (P-M14): the screen is gone — recycle the
-                        // decoded bitmaps instead of leaking them.
-                        for (item in items) {
-                            try { item.bitmap.recycle() } catch (_: Throwable) { }
-                        }
-                        return@safeUi
-                    }
-                    for (item in items) genericOverlayBitmaps.add(item.bitmap)
-                    images.addAll(items)
-                    adapter.notifyDataSetChanged()
-                    updateSaveButton()
-                    status.text = if (images.isEmpty()) {
-                        "No images could be read — try again"
-                    } else {
-                        "${images.size} image(s) — tick the ones to save"
-                    }
-                }
-            } catch (_: Throwable) {
-                // (L-9): recycle pages decoded before the failure.
-                for (item in items) {
-                    try { item.bitmap.recycle() } catch (_: Throwable) { }
-                }
-                safeUi { if (jobAlive(job)) status.text = "PDF to JPG failed — check the file and try again" }
-            }
-        }.start()
+        // v0.1.353: thumbnails decode lazily for visible
+        // cells only (jpgThumbQueue above); the grid, counts
+        // and Save buttons are ready immediately.
+        updateSaveButton()
     }
-
-
 
     private fun protectUnlockPdf() {
         // C-1: allowLocked — a locked file IS this tool's input.
@@ -7011,7 +7291,17 @@ class PdfToolsActivity : AppCompatActivity() {
             Thread {
                 try {
                     val out = File(hakunaaCacheDir(), "femilaa_organized_${System.currentTimeMillis()}.pdf")
-                    val ok = PdfTools.rebuildPages(items, out)
+                    val ok = PdfTools.rebuildPages(
+                        items.toList(), out,
+                        onProgress = { page, totalPages ->
+                            safeUi {
+                                if (jobAlive(job)) {
+                                    status.text =
+                                        "Building organized PDF… page $page of $totalPages"
+                                }
+                            }
+                        }
+                    )
                     val pageCount = items.size
                     safeUi {
                         organizeRunning = false
@@ -9225,14 +9515,53 @@ private fun deletePagesPdf() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
+        // v0.1.353 (approved v12): title + circle X share the
+        // top row/centre line in the RESULT state. In the
+        // Enter state the X is GONE and the title stays
+        // centred exactly as before (Enter is SUPER — do not
+        // change it).
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
         val title = TextView(this).apply {
             text = "Custom size"
             textSize = 18f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(getColor(R.color.femilaa_text))
             gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
         }
-        card.addView(title)
+        smartCustomTitle = title
+        titleRow.addView(title)
+        val closeX = TextView(this).apply {
+            text = "✕"
+            textSize = 14f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(getColor(R.color.femilaa_text_secondary))
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(AppTheme.pick(
+                    Color.parseColor("#EEF2F5"),
+                    Color.parseColor("#252D36")
+                ))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            setOnClickListener { dialog.dismiss() }
+        }
+        smartCustomCloseX = closeX
+        titleRow.addView(closeX)
+        card.addView(titleRow)
         val hintText = TextView(this).apply {
             text = "Type a target size — Smart finds the best quality that fits in it."
             textSize = 13f
@@ -9243,6 +9572,7 @@ private fun deletePagesPdf() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
+        smartCustomHint = hintText
         card.addView(hintText)
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -9301,44 +9631,197 @@ private fun deletePagesPdf() {
             ).apply { topMargin = dp(12) }
         }
         card.addView(tvSmartCustomResult)
-        // v0.1.151, Fix #3: the result lives IN THIS POPUP.
+        // v0.1.353 (approved v12 result popup): "Your PDF is
+        // ready" + Target pill, ORIGINAL -> RESULT size card,
+        // "% smaller" + "Ready to save", View + Save. NO
+        // input, NO KB/MB pills, NO progress bar, NO heart in
+        // the result state. Existing Femilaa PDF colours only
+        // (white/#171C22 card via AppTheme.bg, pdfPill blue).
         customResultBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(14) }
         }
-        tvCustomResultSize = TextView(this).apply {
-            textSize = 14f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.femilaa_text))
-            gravity = Gravity.CENTER
+        val readyRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        customResultBox?.addView(tvCustomResultSize)
+        readyRow.addView(TextView(this).apply {
+            text = "Your PDF is ready"
+            textSize = 14f
+            setTextColor(getColor(R.color.femilaa_text_secondary))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        tvCustomTargetPill = TextView(this).apply {
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(pdfPillTextColor())
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(AppTheme.pick(
+                    Color.parseColor("#E3F2FD"),
+                    Color.parseColor("#16283F")
+                ))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        readyRow.addView(tvCustomTargetPill)
+        customResultBox?.addView(readyRow)
+        val sizeCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(AppTheme.pick(
+                    Color.parseColor("#EFF4F9"),
+                    Color.parseColor("#0F141A")
+                ))
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        fun sizeLabel(text: String, color: Int, gravity: Int): TextView {
+            return TextView(this).apply {
+                this.text = text
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(color)
+                this.gravity = gravity
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+            }
+        }
+        val labelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        labelRow.addView(sizeLabel(
+            "ORIGINAL",
+            getColor(R.color.femilaa_text_secondary), Gravity.START
+        ))
+        labelRow.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.6f
+            )
+        })
+        labelRow.addView(sizeLabel(
+            "RESULT", pdfPillTextColor(), Gravity.END
+        ))
+        sizeCard.addView(labelRow)
+        val valueRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        tvCustomOriginalSize = TextView(this).apply {
+            textSize = 20f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.femilaa_text_secondary))
+            gravity = Gravity.START
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        valueRow.addView(tvCustomOriginalSize)
+        valueRow.addView(TextView(this).apply {
+            text = "⟶"
+            textSize = 20f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(pdfPillTextColor())
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.6f
+            )
+        })
+        tvCustomResultSize = TextView(this).apply {
+            textSize = 20f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.femilaa_text))
+            gravity = Gravity.END
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        valueRow.addView(tvCustomResultSize)
+        sizeCard.addView(valueRow)
+        customResultBox?.addView(sizeCard)
+        val smallerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        tvCustomSmaller = TextView(this).apply {
+            textSize = 14f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(AppTheme.pick(
+                Color.parseColor("#2E9E4F"),
+                Color.parseColor("#3FB968")
+            ))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        smallerRow.addView(tvCustomSmaller)
+        tvCustomReadyLine = TextView(this).apply {
+            text = "Ready to save"
+            textSize = 13f
+            setTextColor(getColor(R.color.femilaa_text_secondary))
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        smallerRow.addView(tvCustomReadyLine)
+        customResultBox?.addView(smallerRow)
         val customBtnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(14) }
         }
         val btnView = popupPillButton("View", false) {
             smartCustomFile?.let { viewPdf(it) }
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
                 marginEnd = dp(8)
             }
         }
         val btnSaveCustom = popupPillButton("Save", true) {
             saveSmartCustomFile()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
                 marginStart = dp(8)
             }
         }
@@ -9394,6 +9877,13 @@ private fun deletePagesPdf() {
             smartCustomInputRow = null
             smartCustomUnitPills = emptyList()
             smartCustomActionRow = null
+            smartCustomTitle = null
+            smartCustomCloseX = null
+            smartCustomHint = null
+            tvCustomTargetPill = null
+            tvCustomOriginalSize = null
+            tvCustomSmaller = null
+            tvCustomReadyLine = null
         }
         dialog.show()
     }
@@ -9457,8 +9947,8 @@ private fun deletePagesPdf() {
     }
 
     private fun runSmartCustomSize() {
-        // v0.1.352: one Custom run only — a second Compress tap
-        // while one is running never starts another encode.
+        // One Custom run only — a second Compress tap while
+        // one is running never starts another run.
         if (smartCustomRunning) {
             toast("Please wait — still computing")
             return
@@ -9529,8 +10019,9 @@ private fun deletePagesPdf() {
                     safeUi { smartCustomRunning = false }
                     return@Thread
                 }
-                // v0.1.352: SINGLE encode pass, one output,
-                // progress is that pass's real page progress.
+                // v0.1.353: bounded target-reach encodes
+                // (max 4, monotonic progress — see PdfTools).
+                // Progress card itself is unchanged (SUPER).
                 val result = PdfTools.compressSmartToTarget(
                     input, hakunaaCacheDir(), targetBytes,
                     onProgress = { page, totalPages, percent ->
@@ -9584,34 +10075,43 @@ private fun deletePagesPdf() {
                     // UI writes only into the popup this run
                     // started in — a reopened popup stays fresh.
                     if (smartCustomDialog !== dialogAtStart) return@Runnable
-                    val sizeText = "${FileUtils.formatSize(result.size)} • saved ${smartSavedText(result.size)}"
-                    if (result.reached) {
-                        tvSmartCustomResult?.text = "Done — fits in $value $unitLabel"
-                    } else {
-                        tvSmartCustomResult?.text = "Could not reach $value $unitLabel — result is ${FileUtils.formatSize(result.size)}"
-                    }
-                    // v0.1.151, Fix #3: the result is shown IN THIS
-                    // POPUP (View + Save here). It is NOT added to
-                    // the 5 levels list below.
-                    tvCustomResultSize?.text = sizeText
-                    customResultBox?.visibility = View.VISIBLE
-                    // User 2026-12-07: once the result is in, ONLY
-                    // View + Save stay — Close and Compress are
-                    // unwanted in the result state (four buttons
-                    // showed before). Leaving without saving is
-                    // still system Back / tap outside (the dialog
-                    // is cancelable). The target input is disabled
-                    // too: editing it with no Compress button to
-                    // re-run would be incoherent — reopen Custom
-                    // size to try another target.
+                    // v0.1.353 (approved v12): result state —
+                    // title left + circle X on the same top
+                    // row, hint/input/KB-MB/action rows GONE
+                    // (no Enter option in the result popup),
+                    // target pill + original/result sizes +
+                    // actual % smaller. Honest floor case:
+                    // same layout, right line reads "Smallest
+                    // possible" instead of "Ready to save".
+                    smartCustomTitle?.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    smartCustomCloseX?.visibility = View.VISIBLE
+                    smartCustomHint?.visibility = View.GONE
+                    tvSmartCustomResult?.visibility = View.GONE
+                    smartCustomInputRow?.visibility = View.GONE
                     smartCustomActionRow?.visibility = View.GONE
-                    etSmartCustomKb?.isEnabled = false
                     etSmartCustomKb?.clearFocus()
-                    for (pill in smartCustomUnitPills) {
-                        pill.isEnabled = false
-                        pill.isClickable = false
+                    tvCustomTargetPill?.text = "Target : $value $unitLabel"
+                    tvCustomOriginalSize?.text =
+                        FileUtils.formatSize(smartOriginalSize)
+                    tvCustomResultSize?.text =
+                        FileUtils.formatSize(result.size)
+                    val smallerPct = if (smartOriginalSize > 0) {
+                        Math.round(
+                            (1.0 - result.size.toDouble() /
+                                smartOriginalSize.toDouble()) * 100.0
+                        ).toInt()
+                    } else 0
+                    tvCustomSmaller?.text = if (smallerPct <= 0) {
+                        "<1% smaller"
+                    } else {
+                        "$smallerPct% smaller"
                     }
-                    smartCustomInputRow?.alpha = 0.55f
+                    tvCustomReadyLine?.text = if (result.reached) {
+                        "Ready to save"
+                    } else {
+                        "Smallest possible"
+                    }
+                    customResultBox?.visibility = View.VISIBLE
                     }
                     if (cardShown) {
                         android.os.Handler(
@@ -9712,6 +10212,13 @@ private fun deletePagesPdf() {
         smartCustomInputRow = null
         smartCustomUnitPills = emptyList()
         smartCustomActionRow = null
+        smartCustomTitle = null
+        smartCustomCloseX = null
+        smartCustomHint = null
+        tvCustomTargetPill = null
+        tvCustomOriginalSize = null
+        tvCustomSmaller = null
+        tvCustomReadyLine = null
         smartInput = null
     }
 
@@ -10203,6 +10710,117 @@ private fun deletePagesPdf() {
                 }
             }.start()
         }
+        // v0.1.353 (big-PDF lag fix): Sign used to (a) render
+        // ALL 390 strip thumbnails up front, adding a view +
+        // repainting the whole strip per page on the UI thread
+        // (O(n^2)) and keeping every bitmap, and (b) fully
+        // re-parse the PDF twice per page turn (pageInfo +
+        // render), competing with the strip thread — the
+        // preview and next-page felt dead. Now one parsed
+        // document (ThumbSession) + one worker queue: current
+        // page first (priority), neighbours prefetched, strip
+        // thumbs only for visible cells, both caches bounded,
+        // stale requests dropped.
+        val signSession = registerThumbSession()
+        data class SignReq(val page: Int, val main: Boolean)
+        val signPageCache = LinkedHashMap<Int, Bitmap>(16, 0.75f, true)
+        val signStripCache = LinkedHashMap<Int, Bitmap>(16, 0.75f, true)
+        val signVisibleStrip: MutableSet<Int> =
+            Collections.synchronizedSet(mutableSetOf<Int>())
+        val signLoadingMain = mutableSetOf<Int>()
+        val signLoadingStrip = mutableSetOf<Int>()
+        var signStripAdapter: RecyclerView.Adapter<*>? = null
+        var signLoadGen = 0
+        lateinit var signQueue: ThumbQueue<SignReq>
+        signQueue = ThumbQueue<SignReq>(
+            isWanted = { req ->
+                if (req.main) {
+                    kotlin.math.abs(req.page - signPageIndex) <= 1
+                } else {
+                    req.page in signVisibleStrip
+                }
+            },
+            isPriority = { it.main && it.page == signPageIndex },
+            render = { req ->
+                signSession.render(
+                    input, req.page, if (req.main) 720 else 160
+                )
+            },
+            onDrop = { req ->
+                safeUi {
+                    if (req.main) signLoadingMain.remove(req.page)
+                    else signLoadingStrip.remove(req.page)
+                }
+            },
+            deliver = { req, bmp ->
+                safeUi {
+                    if (req.main) signLoadingMain.remove(req.page)
+                    else signLoadingStrip.remove(req.page)
+                    if (bmp == null) return@safeUi
+                    if (genericOverlay == null || signSession.isClosed()) {
+                        try { bmp.recycle() } catch (_: Throwable) { }
+                        return@safeUi
+                    }
+                    if (req.main) {
+                        val existing = signPageCache[req.page]
+                        if (existing != null) {
+                            try { bmp.recycle() } catch (_: Throwable) { }
+                        } else {
+                            signPageCache[req.page] = bmp
+                            genericOverlayBitmaps.add(bmp)
+                            while (signPageCache.size > 5) {
+                                val eldest = signPageCache.keys
+                                    .firstOrNull { it != signPageIndex }
+                                    ?: break
+                                val old = signPageCache.remove(eldest)
+                                if (old != null) {
+                                    genericOverlayBitmaps.remove(old)
+                                    try { old.recycle() } catch (_: Throwable) { }
+                                }
+                            }
+                        }
+                        if (req.page == signPageIndex) {
+                            val shown = signPageCache[req.page]
+                            if (shown != null) {
+                                signPageBitmap = shown
+                                pageIv.setImageBitmap(shown)
+                                refreshSignOverlays()
+                            }
+                            // Prefetch neighbours (bounded cache
+                            // above) so next/prev is instant.
+                            for (near in listOf(req.page - 1, req.page + 1)) {
+                                if (near in 0 until total &&
+                                    !signPageCache.containsKey(near) &&
+                                    signLoadingMain.add(near)
+                                ) {
+                                    signQueue.enqueue(SignReq(near, true))
+                                }
+                            }
+                        }
+                    } else {
+                        val existing = signStripCache[req.page]
+                        if (existing != null) {
+                            try { bmp.recycle() } catch (_: Throwable) { }
+                        } else {
+                            signStripCache[req.page] = bmp
+                            genericOverlayBitmaps.add(bmp)
+                            while (signStripCache.size > 48) {
+                                val eldest = signStripCache.keys
+                                    .firstOrNull { it !in signVisibleStrip }
+                                    ?: break
+                                val old = signStripCache.remove(eldest)
+                                if (old != null) {
+                                    genericOverlayBitmaps.remove(old)
+                                    try { old.recycle() } catch (_: Throwable) { }
+                                }
+                            }
+                        }
+                        signStripAdapter?.notifyItemChanged(req.page)
+                    }
+                }
+            }
+        )
+
         /** Apply a page's geometry once its size is known —
          *  frame size, stage layout, overlays, page render. */
         fun applyPageGeometry(index: Int, info: Triple<Int, Float, Float>) {
@@ -10211,7 +10829,12 @@ private fun deletePagesPdf() {
             // stale geometry (and the old page image) showing when
             // a page would not open, and a later signature would
             // stamp with the wrong page's dimensions.
+            val prevSignPage = signPageIndex
             signPageIndex = index
+            if (prevSignPage != index) {
+                signStripAdapter?.notifyItemChanged(prevSignPage)
+                signStripAdapter?.notifyItemChanged(index)
+            }
             // Switching pages selects the first signature on that
             // page (or none) — signatures on other pages stay put.
             selectedSig = placedSigs.firstOrNull { it.page == index }
@@ -10232,44 +10855,48 @@ private fun deletePagesPdf() {
             }
             pageFrame.requestLayout()
             refreshSignOverlays()
-            // (L-3): capture the overlay instance at load start,
-            // and the page — a render for a departed screen, or
-            // for a page the user already left, must not attach.
-            val overlayAtStart = genericOverlay
-            Thread {
-                try {
-                    val bmp = PdfTools.renderPageThumb(input, index, 720)
-                    safeUi {
-                        if (bmp != null && genericOverlay != null && genericOverlay === overlayAtStart && signPageIndex == index) {
-                            signPageBitmap?.recycle()
-                            signPageBitmap = bmp
-                            genericOverlayBitmaps.add(bmp)
-                            pageIv.setImageBitmap(bmp)
-                            refreshSignOverlays()
-                        } else if (bmp != null) {
-                            // (P-M14): the screen is gone — recycle
-                            // the dropped render instead of leaking it.
-                            try { bmp.recycle() } catch (_: Throwable) { }
-                        }
+            // v0.1.353: cached page shows instantly; otherwise
+            // queue it (priority) on the single worker — no
+            // per-turn full parse, no competing strip thread.
+            val cachedPage = signPageCache[index]
+            if (cachedPage != null) {
+                signPageBitmap = cachedPage
+                pageIv.setImageBitmap(cachedPage)
+                refreshSignOverlays()
+                for (near in listOf(index - 1, index + 1)) {
+                    if (near in 0 until total &&
+                        !signPageCache.containsKey(near) &&
+                        signLoadingMain.add(near)
+                    ) {
+                        signQueue.enqueue(SignReq(near, true))
                     }
-                } catch (_: Throwable) { }
-            }.start()
+                }
+            } else if (signLoadingMain.add(index)) {
+                signQueue.enqueue(SignReq(index, true))
+            }
         }
 
         fun loadPage(index: Int) {
             // (P-H2): page 0's size is already known from the
             // caller (signPdf loaded pageInfo at pick time) — no
             // document load on the UI thread at all. Any other
-            // page loads pageInfo on a worker thread, and the
-            // geometry is only applied after it opens (M-P7).
+            // page reads its size from the session's already-
+            // parsed document on a worker thread (v0.1.353: no
+            // fresh full parse per turn), and the geometry is
+            // only applied after it opens (M-P7). Rapid taps:
+            // only the latest request applies.
+            val gen = ++signLoadGen
             if (index == 0 && firstPageW > 0f && firstPageH > 0f) {
                 applyPageGeometry(0, Triple(total, firstPageW, firstPageH))
                 return
             }
             Thread {
-                val info = PdfTools.pageInfo(input, index) ?: return@Thread
+                val info = signSession.pageInfo(input, index)
+                    ?: return@Thread
                 safeUi {
-                    if (genericOverlay == null) return@safeUi
+                    if (genericOverlay == null || gen != signLoadGen) {
+                        return@safeUi
+                    }
                     applyPageGeometry(index, info)
                 }
             }.start()
@@ -10324,71 +10951,73 @@ private fun deletePagesPdf() {
         root.addView(sbSize)
 
         // Page thumbnail strip (multi-page PDFs).
-        val strip = HorizontalScrollView(this).apply {
+        // v0.1.353 (big-PDF lag fix): a lazy horizontal
+        // RecyclerView with the SAME cell size/look as the old
+        // HorizontalScrollView strip — only visible cells
+        // exist and only their thumbnails render (bounded
+        // cache), instead of 390 views + 390 bitmaps built
+        // one-by-one on the UI thread.
+        val strip = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(
+                this@PdfToolsActivity, LinearLayoutManager.HORIZONTAL, false
+            )
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(76)
             ).apply { topMargin = dp(8) }
             isHorizontalScrollBarEnabled = false
         }
-        val stripRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        strip.addView(stripRow)
         root.addView(strip)
-        val stripViews = mutableListOf<ImageView>()
-        fun paintStrip() {
-            for (i in stripViews.indices) {
-                stripViews[i].background = GradientDrawable().apply {
+        class SignStripVH(val iv: ImageView) : RecyclerView.ViewHolder(iv) {
+            var page: Int = -1
+        }
+        signStripAdapter = object : RecyclerView.Adapter<SignStripVH>() {
+            override fun getItemCount(): Int = total
+            override fun onCreateViewHolder(
+                parent: ViewGroup, viewType: Int
+            ): SignStripVH {
+                val iv = ImageView(parent.context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = RecyclerView.LayoutParams(dp(56), dp(72)).apply {
+                        marginEnd = dp(8)
+                    }
+                    setPadding(dp(2), dp(2), dp(2), dp(2))
+                }
+                val holder = SignStripVH(iv)
+                iv.setOnClickListener {
+                    val pos = holder.bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) loadPage(pos)
+                }
+                return holder
+            }
+            override fun onBindViewHolder(holder: SignStripVH, position: Int) {
+                holder.page = position
+                signVisibleStrip.add(position)
+                holder.iv.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 8f * resources.displayMetrics.density
                     setColor(AppTheme.bg(Color.parseColor("#F1F3F4")))
-                    if (i == signPageIndex) {
+                    if (position == signPageIndex) {
                         setStroke(dp(2), getColor(R.color.femilaa_blue))
                     }
                 }
-            }
-        }
-        Thread {
-            try {
-                // v0.1.260 (audit M-P6): the strip used to stop at
-                // 50 pages, so pages 51+ could never be signed.
-                // Render every page (one background thread, in
-                // order) and stop early once the screen is gone.
-                // (P-M2): one document load for the whole strip —
-                // the old code called renderPageThumb per page, and
-                // each call is a full PDDocument.load (a 50-page
-                // PDF was 50+ full parses).
-                PdfTools.renderPageThumbs(input, 160, { genericOverlay == null }) { i, bmp ->
-                    safeUi {
-                        if (genericOverlay == null) {
-                            // (P-M14): the screen is gone — recycle
-                            // the dropped thumb instead of leaking it.
-                            try { bmp?.recycle() } catch (_: Throwable) { }
-                            return@safeUi
-                        }
-                        val iv = ImageView(this@PdfToolsActivity).apply {
-                            scaleType = ImageView.ScaleType.FIT_CENTER
-                            layoutParams = LinearLayout.LayoutParams(dp(56), dp(72)).apply {
-                                marginEnd = dp(8)
-                            }
-                            setPadding(dp(2), dp(2), dp(2), dp(2))
-                        }
-                        if (bmp != null) {
-                            genericOverlayBitmaps.add(bmp)
-                            iv.setImageBitmap(bmp)
-                        }
-                        val index = stripViews.size
-                        iv.setOnClickListener {
-                            loadPage(index)
-                            paintStrip()
-                        }
-                        stripViews.add(iv)
-                        stripRow.addView(iv)
-                        paintStrip()
+                val bmp = signStripCache[position]
+                if (bmp != null) {
+                    holder.iv.setImageBitmap(bmp)
+                } else {
+                    holder.iv.setImageBitmap(null)
+                    if (signLoadingStrip.add(position)) {
+                        signQueue.enqueue(SignReq(position, false))
                     }
                 }
-            } catch (_: Throwable) { }
-        }.start()
+            }
+            override fun onViewRecycled(holder: SignStripVH) {
+                if (holder.page >= 0) signVisibleStrip.remove(holder.page)
+                holder.page = -1
+                super.onViewRecycled(holder)
+            }
+        }
+        strip.adapter = signStripAdapter
 
         // v0.1.193: Done button — confirms the placed signature(s)
         // and opens the preview/result screen. Hidden until a
