@@ -1397,7 +1397,8 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         // v0.1.356: storage check before any work.
         try {
             val free = cacheDir.usableSpace
-            if (free in 1 until 20L * 1024 * 1024) {
+            // v0.1.358 (M9): free==0 must fail early too.
+            if (free < 32L * 1024 * 1024) {
                 optimizeFailed("Not enough storage — free some space and try again.")
                 return
             }

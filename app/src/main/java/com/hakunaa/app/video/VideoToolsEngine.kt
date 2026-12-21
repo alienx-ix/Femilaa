@@ -278,7 +278,18 @@ object VideoToolsEngine {
         try {
             val outParent = java.io.File(argv.last()).parentFile
             val free = outParent?.usableSpace ?: Long.MAX_VALUE
-            if (free in 1 until 20L * 1024 * 1024) {
+            // v0.1.358 (M9): free==0 (full disk) used to pass;
+            // big jobs also need headroom beyond 20 MB.
+            val inputBytes = try {
+                java.io.File(inputPath).length()
+            } catch (_: Throwable) { 0L }
+            val needBytes = maxOf(
+                20L * 1024 * 1024,
+                minOf(inputBytes / 2, 256L * 1024 * 1024)
+            )
+            if (outParent != null && outParent.exists() &&
+                free < needBytes
+            ) {
                 onDone(false, "Not enough storage — free some space and try again")
                 return
             }

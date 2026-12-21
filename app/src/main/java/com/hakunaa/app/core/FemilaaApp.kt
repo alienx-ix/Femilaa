@@ -84,6 +84,13 @@ class FemilaaApp : Application() {
                 }
                 try {
                     writeCrashLog(app, thread, error, detail)
+                    // v0.1.358 (L6): pending marker — if the
+                    // system blocks starting the crash screen
+                    // from background, Main shows it on next
+                    // launch instead of it never appearing.
+                    val pending = File(app.filesDir, "crash/pending.txt")
+                    pending.parentFile?.mkdirs()
+                    pending.writeText(detail.take(4000))
                 } catch (_: Throwable) {
                     // Logging must never make a crash worse.
                 }
@@ -96,6 +103,11 @@ class FemilaaApp : Application() {
                         putExtra(CrashReportActivity.EXTRA_DETAIL, detail.take(4000))
                     }
                     app.startActivity(show)
+                    // v0.1.358 (L6): give AMS a moment to
+                    // start the crash screen before killing
+                    // this process (immediate kill could
+                    // cancel the start).
+                    try { Thread.sleep(350) } catch (_: Throwable) { }
                     android.os.Process.killProcess(android.os.Process.myPid())
                     return@setDefaultUncaughtExceptionHandler
                 } catch (_: Throwable) {

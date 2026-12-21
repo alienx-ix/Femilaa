@@ -26,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
+import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
 import com.hakunaa.app.core.StatusBar
@@ -821,6 +822,10 @@ class GovtFormActivity : AppCompatActivity() {
     }
 
     private fun clearResult() {
+        // v0.1.358 (M10): drop in-use protection.
+        resultFile?.let {
+            try { CacheManager.unmarkInUse(it) } catch (_: Throwable) { }
+        }
         resultFile = null
         resultSaved = false
         // v0.1.356 (H5): free the old result preview.
@@ -888,7 +893,7 @@ class GovtFormActivity : AppCompatActivity() {
         val req = GovtFormEngine.Requirement(
             mode, w, h, minKb, maxKb, format,
             c.left, c.top, c.right, c.bottom, hasCrop = true,
-            cleanWhite = cleanWhite
+            cleanWhite = cleanWhite, dpi = dpi()
         )
         busy = true
         val progress = showProgress()
@@ -959,7 +964,15 @@ class GovtFormActivity : AppCompatActivity() {
     private fun showResult(
         file: File, result: GovtFormEngine.Result, thumb: Bitmap?
     ) {
+        // v0.1.358 (M10): unsaved Govt result must not be
+        // cache-cleared before Save.
+        resultFile?.let {
+            if (it != file) {
+                try { CacheManager.unmarkInUse(it) } catch (_: Throwable) { }
+            }
+        }
         resultFile = file
+        try { CacheManager.markInUse(file) } catch (_: Throwable) { }
         resultSaved = false
         // v0.1.356 (H5): thumb arrives decoded (capped, off
         // the UI thread); swap it in and free the previous
@@ -1149,6 +1162,9 @@ class GovtFormActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        resultFile?.let {
+            try { CacheManager.unmarkInUse(it) } catch (_: Throwable) { }
+        }
         pickGeneration++
         loadingPick = false
         hidePickProgress()

@@ -210,11 +210,11 @@ class ImageToolActivity : AppCompatActivity() {
                 }
                 // v0.1.356: animated GIF warning — tools use
                 // the first frame only, never silently.
-                if (ImageCompressor.isAnimatedGif(file)) {
+                if (ImageCompressor.isAnimatedImage(file)) {
                     runOnUiThread {
                         Toast.makeText(
                             this,
-                            "Animated GIF: tools use the first frame only",
+                            "Animated image: tools use the first frame only",
                             Toast.LENGTH_LONG
                         ).show()
                     }

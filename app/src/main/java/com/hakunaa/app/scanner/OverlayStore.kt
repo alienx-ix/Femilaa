@@ -1,5 +1,8 @@
 package com.hakunaa.app.scanner
 
+import com.hakunaa.app.core.CacheManager
+import java.io.File
+
 /**
  * The overlays (drawing, signature, text) for a scanned page,
  * kept across Enhance sessions (v0.1.84).
@@ -45,14 +48,29 @@ object OverlayStore {
     fun get(rawPath: String): OverlayData? = store[rawPath]
 
     fun put(rawPath: String, data: OverlayData) {
+        // v0.1.358 (M14): signature/text overlay files are
+        // cache files — protect them from expiry while the
+        // draft references them.
+        val old = store[rawPath]
+        if (old != null && old !== data) unprotect(old)
         store[rawPath] = data
+        for (path in data.signatureFiles + data.textFiles) {
+            try { CacheManager.markInUse(File(path)) } catch (_: Throwable) { }
+        }
+    }
+
+    private fun unprotect(data: OverlayData) {
+        for (path in data.signatureFiles + data.textFiles) {
+            try { CacheManager.unmarkInUse(File(path)) } catch (_: Throwable) { }
+        }
     }
 
     fun remove(rawPath: String) {
-        store.remove(rawPath)
+        store.remove(rawPath)?.let { unprotect(it) }
     }
 
     fun clear() {
+        for (data in store.values) unprotect(data)
         store.clear()
     }
 }

@@ -212,7 +212,11 @@ object PdfTools {
             val freeBytes = try {
                 (output.parentFile ?: output).usableSpace
             } catch (_: Throwable) { Long.MAX_VALUE }
-            if (freeBytes in 1 until needBytes) return false
+            // v0.1.358 (M9): free==0 (disk full) used to PASS
+            // the old `in 1 until` check and fail late. Require
+            // the inputs' size plus a margin, 0 included.
+            val needWithMargin = needBytes + needBytes / 10 + 5L * 1024 * 1024
+            if (freeBytes < needWithMargin) return false
             val tempDir = output.parentFile
             fun mixed(mb: Long): MemoryUsageSetting {
                 val setting = MemoryUsageSetting.setupMixed(mb * 1024L * 1024L)
@@ -259,7 +263,12 @@ object PdfTools {
      *  (P-M11): a failure part-way returns the parts converted so far instead of
      *  deleting them all — a 100-page split failing on page 99 yields 99 files,
      *  and the caller warns about the missing pages. */
-    fun split(input: File, outputDir: File): List<File> {
+    fun split(
+        input: File, outputDir: File,
+        // v0.1.358 (M1): cancel between windows/pages — a big
+        // split used to run to the end even after leaving.
+        isCancelled: (() -> Boolean)? = null
+    ): List<File> {
         val created = mutableListOf<File>()
         try {
             loadMixed(input).use { doc ->
@@ -278,6 +287,7 @@ object PdfTools {
                 // keeps every part saved so far (P-M11).
                 var start = 1
                 while (start <= total) {
+                    if (isCancelled?.invoke() == true) return created
                     val end = minOf(start + SPLIT_WINDOW_PAGES - 1, total)
                     val splitter = com.tom_roush.pdfbox.multipdf.Splitter()
                     // (v0.1.277 build fix): explicit setter calls —
@@ -290,6 +300,10 @@ object PdfTools {
                     splitter.setSplitAtPage(1)
                     val parts = splitter.split(doc)
                     for (part in parts) {
+                        if (isCancelled?.invoke() == true) {
+                            try { part.close() } catch (_: Throwable) { }
+                            continue
+                        }
                         val out = File(outputDir, "femilaa_page_$index.pdf")
                         try {
                             part.use { it.save(out) }
@@ -2772,12 +2786,31 @@ object PdfTools {
                         )
                         alpha = (opts.opacity.coerceIn(0.05f, 1f) * 255).toInt()
                     }
+                    // v0.1.358 (M2): a long Tamil text at a big
+                    // size overflowed the 4000px bitmap cap and
+                    // was clipped mid-word. Shrink the paint so
+                    // the whole rotated text fits the bitmap —
+                    // smaller, never cut.
+                    val rad0 = Math.toRadians(opts.rotationDeg.toDouble())
+                    val cos0 = kotlin.math.abs(kotlin.math.cos(rad0)).toFloat()
+                    val sin0 = kotlin.math.abs(kotlin.math.sin(rad0)).toFloat()
+                    run {
+                        val w0 = paint.measureText(text)
+                        val fm0 = paint.fontMetrics
+                        val h0 = fm0.descent - fm0.ascent
+                        val needW = w0 * cos0 + h0 * sin0
+                        val needH = w0 * sin0 + h0 * cos0
+                        val fit = minOf(4000f / needW, 4000f / needH)
+                        if (fit < 1f && fit > 0f) {
+                            paint.textSize = paint.textSize * fit
+                        }
+                    }
                     val textPx = paint.measureText(text)
                     val fm = paint.fontMetrics
                     val textHPx = fm.descent - fm.ascent
-                    val rad = Math.toRadians(opts.rotationDeg.toDouble())
-                    val cosA = kotlin.math.abs(kotlin.math.cos(rad)).toFloat()
-                    val sinA = kotlin.math.abs(kotlin.math.sin(rad)).toFloat()
+                    val rad = rad0
+                    val cosA = cos0
+                    val sinA = sin0
                     val bmpW = (textPx * cosA + textHPx * sinA).toInt()
                         .coerceIn(1, 4000)
                     val bmpH = (textPx * sinA + textHPx * cosA).toInt()
@@ -2823,20 +2856,45 @@ object PdfTools {
                         val dispW = if (rot == 90 || rot == 270) box.height else box.width
                         val dispH = if (rot == 90 || rot == 270) box.width else box.height
                         val margin = 36f
+                        // v0.1.358 (M2): fit the whole stamp
+                        // inside this page (rotated bbox vs page
+                        // minus margins) — a large text used to
+                        // run off the page edge. Normal sizes
+                        // are untouched (fitScale == 1).
+                        val fitScale = run {
+                            val radF = Math.toRadians(opts.rotationDeg.toDouble())
+                            val cosF = kotlin.math.abs(kotlin.math.cos(radF)).toFloat()
+                            val sinF = kotlin.math.abs(kotlin.math.sin(radF)).toFloat()
+                            val rawW = if (wmImage != null) wmWPt else textW
+                            val rawH = if (wmImage != null) wmHPt else size
+                            val bboxW = rawW * cosF + rawH * sinF
+                            val bboxH = rawW * sinF + rawH * cosF
+                            val availW = (dispW - 2 * margin).coerceAtLeast(10f)
+                            val availH = (dispH - 2 * margin).coerceAtLeast(10f)
+                            // Corner positions anchor at an edge,
+                            // so only centre positions get the
+                            // full avail box; corners get avail
+                            // too (conservative, still on-page).
+                            minOf(1f, availW / bboxW.coerceAtLeast(1f),
+                                availH / bboxH.coerceAtLeast(1f))
+                        }
+                        val effTextW = textW * fitScale
+                        val effH2 = effH * fitScale
+                        val effSize = size * fitScale
                         // Wanted centre in DISPLAY coords (from the
                         // top-left of the page as the user sees it).
                         val dcx = when (opts.position) {
-                            4, 6 -> margin + textW / 2f
-                            5, 7 -> dispW - margin - textW / 2f
+                            4, 6 -> margin + effTextW / 2f
+                            5, 7 -> dispW - margin - effTextW / 2f
                             else -> dispW / 2f
-                        }
+                        }.coerceIn(0f, dispW)
                         val dcy = when (opts.position) {
-                            2 -> margin + effH / 2f
-                            3 -> dispH - margin - effH / 2f
-                            4, 5 -> margin + effH / 2f
-                            6, 7 -> dispH - margin - effH / 2f
+                            2 -> margin + effH2 / 2f
+                            3 -> dispH - margin - effH2 / 2f
+                            4, 5 -> margin + effH2 / 2f
+                            6, 7 -> dispH - margin - effH2 / 2f
                             else -> dispH / 2f
-                        }
+                        }.coerceIn(0f, dispH)
                         // Display centre -> PDF user-space point.
                         val cx: Float
                         val cy: Float
@@ -2855,16 +2913,16 @@ object PdfTools {
                         // Text origin = centre moved back half the width
                         // along the rotated text direction, so the text is
                         // centred on (cx, cy) whatever the rotation is.
-                        val ox = cx - (textW / 2f) * pdfCos
-                        val oy = cy - (textW / 2f) * pdfSin
+                        val ox = cx - (effTextW / 2f) * pdfCos
+                        val oy = cy - (effTextW / 2f) * pdfSin
                         if (wmImage != null) {
                             // Stamp the rendered text centred on
                             // (dcx, dcy) in display coords.
                             stampImageAtDisplayRect(
                                 doc, page, wmImage, dispW, dispH,
-                                dcx - wmWPt / 2f,
-                                dispH - (dcy + wmHPt / 2f),
-                                wmWPt, wmHPt
+                                dcx - effTextW / 2f,
+                                dispH - (dcy + effH2 / 2f),
+                                effTextW, effH2
                             )
                             stamped++
                             continue
@@ -2878,7 +2936,7 @@ object PdfTools {
                             content.setGraphicsStateParameters(gs)
                             content.setNonStrokingColor(r, g, bl)
                             content.beginText()
-                            content.setFont(font, size)
+                            content.setFont(font, effSize)
                             content.setTextMatrix(
                                 Matrix.getRotateInstance(pdfAngle, ox, oy)
                             )
@@ -3030,13 +3088,19 @@ object PdfTools {
                 val total = doc.numberOfPages
                 // Remove from the end so earlier indexes stay valid.
                 val sorted = pages.filter { it in 1..total }.sortedDescending()
+                // v0.1.358 (L2): deleting every page cannot
+                // produce a valid PDF — fail honestly.
+                if (sorted.size >= total) return -1
                 for (pageNum in sorted) {
                     doc.removePage(pageNum - 1)
                     removed++
                 }
                 doc.save(output)
             }
-            removed
+            // v0.1.358 (L2): verify real output.
+            if (removed > 0 && output.exists() && output.length() > 0L) {
+                removed
+            } else -1
         } catch (_: Throwable) {
             -1
         }
@@ -3060,7 +3124,7 @@ object PdfTools {
                 kept = keep.size
                 doc.save(output)
             }
-            kept
+            if (kept > 0 && output.exists() && output.length() > 0L) kept else -1
         } catch (_: Throwable) {
             -1
         }
@@ -3208,10 +3272,17 @@ object PdfTools {
                         val ext = if (suffix == "jpg" || suffix == "jpeg") "jpg" else "png"
                         val out = File(outputDir, "femilaa_image_$index.$ext")
                         val bitmap = xObject.image ?: continue
+                        // v0.1.358 (M7): an empty/corrupt image
+                        // must not appear as a success.
+                        if (bitmap.width <= 0 || bitmap.height <= 0) {
+                            try { bitmap.recycle() } catch (_: Throwable) { }
+                            continue
+                        }
+                        var wroteOk = false
                         try {
                             val stream = java.io.FileOutputStream(out)
                             stream.use {
-                                bitmap.compress(
+                                wroteOk = bitmap.compress(
                                     if (ext == "jpg") Bitmap.CompressFormat.JPEG
                                     else Bitmap.CompressFormat.PNG,
                                     90, it
@@ -3222,6 +3293,10 @@ object PdfTools {
                             // (v0.1.260, audit M-P12) — the decoded
                             // bitmap leaked on every image before.
                             try { bitmap.recycle() } catch (_: Throwable) { }
+                        }
+                        if (!wroteOk || !out.exists() || out.length() <= 0L) {
+                            try { out.delete() } catch (_: Throwable) { }
+                            continue
                         }
                         created.add(out)
                         index++
@@ -3301,7 +3376,14 @@ object PdfTools {
                     if (pxW * pxH > maxPx && pxW > 0 && pxH > 0) {
                         useDpi = dpi * kotlin.math.sqrt(maxPx / (pxW * pxH))
                     }
-                    val bitmap = renderer.renderImageWithDPI(page, useDpi)
+                    // v0.1.358 (M3, guard only — render
+                    // params untouched): one bad page is
+                    // skipped, remaining pages still run.
+                    val bitmap = try {
+                        renderer.renderImageWithDPI(page, useDpi)
+                    } catch (_: Throwable) {
+                        null
+                    } ?: continue
                     var out: File? = null
                     try {
                         out = File(outputDir, "${base}_page${page + 1}.jpg")
@@ -3315,12 +3397,11 @@ object PdfTools {
                         }
                         created.add(out)
                     } catch (e: Throwable) {
-                        // A failed page leaves a partial JPG — delete
-                        // it so the caller only ever sees complete
-                        // pages, then let the outer catch return the
-                        // pages converted so far (v0.1.260, M-P10).
+                        // A failed page leaves a partial JPG —
+                        // delete it and CONTINUE with the next
+                        // page (v0.1.358 M3; was: throw, so one
+                        // bad page stopped every remaining page).
                         try { out?.delete() } catch (_: Throwable) { }
-                        throw e
                     } finally {
                         // Recycle even when compress throws (v0.1.260,
                         // audit M-P10) — the old code only recycled
@@ -3477,7 +3558,11 @@ object PdfTools {
                 PDDocument(dstSetting).use { dst ->
                     val layer = LayerUtility(dst)
                     for (page in src.pages) {
-                        val srcBox = page.mediaBox
+                        // v0.1.358 (M8): visible size is the
+                        // cropBox — a cropped page sized/centred
+                        // from mediaBox came out wrong size /
+                        // off-centre. Equal boxes = unchanged.
+                        val srcBox = page.cropBox
                         // Rotation-aware (v0.1.260, audit M-P8):
                         // importPageAsForm bakes the page rotation
                         // into the form (verified in the PDFBox
@@ -3506,6 +3591,21 @@ object PdfTools {
                             cs.saveGraphicsState()
                             cs.transform(Matrix.getTranslateInstance(x, y))
                             cs.transform(Matrix.getScaleInstance(scale, scale))
+                            // v0.1.358 (M8): shift the crop
+                            // origin to (0,0) so the VISIBLE
+                            // area centres (unrotated pages;
+                            // rotated forms already bake their
+                            // transform). Origin 0 = unchanged.
+                            if (rot == 0 && (srcBox.lowerLeftX != 0f ||
+                                    srcBox.lowerLeftY != 0f)
+                            ) {
+                                cs.transform(
+                                    Matrix.getTranslateInstance(
+                                        -srcBox.lowerLeftX,
+                                        -srcBox.lowerLeftY
+                                    )
+                                )
+                            }
                             cs.drawForm(form)
                             cs.restoreGraphicsState()
                         }
@@ -3615,8 +3715,13 @@ object PdfTools {
         pageIndex: Int, x: Float, y: Float, w: Float, h: Float
     ): Boolean {
         return try {
+            if (w <= 0f || h <= 0f) return false
             val bitmap = BitmapFactory.decodeFile(signaturePng.absolutePath)
                 ?: return false
+            if (bitmap.width <= 0 || bitmap.height <= 0) {
+                try { bitmap.recycle() } catch (_: Throwable) { }
+                return false
+            }
             try {
                 loadMixed(input).use { doc ->
                     val page = doc.getPage(pageIndex)
@@ -3633,7 +3738,9 @@ object PdfTools {
                     stampImageAtDisplayRect(doc, page, img, dispW, dispH, x, y, w, h)
                     doc.save(output)
                 }
-                true
+                // v0.1.358 (L2): never report success on a
+                // missing/empty output.
+                output.exists() && output.length() > 0L
             } finally {
                 // (v0.1.260, audit L-P6): the decoded bitmap
                 // leaked — the factory copies the pixels
@@ -3670,9 +3777,12 @@ object PdfTools {
         // a failure, not a success. Callers already guard this.
         if (placements.isEmpty()) return false
         return try {
+            var stampedCount = 0
             loadMixed(input).use { doc ->
                 for (p in placements) {
                     if (p.page !in 0 until doc.numberOfPages) continue
+                    if (p.w <= 0f || p.h <= 0f) continue
+                    if (p.bitmap.width <= 0 || p.bitmap.height <= 0) continue
                     val page = doc.getPage(p.page)
                     val img = LosslessFactory.createFromImage(doc, p.bitmap)
                     // (P-H4): placements are DISPLAYED points —
@@ -3684,10 +3794,14 @@ object PdfTools {
                     val dispW = if (rot == 90 || rot == 270) box.height else box.width
                     val dispH = if (rot == 90 || rot == 270) box.width else box.height
                     stampImageAtDisplayRect(doc, page, img, dispW, dispH, p.x, p.y, p.w, p.h)
+                    stampedCount++
                 }
+                // v0.1.358 (L2): all placements invalid =
+                // failure, not a silent unchanged copy.
+                if (stampedCount == 0) return false
                 doc.save(output)
             }
-            true
+            output.exists() && output.length() > 0L
         } catch (_: Throwable) {
             false
         }

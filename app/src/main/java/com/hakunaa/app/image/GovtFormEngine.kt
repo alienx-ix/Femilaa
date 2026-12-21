@@ -62,7 +62,12 @@ object GovtFormEngine {
         val hasCrop: Boolean = false,
         /** Signature only: false = Original natural (default),
          *  true = Clean White background. */
-        val cleanWhite: Boolean = false
+        val cleanWhite: Boolean = false,
+        /** v0.1.358 (M13): DPI written into the file metadata
+         *  (JPEG JFIF density / PNG pHYs) so portals that read
+         *  DPI see the chosen value. Metadata only — the
+         *  encode/KB search is untouched. */
+        val dpi: Int = DEFAULT_DPI
     )
 
     data class Result(
@@ -374,7 +379,7 @@ object GovtFormEngine {
         }
         // No size limit given: best quality, done.
         if (minBytes == null && maxBytes == null) {
-            return Result(jpgAt(95), req.widthPx, req.heightPx,
+            return Result(withDpiMetadata(jpgAt(95), req, null), req.widthPx, req.heightPx,
                 OutFormat.JPG, true, null)
         }
         val hi = jpgAt(100)
@@ -395,7 +400,7 @@ object GovtFormEngine {
             }
             if (best == null) {
                 // Even quality 5 is over: smallest honest result.
-                val smallest = jpgAt(5)
+                val smallest = withDpiMetadata(jpgAt(5), req, null)
                 return Result(smallest, req.widthPx, req.heightPx,
                     OutFormat.JPG, false,
                     "Smallest possible at ${req.widthPx} × ${req.heightPx} px " +
@@ -443,7 +448,11 @@ object GovtFormEngine {
     private fun finish(
         bytes: ByteArray, req: Requirement, minBytes: Int?, maxBytes: Int?
     ): Result {
-        var out = bytes
+        // v0.1.358 (M13): stamp DPI metadata first (tiny
+        // header chunk), then the existing pad logic runs
+        // exactly as before. Skipped only if it would push
+        // an in-range file past maxBytes.
+        var out = withDpiMetadata(bytes, req, maxBytes)
         if (minBytes != null && out.size < minBytes) {
             // Aim a little inside the range, never past max.
             val target = if (maxBytes != null) {
@@ -554,6 +563,74 @@ object GovtFormEngine {
         }
         out.setPixels(pixels, 0, out.width, 0, 0, out.width, out.height)
         return out
+    }
+
+    /** JPEG: set JFIF APP0 density (units=1, dpi). PNG: insert
+     *  pHYs (pixels/metre) after IHDR. Returns input unchanged
+     *  on any doubt or if it would exceed [maxBytes]. */
+    private fun withDpiMetadata(
+        bytes: ByteArray, req: Requirement, maxBytes: Int?
+    ): ByteArray {
+        val dpi = req.dpi.coerceIn(50, 1200)
+        return try {
+            when (req.format) {
+                OutFormat.JPG -> {
+                    // SOI + APP0 "JFIF\0" layout from Android
+                    // Bitmap.compress: FF D8 FF E0 len(2)
+                    // 4A 46 49 46 00 ver(2) units(1) Xd(2) Yd(2)
+                    if (bytes.size < 18) return bytes
+                    if (bytes[0] != 0xFF.toByte() ||
+                        bytes[1] != 0xD8.toByte() ||
+                        bytes[2] != 0xFF.toByte() ||
+                        bytes[3] != 0xE0.toByte()
+                    ) return bytes
+                    if (bytes[6] != 'J'.code.toByte() ||
+                        bytes[7] != 'F'.code.toByte() ||
+                        bytes[8] != 'I'.code.toByte() ||
+                        bytes[9] != 'F'.code.toByte()
+                    ) return bytes
+                    val out = bytes.copyOf()
+                    out[13] = 1 // units: dots per inch
+                    out[14] = (dpi shr 8).toByte()
+                    out[15] = dpi.toByte()
+                    out[16] = (dpi shr 8).toByte()
+                    out[17] = dpi.toByte()
+                    out // same size — KB range unaffected
+                }
+                OutFormat.PNG -> {
+                    // Signature(8) + IHDR chunk(25) = 33.
+                    if (bytes.size < 33) return bytes
+                    if (maxBytes != null &&
+                        bytes.size + 21 > maxBytes
+                    ) return bytes
+                    val ppm = (dpi / 0.0254).roundToInt()
+                    val data = ByteArray(9)
+                    data[0] = (ppm shr 24).toByte()
+                    data[1] = (ppm shr 16).toByte()
+                    data[2] = (ppm shr 8).toByte()
+                    data[3] = ppm.toByte()
+                    data[4] = (ppm shr 24).toByte()
+                    data[5] = (ppm shr 16).toByte()
+                    data[6] = (ppm shr 8).toByte()
+                    data[7] = ppm.toByte()
+                    data[8] = 1 // unit: metre
+                    val type = "pHYs".toByteArray(Charsets.US_ASCII)
+                    val crc = CRC32()
+                    crc.update(type)
+                    crc.update(data)
+                    val out = ByteArrayOutputStream()
+                    out.write(bytes, 0, 33)
+                    writeInt32(out, data.size)
+                    out.write(type)
+                    out.write(data)
+                    writeInt32(out, crc.value.toInt())
+                    out.write(bytes, 33, bytes.size - 33)
+                    out.toByteArray()
+                }
+            }
+        } catch (_: Throwable) {
+            bytes
+        }
     }
 
     private fun kb(bytes: Int): String =

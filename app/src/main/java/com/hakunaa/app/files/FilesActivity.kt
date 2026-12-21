@@ -138,6 +138,20 @@ class FilesActivity : AppCompatActivity() {
 
     // L-W9 sequence guards: a newer refresh drops a stale
     // background result (see refreshFilesTab / refreshCacheTab).
+    // v0.1.358 (L7): bounded thumbnail work + small cache —
+    // was one unbounded Thread per row, re-decoding on scroll.
+    private val thumbExecutor =
+        java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val thumbCache =
+        java.util.Collections.synchronizedMap(
+            object : java.util.LinkedHashMap<String, android.graphics.Bitmap>(
+                64, 0.75f, true
+            ) {
+                override fun removeEldestEntry(
+                    eldest: MutableMap.MutableEntry<String, android.graphics.Bitmap>
+                ): Boolean = size > 64
+            }
+        )
     private var refreshFilesSeq = 0
     private var refreshCacheSeq = 0
 
@@ -167,13 +181,22 @@ class FilesActivity : AppCompatActivity() {
             return@registerForActivityResult
         }
         Thread {
+            // v0.1.358 (M15): empty/null-stream copy said
+            // "Saved". Require real bytes copied.
             val ok = try {
-                contentResolver.openInputStream(src)?.use { input ->
-                    contentResolver.openOutputStream(uri)?.use { output ->
-                        input.copyTo(output)
+                var copied = 0L
+                val input = contentResolver.openInputStream(src)
+                val output = contentResolver.openOutputStream(uri)
+                if (input == null || output == null) {
+                    try { input?.close() } catch (_: Throwable) { }
+                    try { output?.close() } catch (_: Throwable) { }
+                    false
+                } else {
+                    input.use { inp ->
+                        output.use { out -> copied = inp.copyTo(out) }
                     }
+                    copied > 0L
                 }
-                true
             } catch (_: Throwable) {
                 false
             }
@@ -442,6 +465,14 @@ class FilesActivity : AppCompatActivity() {
     // to an already-open Files screen from another tool (save a
     // result, press Back) showed a stale list until the user
     // switched tabs or reopened Files. Refresh the shown tab.
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7102) refreshFilesTab()
+    }
+
     override fun onResume() {
         super.onResume()
         // 2026-12-06 (L-6): skip the duplicate refresh when onCreate
@@ -619,10 +650,38 @@ class FilesActivity : AppCompatActivity() {
             }
         }
         if (filtered.isEmpty()) {
-            filesBox.addView(emptyText(
-                if (savedFiles.isEmpty()) "No saved files yet — save a result from any tool and it will appear here."
-                else "No files match."
-            ))
+            // v0.1.358 (M16): Android 7-9 without storage
+            // permission showed an empty Files with no reason.
+            // WRITE_EXTERNAL_STORAGE (already declared,
+            // maxSdk 28) implies read there — offer it.
+            val needsPerm = Build.VERSION.SDK_INT < 29 &&
+                checkSelfPermission(
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (needsPerm && savedFiles.isEmpty()) {
+                val msg = emptyText(
+                    "Storage permission is needed to show saved " +
+                        "files on this Android version. Tap here to allow."
+                )
+                msg.setOnClickListener {
+                    try {
+                        requestPermissions(
+                            arrayOf(
+                                android.Manifest.permission
+                                    .WRITE_EXTERNAL_STORAGE
+                            ), 7102
+                        )
+                    } catch (_: Throwable) {
+                        toast("Allow storage permission in Settings")
+                    }
+                }
+                filesBox.addView(msg)
+            } else {
+                filesBox.addView(emptyText(
+                    if (savedFiles.isEmpty()) "No saved files yet — save a result from any tool and it will appear here."
+                    else "No files match."
+                ))
+            }
             return
         }
         for (f in filtered) filesBox.addView(savedRow(f))
@@ -826,7 +885,16 @@ class FilesActivity : AppCompatActivity() {
     }
 
     private fun loadThumb(uri: Uri, mime: String, view: ImageView) {
-        Thread {
+        val cacheKey = "uri:$uri"
+        view.tag = cacheKey
+        thumbCache[cacheKey]?.let { cached ->
+            if (!cached.isRecycled) {
+                view.setImageBitmap(cached)
+                view.visibility = View.VISIBLE
+                return
+            }
+        }
+        thumbExecutor.execute {
             try {
                 var bmp: android.graphics.Bitmap? = null
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -852,23 +920,19 @@ class FilesActivity : AppCompatActivity() {
                 }
                 if (bmp != null) {
                     val finalBmp = bmp
+                    thumbCache[cacheKey] = finalBmp
                     view.post {
-                        // v0.1.260 (audit L-W2): recycle the bitmap
-                        // this view held before replacing it — rows
-                        // were re-bound without recycling, leaking
-                        // one thumbnail per bind.
-                        (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let {
-                            if (!it.isRecycled) {
-                                try { it.recycle() } catch (_: Throwable) { }
-                            }
-                        }
+                        // v0.1.358 (L7): cached bitmaps are
+                        // shared — never recycle them here;
+                        // tag check drops stale binds.
+                        if (view.tag != cacheKey) return@post
                         view.setImageBitmap(finalBmp)
                         view.visibility = View.VISIBLE
                     }
                 }
             } catch (_: Throwable) {
             }
-        }.start()
+        }
     }
 
     /** Cache-file thumbnail (v0.1.252): loadThumbnail() does NOT work
@@ -878,7 +942,16 @@ class FilesActivity : AppCompatActivity() {
      * the direct path: MediaMetadataRetriever for video, BitmapFactory
      * (downsampled) for image. Audio / PDF keep the type square. */
     private fun loadCacheThumb(file: File, view: ImageView) {
-        Thread {
+        val cacheKey = "file:${file.absolutePath}:${file.lastModified()}"
+        view.tag = cacheKey
+        thumbCache[cacheKey]?.let { cached ->
+            if (!cached.isRecycled) {
+                view.setImageBitmap(cached)
+                view.visibility = View.VISIBLE
+                return
+            }
+        }
+        thumbExecutor.execute {
             try {
                 val mime = CacheManager.mimeFor(file)
                 var bmp: android.graphics.Bitmap? = null
@@ -905,22 +978,16 @@ class FilesActivity : AppCompatActivity() {
                 }
                 if (bmp != null) {
                     val finalBmp = bmp
+                    thumbCache[cacheKey] = finalBmp
                     view.post {
-                        // v0.1.260 (audit L-W2): recycle the bitmap
-                        // this view held before replacing it (same
-                        // leak as loadThumb above).
-                        (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let {
-                            if (!it.isRecycled) {
-                                try { it.recycle() } catch (_: Throwable) { }
-                            }
-                        }
+                        if (view.tag != cacheKey) return@post
                         view.setImageBitmap(finalBmp)
                         view.visibility = View.VISIBLE
                     }
                 }
             } catch (_: Throwable) {
             }
-        }.start()
+        }
     }
 
     /** One video frame (~128px), from a content URI. */
@@ -929,10 +996,20 @@ class FilesActivity : AppCompatActivity() {
             val retriever = android.media.MediaMetadataRetriever()
             try {
                 retriever.setDataSource(this, uri)
-                val frame = retriever.getFrameAtTime(
-                    1_000_000,
-                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                ) ?: return null
+                // v0.1.358 (L7): decode scaled where possible
+                // instead of full frame + downscale.
+                val frame = if (Build.VERSION.SDK_INT >= 27) {
+                    retriever.getScaledFrameAtTime(
+                        1_000_000,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        128, 128
+                    )
+                } else {
+                    retriever.getFrameAtTime(
+                        1_000_000,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    )
+                } ?: return null
                 scaleDown(frame, 128)
             } finally {
                 try { retriever.release() } catch (_: Throwable) { }
@@ -948,10 +1025,18 @@ class FilesActivity : AppCompatActivity() {
             val retriever = android.media.MediaMetadataRetriever()
             try {
                 retriever.setDataSource(file.absolutePath)
-                val frame = retriever.getFrameAtTime(
-                    1_000_000,
-                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                ) ?: return null
+                val frame = if (Build.VERSION.SDK_INT >= 27) {
+                    retriever.getScaledFrameAtTime(
+                        1_000_000,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        128, 128
+                    )
+                } else {
+                    retriever.getFrameAtTime(
+                        1_000_000,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    )
+                } ?: return null
                 scaleDown(frame, 128)
             } finally {
                 try { retriever.release() } catch (_: Throwable) { }
@@ -1527,6 +1612,11 @@ class FilesActivity : AppCompatActivity() {
      *  and "/" rejected up front), but a plain on-disk rename —
      *  cache files have no MediaStore row to update. */
     private fun renameCacheFile(entry: CacheManager.CacheFile) {
+        // v0.1.358 (M15): never rename a file a tool is using.
+        if (CacheManager.isInUse(entry.file)) {
+            toast("This file is in use — finish that tool first")
+            return
+        }
         val base = entry.file.nameWithoutExtension
         val ext = entry.file.name.substringAfterLast('.', "")
         val input = android.widget.EditText(this).apply {
@@ -1635,6 +1725,11 @@ class FilesActivity : AppCompatActivity() {
     }
 
     private fun deleteCacheFile(file: File) {
+        // v0.1.358 (M15): never delete a file a tool is using.
+        if (CacheManager.isInUse(file)) {
+            toast("This file is in use — finish that tool first")
+            return
+        }
         try {
             if (file.delete()) {
                 toast("Deleted")

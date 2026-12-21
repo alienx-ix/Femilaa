@@ -196,7 +196,30 @@ class MainActivity : AppCompatActivity() {
         // recreate and process-death restore carry a saved
         // state, and in-app returns (Files/Profile tabs) have
         // no ACTION_MAIN — none of those replay the splash.
-        if (savedInstanceState == null &&
+        // v0.1.358 (L6): a crash whose screen was blocked
+        // from background shows now, on this launch.
+        val pendingCrash = try {
+            val f = java.io.File(filesDir, "crash/pending.txt")
+            if (f.exists() && f.length() > 0L) {
+                val text = f.readText().take(4000)
+                try { f.delete() } catch (_: Throwable) { }
+                text
+            } else null
+        } catch (_: Throwable) {
+            null
+        }
+        if (pendingCrash != null) {
+            try {
+                startActivity(
+                    Intent(this, CrashReportActivity::class.java)
+                        .putExtra(
+                            CrashReportActivity.EXTRA_DETAIL,
+                            pendingCrash
+                        )
+                )
+            } catch (_: Throwable) {
+            }
+        } else if (savedInstanceState == null &&
             intent?.action == Intent.ACTION_MAIN
         ) {
             showSplash(root)
@@ -298,8 +321,21 @@ class MainActivity : AppCompatActivity() {
         }
         (window.decorView as ViewGroup).addView(overlay)
         splashOverlay = overlay
-        val animator = ValueAnimator.ofFloat(0f, 1300f).apply {
-            duration = 1300
+        // v0.1.358 (L3): tap dismisses the splash at once
+        // (was: taps consumed/blocked for the full 1.3s),
+        // and the timeline starts part-faded so the first
+        // frame is never a blank background.
+        overlay.setOnClickListener {
+            splashAnimator?.cancel()
+            splashAnimator = null
+            splashDismiss?.let { splashHandler.removeCallbacks(it) }
+            splashDismiss = null
+            splashOverlay = null
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+        }
+        overlay.setTime(120f)
+        val animator = ValueAnimator.ofFloat(120f, 1300f).apply {
+            duration = 1180
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { overlay.setTime(it.animatedValue as Float) }
         }

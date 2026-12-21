@@ -49,14 +49,20 @@ object CacheManager {
 
     fun getDurationMinutes(context: Context): Int {
         return try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(KEY_DURATION_MINS, 5)
+            // v0.1.358 (L4): a corrupt value (0 / negative /
+            // unknown) made EVERYTHING expired = mass delete.
+            // Unknown values fall back to the longest safe
+            // duration, never to instant expiry.
+            if (stored in DURATIONS_MINUTES) stored else 1440
         } catch (_: Throwable) {
-            5
+            1440
         }
     }
 
     fun setDurationMinutes(context: Context, minutes: Int) {
+        if (minutes !in DURATIONS_MINUTES) return
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putInt(KEY_DURATION_MINS, minutes).apply()
@@ -331,6 +337,8 @@ object CacheManager {
 
     fun cleanExpired(context: Context): Int {
         val durationMs = getDurationMs(context)
+        // v0.1.358 (L4): never mass-delete on a bad duration.
+        if (durationMs <= 0L) return 0
         val now = System.currentTimeMillis()
         var deleted = 0
         val dir = context.cacheDir ?: return 0

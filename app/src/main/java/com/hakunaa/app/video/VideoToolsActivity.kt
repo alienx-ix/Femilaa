@@ -1654,13 +1654,26 @@ class VideoToolsActivity : AppCompatActivity() {
                             // v0.1.356: honest notes — re-encodes
                             // are 8-bit SDR and keep the first
                             // audio track only.
+                            // v0.1.358 (M11, disclosure only):
+                            // HDR + extra tracks both shown —
+                            // the old else-if hid the track
+                            // warning on HDR videos.
                             val pi = probeInfo
+                            val notes = mutableListOf<String>()
                             if (pi != null && pi.isHdr) {
-                                toast("HDR video: colours may look lighter after processing")
-                            } else if (pi != null &&
+                                notes.add(
+                                    "HDR video: colours may look lighter after processing"
+                                )
+                            }
+                            if (pi != null &&
                                 (pi.audioCount > 1 || pi.subtitleCount > 0)
                             ) {
-                                toast("Extra audio/subtitle tracks are not kept")
+                                notes.add(
+                                    "Extra audio/subtitle tracks are not kept"
+                                )
+                            }
+                            if (notes.isNotEmpty()) {
+                                toast(notes.joinToString(". "))
                             }
                             action()
                         } else {

@@ -848,7 +848,9 @@ class ImageToPdfActivity : AppCompatActivity() {
     private fun showSizeChooser(built: List<Pair<String, File>>, preselect: File? = null) {
         val density = resources.displayMetrics.density
         val notes = mapOf(
-            "Normal" to "Full quality — largest file",
+            // v0.1.358 (M4, label only): Normal decode is
+            // bounded at 5000px for memory — say so honestly.
+            "Normal" to "Full quality (up to 5000 px) — largest file",
             "Compress" to "Balanced — crisp at print size",
             "Extreme" to "Smallest file — for sharing"
         )

@@ -825,15 +825,89 @@ object ImageCompressor {
      *  so callers warn instead of silently flattening it. */
     fun isAnimatedGif(file: File): Boolean {
         if (formatOf(file) != Format.GIF) return false
+        // v0.1.358 (M12, detection/warning only): the old
+        // NETSCAPE-in-first-64KB check missed animated GIFs
+        // without a loop extension. Parse GIF blocks and
+        // count image descriptors (>1 frame = animated).
         return try {
-            val buf = ByteArray(64 * 1024)
-            val n = java.io.FileInputStream(file).use { it.read(buf) }
-            if (n <= 0) return false
-            String(buf, 0, n, Charsets.ISO_8859_1).contains("NETSCAPE")
+            val bytes = file.readBytes()
+            if (bytes.size < 13) return false
+            var pos = 13
+            val packed = bytes[10].toInt() and 0xFF
+            if (packed and 0x80 != 0) {
+                pos += 3 * (1 shl ((packed and 0x07) + 1))
+            }
+            var frames = 0
+            fun skipSubBlocks(start: Int): Int {
+                var p = start
+                while (p < bytes.size) {
+                    val len = bytes[p].toInt() and 0xFF
+                    p++
+                    if (len == 0) break
+                    p += len
+                }
+                return p
+            }
+            while (pos < bytes.size) {
+                when (bytes[pos].toInt() and 0xFF) {
+                    0x3B -> return frames > 1 // trailer
+                    0x21 -> { // extension
+                        if (pos + 1 >= bytes.size) return frames > 1
+                        pos = skipSubBlocks(pos + 2)
+                    }
+                    0x2C -> { // image descriptor
+                        frames++
+                        if (frames > 1) return true
+                        if (pos + 9 >= bytes.size) return false
+                        val iPacked = bytes[pos + 9].toInt() and 0xFF
+                        pos += 10
+                        if (iPacked and 0x80 != 0) {
+                            pos += 3 * (1 shl ((iPacked and 0x07) + 1))
+                        }
+                        pos++ // LZW minimum code size
+                        pos = skipSubBlocks(pos)
+                    }
+                    else -> return frames > 1
+                }
+            }
+            frames > 1
         } catch (_: Throwable) {
             false
         }
     }
+
+    /** v0.1.358 (M12): animated WebP (VP8X animation flag or
+     *  ANIM chunk) — bitmap tools keep the first frame only,
+     *  so callers warn. Detection only, no encode change. */
+    fun isAnimatedWebP(file: File): Boolean {
+        if (formatOf(file) != Format.WEBP) return false
+        return try {
+            val bytes = file.readBytes()
+            if (bytes.size < 21) return false
+            // RIFF....WEBP then chunks: fourcc + size(LE).
+            var pos = 12
+            while (pos + 8 <= bytes.size) {
+                val fourcc = String(bytes, pos, 4, Charsets.US_ASCII)
+                val size = (bytes[pos + 4].toInt() and 0xFF) or
+                    ((bytes[pos + 5].toInt() and 0xFF) shl 8) or
+                    ((bytes[pos + 6].toInt() and 0xFF) shl 16) or
+                    ((bytes[pos + 7].toInt() and 0xFF) shl 24)
+                if (fourcc == "ANIM" || fourcc == "ANMF") return true
+                if (fourcc == "VP8X" && pos + 8 < bytes.size) {
+                    // VP8X flags byte: animation bit 0x02.
+                    if (bytes[pos + 8].toInt() and 0x02 != 0) return true
+                }
+                if (size < 0) return false
+                pos += 8 + size + (size % 2)
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isAnimatedImage(file: File): Boolean =
+        isAnimatedGif(file) || isAnimatedWebP(file)
 
     fun compressBest(input: File, outputBase: File): Triple<File, Format, String>? {
         val inputSize = input.length()
@@ -889,8 +963,8 @@ object ImageCompressor {
             }
         }
         bitmap.recycle()
-        if (bestFile != null && isAnimatedGif(input)) {
-            bestNote += " (animated GIF: first frame only)"
+        if (bestFile != null && isAnimatedImage(input)) {
+            bestNote += " (animated image: first frame only)"
         }
         return if (bestFile != null) Triple(bestFile, bestFormat, bestNote) else null
     }

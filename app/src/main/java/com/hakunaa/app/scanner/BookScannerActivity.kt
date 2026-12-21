@@ -592,13 +592,31 @@ class BookScannerActivity : AppCompatActivity() {
                 sb.append(page.absolutePath).append('|')
                     .append(rawPathFor(page)).append('\n')
             }
-            draftFile().writeText(sb.toString())
+            // v0.1.358 (M14): atomic draft write — a kill
+            // mid-writeText corrupted the whole draft.
+            val target = draftFile()
+            val tmp = File(target.parentFile, target.name + ".tmp")
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(sb.toString().toByteArray(Charsets.UTF_8))
+                out.flush()
+                try { out.fd.sync() } catch (_: Throwable) { }
+            }
+            if (!tmp.renameTo(target)) {
+                target.writeText(sb.toString())
+                try { tmp.delete() } catch (_: Throwable) { }
+            }
         } catch (_: Throwable) {
         }
     }
 
     private fun clearBookDraft() {
         try { draftFile().delete() } catch (_: Throwable) { }
+        try {
+            File(filesDir, "book_draft.txt.tmp").delete()
+        } catch (_: Throwable) { }
+        try {
+            File(filesDir, "pages_order.txt").delete()
+        } catch (_: Throwable) { }
     }
 
     /** One parsed book draft (H-3): the name, the spine /
@@ -692,6 +710,7 @@ class BookScannerActivity : AppCompatActivity() {
             pages.addAll(draft.pages)
             rawPaths.clear()
             rawPaths.putAll(draft.raws)
+            applyPersistedPageOrder()
         }
         // Apply the restored settings to the UI, like
         // restoreBookState does for the bundle. This runs
@@ -704,6 +723,28 @@ class BookScannerActivity : AppCompatActivity() {
             if (torchOn) R.drawable.ic_bolt_on else R.drawable.ic_bolt
         )
         updateLabels()
+    }
+
+
+    /** v0.1.358 (M14): apply Pages reorder record if the
+     *  page set matches exactly; always consume the record. */
+    private fun applyPersistedPageOrder() {
+        try {
+            val orderFile = File(filesDir, "pages_order.txt")
+            if (!orderFile.exists()) return
+            val ordered = orderFile.readLines()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+            try { orderFile.delete() } catch (_: Throwable) { }
+            val current = pages.map { it.absolutePath }
+            if (ordered.size != current.size) return
+            if (ordered.toSet() != current.toSet()) return
+            val byPath = pages.associateBy { it.absolutePath }
+            val reordered = ordered.mapNotNull { byPath[it] }
+            if (reordered.size != pages.size) return
+            pages.clear()
+            pages.addAll(reordered)
+        } catch (_: Throwable) {
+        }
     }
 
     /** Delete every page + raw file of the current book

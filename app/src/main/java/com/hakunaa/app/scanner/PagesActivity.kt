@@ -279,6 +279,17 @@ class PagesActivity : AppCompatActivity() {
                 // No swipe action.
             }
 
+            override fun clearView(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ) {
+                super.clearView(recyclerView, viewHolder)
+                // v0.1.358 (M14): persist reorder at once —
+                // process death in Pages used to lose it
+                // (draft still held the old order).
+                persistPageOrder()
+            }
+
             override fun isLongPressDragEnabled(): Boolean = true
         })
         touchHelper.attachToRecyclerView(recycler)
@@ -294,6 +305,26 @@ class PagesActivity : AppCompatActivity() {
             }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnSavePdf)
             .setOnClickListener { saveAsPdf() }
+    }
+
+    /** v0.1.358 (M14): atomic page-order record. The
+     *  scanner/book applies it on draft restore only when
+     *  the page set matches exactly, then deletes it. */
+    private fun persistPageOrder() {
+        try {
+            val target = File(filesDir, "pages_order.txt")
+            val tmp = File(filesDir, "pages_order.txt.tmp")
+            tmp.writeText(
+                pages.joinToString("\n") { it.absolutePath }
+            )
+            if (!tmp.renameTo(target)) {
+                target.writeText(
+                    pages.joinToString("\n") { it.absolutePath }
+                )
+                try { tmp.delete() } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun updateTitle() {
@@ -358,6 +389,7 @@ class PagesActivity : AppCompatActivity() {
             pages[index].delete()
         } catch (_: Throwable) { }
         pages.removeAt(index)
+        persistPageOrder()
         if (pages.isEmpty()) {
             Toast.makeText(this, "No pages left", Toast.LENGTH_SHORT).show()
             // No pages left — tell the caller the list

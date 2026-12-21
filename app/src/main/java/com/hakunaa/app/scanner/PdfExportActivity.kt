@@ -26,6 +26,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.femilaa.app.R
+import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
 import com.hakunaa.app.pdf.PdfTools
@@ -197,6 +198,9 @@ class PdfExportActivity : AppCompatActivity() {
             } ?: emptyList()
             if (restored.isNotEmpty()) {
                 built = restored
+                for ((_, f) in restored) {
+                    try { CacheManager.markInUse(f) } catch (_: Throwable) { }
+                }
                 restoredTier = state.getString("selected_tier")?.let {
                     try { Tier.valueOf(it) } catch (_: Throwable) { null }
                 }
@@ -284,6 +288,11 @@ class PdfExportActivity : AppCompatActivity() {
                     Tier.EXTREME to File(cacheDir, "export_extreme_${sessionTag}.pdf")
                 )
                 sessionFiles = variants.map { it.second }
+                // v0.1.358 (M10/M14): export results must not
+                // be cache-cleared before Save.
+                for (f in sessionFiles) {
+                    try { CacheManager.markInUse(f) } catch (_: Throwable) { }
+                }
                 val done = mutableListOf<Pair<Tier, File>>()
                 // P-M1: the tier builders return ImagePdfResult
                 // (ok + the pages they had to skip) — aggregate
@@ -955,6 +964,9 @@ class PdfExportActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        for (f in (built.map { it.second } + sessionFiles).distinct()) {
+            try { CacheManager.unmarkInUse(f) } catch (_: Throwable) { }
+        }
         // M-S5: stop the build thread (it checks this flag
         // between tiers) before deleting anything.
         buildCancelled = true

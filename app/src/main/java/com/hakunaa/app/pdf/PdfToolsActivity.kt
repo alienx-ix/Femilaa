@@ -260,6 +260,9 @@ class PdfToolsActivity : AppCompatActivity() {
     private var etSplitRange: EditText? = null
     private var etSplitEvery: EditText? = null
     private var etSplitSingle: EditText? = null
+    // v0.1.358 (M1): Split button becomes Cancel while running.
+    private var btnSplitRef: MaterialButton? = null
+    private var splitRunning = false
     private var splitResultFiles = mutableListOf<File>()
     // v0.1.193: tap-to-select on the Split results (indices into
     // splitResultFiles) — "Save Selected" saves only these.
@@ -3935,8 +3938,21 @@ class PdfToolsActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f).apply {
                 marginStart = dp(8)
             }
-            setOnClickListener { runSplit() }
+            setOnClickListener {
+                if (splitRunning) {
+                    // v0.1.358 (M1): visible Cancel for a big
+                    // split — bumps the job generation, the
+                    // engine checks it between parts/pages.
+                    cancelPdfJobs()
+                    splitRunning = false
+                    text = "Split"
+                    toast("Split cancelled")
+                } else {
+                    runSplit()
+                }
+            }
         }
+        btnSplitRef = btnSplit
         styleFilledButton(btnSplit)
         bottomRow.addView(btnBack)
         bottomRow.addView(btnSplit)
@@ -4016,13 +4032,40 @@ class PdfToolsActivity : AppCompatActivity() {
                 if (bits.size != 2) return false
                 val a = bits[0].trim().toLongOrNull() ?: return false
                 val b = bits[1].trim().toLongOrNull() ?: return false
-                if (a < 1 || b > total || a > b) return false
+                // v0.1.358 (M1): single-pages mode clamps the
+                // range end to the last page, exactly like
+                // range mode (111-1000 on 390 = 111-390).
+                if (a < 1 || a > total || a > b) return false
             } else {
                 val n = t.toLongOrNull() ?: return false
                 if (n < 1 || n > total) return false
             }
         }
         return true
+    }
+
+    /** v0.1.358 (M1): page selection with range-end clamp. */
+    private fun parseClampedSelection(text: String, total: Int): Set<Int>? {
+        val out = mutableSetOf<Int>()
+        for (part in text.split(",")) {
+            val t = part.trim()
+            if (t.isEmpty()) return null
+            if (t.contains("-")) {
+                val bits = t.split("-")
+                if (bits.size != 2) return null
+                val a = bits[0].trim().toLongOrNull() ?: return null
+                val bRaw = bits[1].trim().toLongOrNull() ?: return null
+                if (a < 1 || a > total || a > bRaw) return null
+                val b = minOf(bRaw, total.toLong()).toInt()
+                for (n in a.toInt()..b) out.add(n)
+            } else {
+                val n = t.toLongOrNull() ?: return null
+                if (n < 1 || n > total) return null
+                out.add(n.toInt())
+            }
+            if (out.size > total) return null
+        }
+        return if (out.isEmpty()) null else out
     }
 
     private fun runSplit() {
@@ -4032,6 +4075,8 @@ class PdfToolsActivity : AppCompatActivity() {
             toast("Could not read this PDF")
             return
         }
+        splitRunning = true
+        btnSplitRef?.text = "Cancel"
         toast("Splitting PDF…")
         // (P-H3): the job checks its generation between ranges so
         // leaving mid-split stops it instead of resurrecting the
@@ -4048,19 +4093,32 @@ class PdfToolsActivity : AppCompatActivity() {
                         val text = runOnUiThreadBlocking { etSplitRange?.text?.toString()?.trim() ?: "" }
                         val ranges = parseSplitRanges(text, total)
                         if (ranges == null) {
-                            safeUi { if (jobAlive(job)) toast("Type valid ranges within 1-$total, e.g. 1-3, 4-6") }
+                            safeUi { splitRunning = false; btnSplitRef?.text = "Split"; if (jobAlive(job)) toast("Type valid ranges within 1-$total, e.g. 1-3, 4-6") }
                             return@Thread
                         }
                         // v0.1.353: one parse for all ranges
                         // (was a full parse per range).
+                        // v0.1.358 (M1): duplicate ranges
+                        // (1-3,1-3) shared one filename — the
+                        // second overwrote the first and the
+                        // count lied. Each occurrence gets
+                        // its own file (…_2, …_3).
+                        val seenNames = mutableMapOf<String, Int>()
                         val parts = ranges.mapNotNull { range ->
                             val first = range.minOrNull()
                             val last = range.maxOrNull()
                             if (first == null || last == null) null
-                            else Triple(
-                                File(outDir, "femilaa_split_$first-$last.pdf"),
-                                first, last
-                            )
+                            else {
+                                val baseName = "femilaa_split_$first-$last"
+                                val occ = (seenNames[baseName] ?: 0) + 1
+                                seenNames[baseName] = occ
+                                val fileName = if (occ == 1) {
+                                    "$baseName.pdf"
+                                } else {
+                                    "${baseName}_$occ.pdf"
+                                }
+                                Triple(File(outDir, fileName), first, last)
+                            }
                         }
                         val results = PdfTools.extractRangesBatch(
                             input, parts, isCancelled = { !jobAlive(job) }
@@ -4075,7 +4133,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         val nText = runOnUiThreadBlocking { etSplitEvery?.text?.toString()?.trim() ?: "" }
                         val n = nText.toIntOrNull()
                         if (n == null || n < 1) {
-                            safeUi { if (jobAlive(job)) toast("Type how many pages per file, e.g. 5") }
+                            safeUi { splitRunning = false; btnSplitRef?.text = "Split"; if (jobAlive(job)) toast("Type how many pages per file, e.g. 5") }
                             return@Thread
                         }
                         // v0.1.353: one parse for every part
@@ -4113,18 +4171,26 @@ class PdfToolsActivity : AppCompatActivity() {
                             // so far — a failure part-way is partial,
                             // not empty.
                             val before = created.size
-                            created.addAll(PdfTools.split(input, outDir))
+                            created.addAll(
+                                PdfTools.split(
+                                    input, outDir,
+                                    isCancelled = { !jobAlive(job) }
+                                )
+                            )
                             failed += total - (created.size - before)
                         } else if (!isValidSplitSelection(selText, total)) {
                             // Bound every page/range by the real page
                             // count BEFORE parsing expands it — typing
                             // 1-999999999 must error, never hang/OOM.
-                            safeUi { if (jobAlive(job)) toast("Pages must be within 1-$total, e.g. 1,3,5") }
+                            safeUi { splitRunning = false; btnSplitRef?.text = "Split"; if (jobAlive(job)) toast("Pages must be within 1-$total, e.g. 1,3,5") }
                             return@Thread
                         } else {
-                            val pages = PdfTools.parsePageSelection(selText)
+                            // v0.1.358 (M1): parse with clamping
+                            // (end > total clamps to total) and
+                            // a bounded expansion.
+                            val pages = parseClampedSelection(selText, total)
                             if (pages == null || pages.any { it < 1 || it > total }) {
-                                safeUi { if (jobAlive(job)) toast("Type valid pages, e.g. 1,3,5") }
+                                safeUi { splitRunning = false; btnSplitRef?.text = "Split"; if (jobAlive(job)) toast("Type valid pages, e.g. 1,3,5") }
                                 return@Thread
                             }
                             val parts = pages.sorted().map { page ->
@@ -4145,6 +4211,8 @@ class PdfToolsActivity : AppCompatActivity() {
                     }
                 }
                 safeUi {
+                    splitRunning = false
+                    btnSplitRef?.text = "Split"
                     if (!jobAlive(job) || splitOverlay == null) return@safeUi
                     if (created.isEmpty()) {
                         toast("Split failed — check the file and try again")
@@ -4159,7 +4227,11 @@ class PdfToolsActivity : AppCompatActivity() {
                     }
                 }
             } catch (_: Throwable) {
-                safeUi { if (jobAlive(job)) toast("Split failed — check the file and try again") }
+                safeUi {
+                    splitRunning = false
+                    btnSplitRef?.text = "Split"
+                    if (jobAlive(job)) toast("Split failed — check the file and try again")
+                }
             }
         }.start()
     }
@@ -4511,6 +4583,8 @@ class PdfToolsActivity : AppCompatActivity() {
         etSplitRange = null
         etSplitEvery = null
         etSplitSingle = null
+        btnSplitRef = null
+        splitRunning = false
         splitInput = null
         splitPageCount = 0
         ivSplitPreview = null

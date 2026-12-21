@@ -21,6 +21,12 @@ class CrashReportActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v0.1.358 (L6): shown — clear the pending marker so
+        // next launch does not show it again.
+        try {
+            java.io.File(filesDir, "crash/pending.txt").delete()
+        } catch (_: Throwable) {
+        }
         val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "No details captured."
         val text = TextView(this).apply {
             text = "Femilaa crashed. Please screenshot this screen and send it.\n\n" +

@@ -598,13 +598,31 @@ class ScannerActivity : AppCompatActivity() {
                 sb.append(page.absolutePath).append('|')
                     .append(rawPathFor(page)).append('\n')
             }
-            scannerDraftFile().writeText(sb.toString())
+            // v0.1.358 (M14): atomic draft write — a kill
+            // mid-writeText corrupted the whole draft.
+            val target = scannerDraftFile()
+            val tmp = File(target.parentFile, target.name + ".tmp")
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(sb.toString().toByteArray(Charsets.UTF_8))
+                out.flush()
+                try { out.fd.sync() } catch (_: Throwable) { }
+            }
+            if (!tmp.renameTo(target)) {
+                target.writeText(sb.toString())
+                try { tmp.delete() } catch (_: Throwable) { }
+            }
         } catch (_: Throwable) {
         }
     }
 
     private fun clearScannerDraft() {
         try { scannerDraftFile().delete() } catch (_: Throwable) { }
+        try {
+            File(filesDir, "scanner_draft.txt.tmp").delete()
+        } catch (_: Throwable) { }
+        try {
+            File(filesDir, "pages_order.txt").delete()
+        } catch (_: Throwable) { }
     }
 
     /** One parsed scanner draft (H-3): the name, the mode,
@@ -679,6 +697,28 @@ class ScannerActivity : AppCompatActivity() {
         pages.addAll(draft.pages)
         rawPaths.clear()
         rawPaths.putAll(draft.raws)
+        applyPersistedPageOrder()
+    }
+
+    /** v0.1.358 (M14): apply Pages reorder record if the
+     *  page set matches exactly; always consume the record. */
+    private fun applyPersistedPageOrder() {
+        try {
+            val orderFile = File(filesDir, "pages_order.txt")
+            if (!orderFile.exists()) return
+            val ordered = orderFile.readLines()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+            try { orderFile.delete() } catch (_: Throwable) { }
+            val current = pages.map { it.absolutePath }
+            if (ordered.size != current.size) return
+            if (ordered.toSet() != current.toSet()) return
+            val byPath = pages.associateBy { it.absolutePath }
+            val reordered = ordered.mapNotNull { byPath[it] }
+            if (reordered.size != pages.size) return
+            pages.clear()
+            pages.addAll(reordered)
+        } catch (_: Throwable) {
+        }
     }
 
     /** S-M4: on recreation the bundle is frozen at
