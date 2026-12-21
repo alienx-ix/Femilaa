@@ -154,6 +154,10 @@ class PdfToolsActivity : AppCompatActivity() {
     private var smartRowFiles = mutableListOf<File?>()
     private var smartSelected = -1
     private var smartCustomFile: File? = null
+    // v0.1.354: saved name for the Custom result,
+    // "originalname_target_10mb.pdf" (original first, never
+    // starting with "target"). Set when the run starts.
+    private var smartCustomSaveName: String? = null
     private var smartCustomUnitMb = false
     private var smartCustomDialog: Dialog? = null
     private var customResultBox: LinearLayout? = null
@@ -1816,11 +1820,13 @@ class PdfToolsActivity : AppCompatActivity() {
     private fun hakunaaCacheDir(): File =
         File(cacheDir, "pdf").apply { mkdirs() }
 
-    private fun publishPdfUri(file: File): Uri? {
+    private fun publishPdfUri(
+        file: File, displayName: String = file.name
+    ): Uri? {
         // v0.1.150: reuse a published URI — View + Save of the
         // same file must never create duplicate copies.
         publishedUris[file]?.let { return it }
-        val uri = MediaStoreSaver.save(this, file, MediaStoreSaver.Kind.DOCUMENT, file.name)
+        val uri = MediaStoreSaver.save(this, file, MediaStoreSaver.Kind.DOCUMENT, displayName)
         if (uri != null) publishedUris[file] = uri
         return uri
     }
@@ -8763,14 +8769,19 @@ private fun deletePagesPdf() {
      *  it during process does nothing, no exit). Close +
      *  Done layout unchanged; Done enables after a result. */
     private fun updateSmartButtonGuard() {
-        val saveEnabled = !smartRunning && smartSelected >= 0
+        // v0.1.354: the guard covers a Custom run too — Done
+        // stays VISIBLE but DISABLED and Save selected stays
+        // disabled during Smart AND Custom processing, and
+        // both enable again after the result.
+        val busy = smartRunning || smartCustomRunning
+        val saveEnabled = !busy && smartSelected >= 0
         smartBtnSave?.isEnabled = saveEnabled
         smartBtnSave?.alpha = if (saveEnabled) 1f else 0.45f
         smartBtnCustom?.isEnabled = true
         smartBtnCustom?.alpha = 1f
         smartBtnDone?.visibility = View.VISIBLE
-        smartBtnDone?.isEnabled = !smartRunning
-        smartBtnDone?.alpha = if (smartRunning) 0.45f else 1f
+        smartBtnDone?.isEnabled = !busy
+        smartBtnDone?.alpha = if (busy) 0.45f else 1f
     }
 
     /** Inline card info (v0.1.352 approved design, no popup):
@@ -8814,6 +8825,7 @@ private fun deletePagesPdf() {
         smartRowFiles = mutableListOf()
         smartSelected = -1
         smartCustomFile = null
+        smartCustomSaveName = null
         smartPreviewBitmap = null
 
         val root = LinearLayout(this).apply {
@@ -9079,7 +9091,9 @@ private fun deletePagesPdf() {
             // v0.1.352: disabled during process; guard too so
             // a press can never exit mid-compute.
             setOnClickListener {
-                if (!smartRunning) dismissSmartOverlay()
+                if (!smartRunning && !smartCustomRunning) {
+                    dismissSmartOverlay()
+                }
             }
         }
         styleFilledButton(btnDone)
@@ -9926,16 +9940,23 @@ private fun deletePagesPdf() {
         }
         savingSmartCustom = true
         smartCustomDialog?.dismiss()
+        // v0.1.354: save as "originalname_target_10mb.pdf".
+        // The cache file itself keeps its temp name; View
+        // opens that same file, Save publishes it under this
+        // name (MediaStore/legacy auto-number a duplicate).
+        val saveName = smartCustomSaveName ?: file.name
         Thread {
             try {
-                val savedUri = publishPdfUri(file)
+                val savedUri = publishPdfUri(file, saveName)
                 safeUi {
                     savingSmartCustom = false
                     if (savedUri != null && smartOverlay == null) {
                         toast("Saved to Documents/Femilaa")
                     } else if (savedUri != null) {
                         dismissSmartOverlay()
-                        showSavedPdfDialog(file, savedUri)
+                        showSavedPdfDialog(
+                            file, savedUri, displayName = saveName
+                        )
                     } else {
                         toast("Save failed — try again")
                     }
@@ -9990,7 +10011,11 @@ private fun deletePagesPdf() {
             updateSmartButtonGuard()
         }
         val knownSizes = smartLevelMeta.toList()
+        smartCustomSaveName = CustomTargetMath.customTargetFileName(
+            input.name, value, smartCustomUnitMb
+        )
         smartCustomRunning = true
+        updateSmartButtonGuard()
         tvSmartCustomResult?.text = "Computing…"
         customResultBox?.visibility = View.GONE
         val job = startPdfJob()
@@ -9999,6 +10024,7 @@ private fun deletePagesPdf() {
             job, customCancelled, delayMs = 0
         ) {
             smartCustomRunning = false
+            updateSmartButtonGuard()
             if (smartCustomDialog != null) {
                 tvSmartCustomResult?.text = "Cancelled — tap Compress to try again"
             }
@@ -10016,12 +10042,16 @@ private fun deletePagesPdf() {
                 try { smartWorkerToJoin?.join() } catch (_: Throwable) { }
                 if (customCancelled.get()) {
                     finishPdfProgress(customProgress)
-                    safeUi { smartCustomRunning = false }
+                    safeUi {
+                        smartCustomRunning = false
+                        updateSmartButtonGuard()
+                    }
                     return@Thread
                 }
-                // v0.1.353: bounded target-reach encodes
-                // (max 4, monotonic progress — see PdfTools).
-                // Progress card itself is unchanged (SUPER).
+                // v0.1.354: ONE encode pass, page counter
+                // 1..N once, landing slightly below target
+                // (see PdfTools). Progress card itself is
+                // unchanged (SUPER).
                 val result = PdfTools.compressSmartToTarget(
                     input, hakunaaCacheDir(), targetBytes,
                     onProgress = { page, totalPages, percent ->
@@ -10032,6 +10062,7 @@ private fun deletePagesPdf() {
                 )
                 safeUi {
                     smartCustomRunning = false
+                    updateSmartButtonGuard()
                     if (!jobAlive(job) || smartOverlay == null) {
                         finishPdfProgress(customProgress)
                         return@safeUi
@@ -10112,6 +10143,18 @@ private fun deletePagesPdf() {
                         "Smallest possible"
                     }
                     customResultBox?.visibility = View.VISIBLE
+                    // v0.1.354: result popup professional width
+                    // with side margin — it touched both screen
+                    // edges. 20dp each side, the same margin
+                    // the Leave/tool popups use (outer wrapper
+                    // padding). Enter state is unchanged; only
+                    // the result state narrows. Big-font text
+                    // wraps inside the card, never clips at the
+                    // screen edge.
+                    smartCustomDialog?.window?.setLayout(
+                        resources.displayMetrics.widthPixels - dp(40),
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
                     }
                     if (cardShown) {
                         android.os.Handler(
@@ -10125,6 +10168,7 @@ private fun deletePagesPdf() {
                 finishPdfProgress(customProgress)
                 safeUi {
                     smartCustomRunning = false
+                    updateSmartButtonGuard()
                     if (customCancelled.get()) return@safeUi
                     if (smartCustomDialog === dialogAtStart) {
                         tvSmartCustomResult?.text = "Custom size failed — try again"
@@ -10188,6 +10232,7 @@ private fun deletePagesPdf() {
         smartRowFiles = mutableListOf()
         smartSelected = -1
         smartCustomFile = null
+        smartCustomSaveName = null
         smartCustomDialog = null
         customResultBox = null
         tvCustomResultSize = null

@@ -62,7 +62,30 @@ object PdfTools {
         } catch (e: InvalidPasswordException) {
             throw e
         } catch (_: Throwable) {
-            PDDocument.load(input)
+            PDDocument.load(input) // plain fallback
+        }
+    }
+
+    /** v0.1.354 (big-PDF ensure): same mixed temp-file
+     *  storage for a password load (Unlock) — storage only,
+     *  same document. Falls back to the plain password load;
+     *  a wrong password still throws exactly as before. */
+    internal fun loadMixedPassword(
+        input: File, password: String
+    ): PDDocument {
+        return try {
+            val setting = MemoryUsageSetting.setupMixed(
+                8L * 1024L * 1024L
+            )
+            val dir = input.parentFile
+            if (dir != null) {
+                try { setting.setTempDir(dir) } catch (_: Throwable) { }
+            }
+            PDDocument.load(input, password, setting)
+        } catch (e: InvalidPasswordException) {
+            throw e
+        } catch (_: Throwable) {
+            PDDocument.load(input, password)
         }
     }
 
@@ -148,7 +171,7 @@ object PdfTools {
 
     fun pdfState(input: File): PdfState {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 when {
                     doc.isEncrypted -> PdfState.LOCKED
                     doc.numberOfPages <= 0 -> PdfState.INVALID
@@ -229,7 +252,7 @@ object PdfTools {
     fun split(input: File, outputDir: File): List<File> {
         val created = mutableListOf<File>()
         try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val total = doc.numberOfPages
                 var index = 1
                 // (P-M8): the old code ran Splitter.split(doc) once,
@@ -305,7 +328,7 @@ object PdfTools {
         isCancelled: (() -> Boolean)? = null
     ): Long {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 doc.documentInformation = PDDocumentInformation()
                 // Flate-compress unfiltered streams. A stream with
                 // no filter holds raw bytes; wrapping them in
@@ -587,7 +610,7 @@ object PdfTools {
     ): Int {
         var replaced = 0
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val totalPages = doc.numberOfPages
                 var pageIndex = 0
                 for (page in doc.pages) {
@@ -1310,32 +1333,44 @@ object PdfTools {
     )
 
     /**
-     * Custom-size Smart Compress — TARGET REACH (v0.1.353,
-     * user: "target 10 MB -> result 12.4 MB" is a bug; the
-     * result must reach at/below the target whenever that is
-     * physically possible, at the best quality that fits).
-     * The v0.1.352 single encode overshot whenever the size
-     * estimate was off. Now a BOUNDED search, max 4 encodes:
-     *  - attempt 1 at the estimated level (real Smart sizes
-     *    when known, else the target/original ratio — same
-     *    estimation as v0.1.352, Smart levels untouched);
-     *  - overshoot: jump down the ladder by the measured
-     *    overshoot ratio and encode again;
-     *  - big undershoot (<75% of target): try a higher level
-     *    for better quality, keeping the fitting result if
-     *    the stronger-quality attempt overshoots;
-     *  - the ladder extends below the old floor (72 DPI/20%)
-     *    for Custom ONLY — 60/18, 50/15, 42/12, 36/10, 30/8,
-     *    24/6 — so a tiny target gets the smallest honest
-     *    result instead of stopping at 8 MB for a 10 KB ask.
-     *    A target below even that floor (10 KB for 390 pages)
-     *    returns the floor result with reached=false; the UI
-     *    says so truthfully. Never loops, never returns a
-     *    file bigger than the original, cancel deletes every
-     *    temp. Progress percent is monotonic across attempts
-     *    (attempt ranges 0-55 / 55-80 / 80-92 / 92-99), so it
-     *    never shows 100% and then continues; the caller
-     *    shows 100% only at the real end.
+     * Custom-size Smart Compress — ONE RUN (v0.1.354, user:
+     * "pages 1 to 390 ran about 10 times"). The v0.1.353
+     * bounded search re-encoded the whole PDF up to 4 times,
+     * so the page counter restarted again and again. Now
+     * exactly ONE pass over the pages: the page counter goes
+     * 1..N once, progress 0->100 once, one result.
+     *
+     * How the single pass still lands slightly BELOW the
+     * target (10 MB -> about 9.8 MB, never exact, never
+     * above, not far below):
+     *  - pre-analysis of the parsed document: page count,
+     *    every unique replaceable image and its stored size,
+     *    so the non-image overhead is known up front;
+     *  - the aim is 98% of the target; the image budget is
+     *    aim minus overhead;
+     *  - the starting level comes from real Smart sizes when
+     *    known, else from the target ratio corrected by a
+     *    small sample calibration (up to 3 representative
+     *    images encoded in memory BEFORE page 1 — no page
+     *    counter is shown for it, samples are discarded);
+     *  - inside the pass, each image is encoded once at a
+     *    finely interpolated level; its real size then
+     *    adjusts the level for the REMAINING images
+     *    (feedback), so early error is absorbed later in the
+     *    same run instead of needing another run;
+     *  - near the end (or with very few images) one image
+     *    that lands far from its share is re-encoded once at
+     *    a corrected level inside the same page — the page
+     *    counter never restarts;
+     *  - an image is only replaced when the replacement is
+     *    genuinely smaller than the original stream, so the
+     *    output can never grow past the original;
+     *  - the quality floor is unchanged (24 DPI / JPEG 6%):
+     *    a target below what the floor can reach returns the
+     *    smallest honest result with reached=false.
+     * Smart levels, WhatsApp Optimize and every other
+     * algorithm are untouched. Cancel is checked between
+     * pages/images and deletes the partial output.
      */
     fun compressSmartToTarget(
         input: File,
@@ -1348,170 +1383,448 @@ object PdfTools {
         knownSizes: List<Triple<Int, Float, Long>> = emptyList()
     ): SmartTargetResult {
         val inputSize = input.length()
-        val ladder = listOf(
-            200 to 0.90f, 150 to 0.82f, 100 to 0.70f, 72 to 0.60f,
-            72 to 0.50f, 72 to 0.40f, 72 to 0.30f, 72 to 0.20f,
-            60 to 0.18f, 50 to 0.15f, 42 to 0.12f, 36 to 0.10f,
-            30 to 0.08f, 24 to 0.06f
+        val output = File(
+            outDir, "custom_${System.currentTimeMillis()}.pdf"
         )
-        fun ladderIndex(dpi: Int, q: Float): Int =
-            ladder.indexOfFirst { it.first == dpi && it.second == q }
-        var idx: Int = if (knownSizes.isNotEmpty()) {
-            val fitting = knownSizes.firstOrNull {
-                it.third in 1..targetBytes && it.third < inputSize
-            }
-            if (fitting != null) {
-                ladderIndex(fitting.first, fitting.second)
-                    .takeIf { it >= 0 } ?: 7
-            } else {
-                // No computed level fits: start just below the
-                // strongest computed level instead of jumping
-                // straight to the floor — quality stays as high
-                // as the target allows.
-                val strongestKnown = knownSizes.maxOfOrNull {
-                    ladderIndex(it.first, it.second)
-                } ?: 7
-                (strongestKnown + 1).coerceIn(0, ladder.lastIndex)
-            }
-        } else {
-            val ratio = if (inputSize > 0) {
-                targetBytes.toDouble() / inputSize.toDouble()
-            } else 1.0
-            when {
-                ratio >= 0.65 -> 0
-                ratio >= 0.45 -> 1
-                ratio >= 0.30 -> 2
-                ratio >= 0.20 -> 3
-                ratio >= 0.15 -> 4
-                ratio >= 0.11 -> 5
-                ratio >= 0.08 -> 6
-                ratio >= 0.055 -> 7
-                ratio >= 0.04 -> 8
-                ratio >= 0.03 -> 9
-                ratio >= 0.022 -> 10
-                ratio >= 0.016 -> 11
-                ratio >= 0.012 -> 12
-                else -> 13
-            }
+        fun cancelled(): Boolean = isCancelled?.invoke() == true
+        fun fail(): SmartTargetResult {
+            try { output.delete() } catch (_: Throwable) { }
+            return SmartTargetResult(null, inputSize, false, inputSize)
         }
-        val maxAttempts = 4
-        // Progress range per attempt (percent): monotonic, and
-        // 100 is reserved for the caller's completion.
-        val rangeStart = intArrayOf(0, 55, 80, 92)
-        val rangeEnd = intArrayOf(55, 80, 92, 99)
-        var bestFit: File? = null
-        var bestFitSize = 0L
-        var smallest: File? = null
-        var smallestSize = Long.MAX_VALUE
-        fun deleteQuiet(f: File?) {
-            if (f != null) try { f.delete() } catch (_: Throwable) { }
-        }
-        fun cleanupAll() {
-            deleteQuiet(bestFit); deleteQuiet(smallest)
-            bestFit = null; smallest = null
-        }
-        var attempt = 0
-        val triedLevels = mutableSetOf<Int>()
-        while (attempt < maxAttempts) {
-            // Never encode the same level twice (an overshoot
-            // after a quality-up attempt would otherwise jump
-            // back to the level that already fit).
-            if (!triedLevels.add(idx)) break
-            if (isCancelled?.invoke() == true) {
-                cleanupAll()
-                return SmartTargetResult(null, inputSize, false, inputSize)
-            }
-            val (dpi, q) = ladder[idx]
-            val f = File(
-                outDir,
-                "target_${dpi}_${(q * 100).toInt()}_a$attempt.pdf"
-            )
-            val a = attempt
-            val replaced = compressSmart(
-                input, f, dpi, q,
-                onPage = { page, totalPages ->
-                    val frac = if (totalPages > 0) {
-                        page.toFloat() / totalPages
-                    } else 0f
-                    val percent = (rangeStart[a] +
-                        (rangeEnd[a] - rangeStart[a]) * frac)
-                        .toInt().coerceIn(0, 99)
-                    try { onProgress?.invoke(page, totalPages, percent) }
-                    catch (_: Throwable) { }
-                },
-                isCancelled = isCancelled
-            )
-            attempt++
-            if (isCancelled?.invoke() == true) {
-                deleteQuiet(f); cleanupAll()
-                return SmartTargetResult(null, inputSize, false, inputSize)
-            }
-            if (replaced < 0 || !f.exists() || f.length() <= 0L) {
-                deleteQuiet(f)
-                break
-            }
-            val size = f.length()
-            if (size < smallestSize && size < inputSize) {
-                if (smallest !== bestFit) deleteQuiet(smallest)
-                smallest = f; smallestSize = size
-            } else if (f !== bestFit) {
-                deleteQuiet(f)
-            }
-            if (size <= targetBytes && size < inputSize) {
-                // Fits. The best fitting result is the LARGEST
-                // size at/below target (highest quality); a
-                // smaller fit never replaces it. If it
-                // undershoots a lot and a higher level is
-                // untried, spend one attempt on better quality.
-                if (size > bestFitSize) {
-                    if (bestFit !== f && bestFit !== smallest) {
-                        deleteQuiet(bestFit)
+        if (targetBytes <= 0L || inputSize <= 0L) return fail()
+        val aim = minOf(
+            CustomTargetMath.aimBytes(targetBytes), inputSize - 1
+        ).coerceAtLeast(1L)
+        return try {
+            loadMixed(input, 16L).use { doc ->
+                val totalPages = doc.numberOfPages
+                if (totalPages <= 0) return fail()
+
+                // ---- Pre-analysis: unique replaceable images.
+                // One entry per stored image stream, however
+                // many pages reference it.
+                class ImgInfo(
+                    val image: PDImageXObject,
+                    val origLen: Long,
+                    val pageW: Float,
+                    val pageH: Float
+                )
+                val infos = LinkedHashMap<COSStream, ImgInfo>()
+                fun collect(
+                    resources: PDResources?,
+                    pageW: Float,
+                    pageH: Float,
+                    visited: MutableSet<COSDictionary>
+                ) {
+                    if (resources == null) return
+                    if (!visited.add(resources.cosObject)) return
+                    val names = try {
+                        resources.xObjectNames?.toList()
+                    } catch (_: Throwable) { null } ?: return
+                    for (name in names) {
+                        val xObject = try {
+                            resources.getXObject(name)
+                        } catch (_: Throwable) { null } ?: continue
+                        when (xObject) {
+                            is PDImageXObject -> {
+                                val key = xObject.cosObject
+                                if (!infos.containsKey(key)) {
+                                    val pixels = xObject.width.toLong() *
+                                        xObject.height.toLong()
+                                    // Replaceable = the Smart rule
+                                    // (large image) or bigger than
+                                    // a page at the floor DPI, so
+                                    // a tiny target can still
+                                    // shrink it. Smaller images
+                                    // stay byte-identical.
+                                    val floorW = (pageW / 72f * 24f).toInt()
+                                    val floorH = (pageH / 72f * 24f).toInt()
+                                    if (pixels > 50_000L ||
+                                        xObject.width > floorW ||
+                                        xObject.height > floorH
+                                    ) {
+                                        val len = try {
+                                            key.getLength()
+                                        } catch (_: Throwable) { 0L }
+                                        if (len > 0L) {
+                                            infos[key] = ImgInfo(
+                                                xObject, len, pageW, pageH
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            is PDFormXObject -> collect(
+                                xObject.resources, pageW, pageH, visited
+                            )
+                            else -> { }
+                        }
                     }
-                    bestFit = f; bestFitSize = size
-                } else if (f !== smallest) {
-                    deleteQuiet(f)
                 }
-                val undershoot = targetBytes > 0 &&
-                    size * 100 < targetBytes * 75
-                if (undershoot && idx > 0 && attempt < maxAttempts) {
-                    // Jump up by the measured headroom (each
-                    // ladder step grows the file ~1.25x).
-                    val headroom = targetBytes.toDouble() / size
-                    var steps = 1
-                    var grown = 1.25
-                    while (grown * 1.25 <= headroom && steps < idx) {
-                        grown *= 1.25; steps++
+                val collectVisited =
+                    java.util.Collections.newSetFromMap(
+                        java.util.IdentityHashMap<COSDictionary, Boolean>()
+                    )
+                for (page in doc.pages) {
+                    if (cancelled()) return fail()
+                    collect(
+                        page.resources,
+                        page.mediaBox.width, page.mediaBox.height,
+                        collectVisited
+                    )
+                }
+                val totalOrigImageBytes = infos.values.sumOf { it.origLen }
+                // Everything that is not a replaceable image
+                // stream stays in the output: content, fonts,
+                // kept images, structure. Add a small save
+                // safety (xref/objects) inside the 98% aim.
+                val rawOverhead = (inputSize - totalOrigImageBytes)
+                    .coerceAtLeast(0L)
+                val saveSafety = minOf(
+                    totalPages.toLong() * 128L + 1024L,
+                    (aim / 100L).coerceAtLeast(1024L)
+                )
+                val overhead = rawOverhead + saveSafety
+                var remainingBudget = (aim - overhead)
+                    .coerceAtMost(totalOrigImageBytes)
+                var remainingOrig = totalOrigImageBytes
+
+                // Encode one image at [level]; returns the
+                // replacement and its real stream size, or
+                // null when it cannot be encoded. The caller
+                // closes the stream if it decides not to keep
+                // the replacement.
+                fun encodeAt(
+                    info: ImgInfo, level: Double
+                ): Pair<PDImageXObject, Long>? {
+                    val (dpi, quality) =
+                        CustomTargetMath.paramsAt(level)
+                    val maxW = (info.pageW / 72f * dpi).toInt()
+                        .coerceAtLeast(1)
+                    val maxH = (info.pageH / 72f * dpi).toInt()
+                        .coerceAtLeast(1)
+                    val image = info.image
+                    val bitmap = try {
+                        image.image
+                    } catch (_: Throwable) { null } ?: return null
+                    try {
+                        val needsDownscale = image.width > maxW ||
+                            image.height > maxH
+                        val scaled = if (needsDownscale) {
+                            val scale = minOf(
+                                maxW / bitmap.width.toFloat(),
+                                maxH / bitmap.height.toFloat()
+                            ).coerceAtMost(1f)
+                            Bitmap.createScaledBitmap(
+                                bitmap,
+                                (bitmap.width * scale).toInt()
+                                    .coerceAtLeast(1),
+                                (bitmap.height * scale).toInt()
+                                    .coerceAtLeast(1),
+                                true
+                            )
+                        } else {
+                            bitmap
+                        }
+                        // Same codec choice as Smart: JPEG, and
+                        // lossless when it is genuinely smaller
+                        // (screenshots / line art), modest
+                        // opaque sizes only.
+                        val jpeg = try {
+                            JPEGFactory.createFromImage(
+                                doc, scaled, quality
+                            )
+                        } catch (_: Throwable) { null }
+                        var result = jpeg
+                        val scaledPixels = scaled.width.toLong() *
+                            scaled.height.toLong()
+                        if (!scaled.hasAlpha() &&
+                            scaledPixels <= 3_000_000L
+                        ) {
+                            val lossless = try {
+                                LosslessFactory.createFromImage(
+                                    doc, scaled
+                                )
+                            } catch (_: Throwable) { null }
+                            if (lossless != null) {
+                                if (jpeg == null) {
+                                    result = lossless
+                                } else {
+                                    val jpegSize = try {
+                                        jpeg.getCOSStream().getLength()
+                                    } catch (_: Throwable) { -1L }
+                                    val losslessSize = try {
+                                        lossless.getCOSStream()
+                                            .getLength()
+                                    } catch (_: Throwable) { -1L }
+                                    if (losslessSize > 0 &&
+                                        (jpegSize <= 0 ||
+                                            losslessSize < jpegSize)
+                                    ) {
+                                        try {
+                                            jpeg.getCOSStream().close()
+                                        } catch (_: Throwable) { }
+                                        result = lossless
+                                    } else {
+                                        try {
+                                            lossless.getCOSStream()
+                                                .close()
+                                        } catch (_: Throwable) { }
+                                    }
+                                }
+                            }
+                        }
+                        if (scaled !== bitmap) {
+                            try { scaled.recycle() } catch (_: Throwable) { }
+                        }
+                        val made = result ?: return null
+                        val size = try {
+                            made.getCOSStream().getLength()
+                        } catch (_: Throwable) { -1L }
+                        if (size <= 0L) {
+                            try {
+                                made.getCOSStream().close()
+                            } catch (_: Throwable) { }
+                            return null
+                        }
+                        return made to size
+                    } finally {
+                        try { bitmap.recycle() } catch (_: Throwable) { }
                     }
-                    idx = (idx - steps).coerceAtLeast(0)
-                    continue
                 }
-                break
+
+                // ---- Starting level.
+                var level = CustomTargetMath.levelFromKnownSizes(
+                    knownSizes, aim
+                ) ?: CustomTargetMath.initialLevel(
+                    targetBytes, inputSize
+                )
+                if (knownSizes.isEmpty() && infos.isNotEmpty() &&
+                    remainingBudget > 0L
+                ) {
+                    // Sample calibration BEFORE page 1: up to 3
+                    // images spread over the document's image
+                    // bytes, encoded in memory at the starting
+                    // level and discarded. This measures this
+                    // PDF's real bytes-per-level instead of
+                    // guessing, so the one pass starts close.
+                    val ordered = infos.values.toList()
+                    val sampleIdx = sortedSetOf(
+                        0, ordered.size / 2, ordered.lastIndex
+                    )
+                    var sampleOrig = 0L
+                    var sampleMade = 0L
+                    for (i in sampleIdx) {
+                        if (cancelled()) return fail()
+                        val info = ordered[i]
+                        // A huge sample image costs as much as
+                        // its page will; cap the calibration
+                        // work to representative sizes.
+                        if (info.origLen > inputSize / 4 &&
+                            ordered.size > 3
+                        ) continue
+                        val made = encodeAt(info, level) ?: continue
+                        sampleOrig += info.origLen
+                        sampleMade += made.second
+                        try {
+                            made.first.getCOSStream().close()
+                        } catch (_: Throwable) { }
+                    }
+                    if (sampleOrig > 0L && sampleMade > 0L &&
+                        remainingOrig > 0L
+                    ) {
+                        val observed = sampleMade.toDouble() /
+                            sampleOrig.toDouble()
+                        val needed = remainingBudget.toDouble() /
+                            remainingOrig.toDouble()
+                        level = CustomTargetMath.levelForRatio(
+                            needed, observed, level,
+                            maxMove = CustomTargetMath.ladder.size
+                                .toDouble()
+                        )
+                    }
+                }
+                if (remainingBudget <= 0L) {
+                    // Even the overhead alone meets the aim:
+                    // strongest floor, smallest honest result.
+                    level = CustomTargetMath.ladder.lastIndex
+                        .toDouble()
+                }
+
+                // ---- The single pass. Pages 1..N, once.
+                val replacements =
+                    java.util.IdentityHashMap<COSStream, PDImageXObject?>()
+                var observedRatio = -1.0
+                val fewImages = infos.size <= 6
+
+                fun processImage(info: ImgInfo): PDImageXObject? {
+                    val share = if (remainingOrig > 0L) {
+                        remainingBudget.toDouble() *
+                            info.origLen.toDouble() /
+                            remainingOrig.toDouble()
+                    } else 0.0
+                    var made = encodeAt(info, level)
+                    // End-of-run / few-image correction: when
+                    // there are not enough images left for the
+                    // feedback to absorb a big miss, re-encode
+                    // THIS image once at a corrected level,
+                    // inside the same page. The page counter
+                    // never restarts.
+                    val remainingAfter = remainingOrig - info.origLen
+                    val nearEnd = fewImages ||
+                        remainingAfter < info.origLen * 2
+                    if (made != null && nearEnd && share > 0.0) {
+                        val size = made.second.toDouble()
+                        val tooBig = size > share * 1.10 &&
+                            level < CustomTargetMath.ladder
+                                .lastIndex.toDouble()
+                        val tooSmall = size < share * 0.70 &&
+                            size < info.origLen.toDouble() &&
+                            level > 0.0
+                        if (tooBig || tooSmall) {
+                            val corrected =
+                                CustomTargetMath.levelForRatio(
+                                    share / info.origLen.toDouble(),
+                                    size / info.origLen.toDouble(),
+                                    level, maxMove = 4.0
+                                )
+                            if (corrected != level) {
+                                val retry = encodeAt(info, corrected)
+                                if (retry != null) {
+                                    val keepRetry = if (tooBig) {
+                                        retry.second < made.second
+                                    } else {
+                                        retry.second.toDouble() <=
+                                            share * 1.02 &&
+                                            retry.second > made.second
+                                    }
+                                    if (keepRetry) {
+                                        try {
+                                            made.first.getCOSStream()
+                                                .close()
+                                        } catch (_: Throwable) { }
+                                        made = retry
+                                        level = corrected
+                                    } else {
+                                        try {
+                                            retry.first.getCOSStream()
+                                                .close()
+                                        } catch (_: Throwable) { }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Keep a replacement only when genuinely
+                    // smaller than the original stream.
+                    val keep = made != null &&
+                        made.second < info.origLen
+                    val actualBytes = if (keep) {
+                        made!!.second
+                    } else {
+                        if (made != null) {
+                            try {
+                                made.first.getCOSStream().close()
+                            } catch (_: Throwable) { }
+                        }
+                        info.origLen
+                    }
+                    // Feedback for the remaining images.
+                    remainingBudget -= actualBytes
+                    remainingOrig -= info.origLen
+                    val ratio = actualBytes.toDouble() /
+                        info.origLen.toDouble()
+                    observedRatio = if (observedRatio < 0.0) {
+                        ratio
+                    } else {
+                        observedRatio * 0.7 + ratio * 0.3
+                    }
+                    if (remainingOrig > 0L) {
+                        level = if (remainingBudget <= 0L) {
+                            CustomTargetMath.ladder.lastIndex
+                                .toDouble()
+                        } else {
+                            CustomTargetMath.levelForRatio(
+                                remainingBudget.toDouble() /
+                                    remainingOrig.toDouble(),
+                                observedRatio, level
+                            )
+                        }
+                    }
+                    return if (keep) made!!.first else null
+                }
+
+                fun applyToResources(
+                    resources: PDResources?,
+                    visited: MutableSet<COSDictionary>
+                ) {
+                    if (resources == null) return
+                    if (!visited.add(resources.cosObject)) return
+                    val names = try {
+                        resources.xObjectNames?.toList()
+                    } catch (_: Throwable) { null } ?: return
+                    for (name in names) {
+                        if (cancelled()) return
+                        val xObject = try {
+                            resources.getXObject(name)
+                        } catch (_: Throwable) { null } ?: continue
+                        when (xObject) {
+                            is PDImageXObject -> {
+                                val key = xObject.cosObject
+                                val info = infos[key] ?: continue
+                                if (!replacements.containsKey(key)) {
+                                    replacements[key] =
+                                        processImage(info)
+                                }
+                                val replacement = replacements[key]
+                                if (replacement != null) {
+                                    try {
+                                        resources.put(name, replacement)
+                                    } catch (_: Throwable) { }
+                                }
+                            }
+                            is PDFormXObject -> applyToResources(
+                                xObject.resources, visited
+                            )
+                            else -> { }
+                        }
+                    }
+                }
+
+                val applyVisited =
+                    java.util.Collections.newSetFromMap(
+                        java.util.IdentityHashMap<COSDictionary, Boolean>()
+                    )
+                var pageIndex = 0
+                for (page in doc.pages) {
+                    if (cancelled()) return fail()
+                    pageIndex++
+                    val percent = (pageIndex * 99 / totalPages)
+                        .coerceIn(0, 99)
+                    try {
+                        onProgress?.invoke(pageIndex, totalPages, percent)
+                    } catch (_: Throwable) { }
+                    applyToResources(page.resources, applyVisited)
+                }
+                if (cancelled()) return fail()
+                try {
+                    doc.documentInformation = PDDocumentInformation()
+                } catch (_: Throwable) { }
+                doc.save(output)
             }
-            // Overshoot (or not smaller than the original):
-            // jump down by the measured ratio. Each ladder
-            // step shrinks the file to roughly 0.78x.
-            if (idx >= ladder.lastIndex) break
-            val ratio = if (size > 0) {
-                targetBytes.toDouble() / size
-            } else 0.0
-            var steps = 1
-            var shrunk = 0.78
-            while (shrunk > ratio && idx + steps < ladder.lastIndex) {
-                shrunk *= 0.78; steps++
+            if (cancelled()) return fail()
+            val size = if (output.exists()) output.length() else 0L
+            if (size <= 0L || size >= inputSize) {
+                // Never hand back a file that is not smaller
+                // than the original.
+                return fail()
             }
-            idx = (idx + steps).coerceAtMost(ladder.lastIndex)
-            if (attempt >= maxAttempts) break
-        }
-        if (bestFit != null) {
-            if (smallest !== bestFit) deleteQuiet(smallest)
-            return SmartTargetResult(bestFit, bestFitSize, true, bestFitSize)
-        }
-        if (smallest != null) {
-            return SmartTargetResult(
-                smallest, smallestSize, false, smallestSize
+            SmartTargetResult(
+                output, size, size <= targetBytes, size
             )
+        } catch (_: Throwable) {
+            fail()
         }
-        return SmartTargetResult(null, inputSize, false, inputSize)
     }
 
     /** Walk a page's XObjects (including nested Form XObjects) and downscale images. Returns the count replaced. */
@@ -1923,7 +2236,7 @@ object PdfTools {
     /** Rotate only [pageOneBased] (1-based), or every page when null. */
     fun rotate(input: File, output: File, degrees: Int, pageOneBased: Int?): Boolean {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 if (pageOneBased == null) {
                     for (page in doc.pages) {
                         page.rotation = (page.rotation + degrees) % 360
@@ -1954,7 +2267,7 @@ object PdfTools {
      */
     fun rotatePages(input: File, output: File, rotations: Map<Int, Int>): Boolean {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 for ((pageOneBased, deg) in rotations) {
                     val d = ((deg % 360) + 360) % 360
                     if (d == 0) continue
@@ -2001,7 +2314,7 @@ object PdfTools {
     ): Int {
         return try {
             var stamped = 0
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val total = doc.numberOfPages
                 val to = minOf(opts.toPage, total)
                 val font = PDType1Font.HELVETICA_BOLD
@@ -2130,7 +2443,7 @@ object PdfTools {
     ): Boolean {
         return try {
             var stamped = 0
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val total = doc.numberOfPages
                 val to = minOf(opts.toPage, total)
                 for (index in 0 until total) {
@@ -2218,7 +2531,7 @@ object PdfTools {
         if (pages.isEmpty()) return 0
         return try {
             var removed = 0
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val total = doc.numberOfPages
                 // Remove from the end so earlier indexes stay valid.
                 val sorted = pages.filter { it in 1..total }.sortedDescending()
@@ -2241,7 +2554,7 @@ object PdfTools {
     fun extractPages(input: File, output: File, pages: Set<Int>): Int {
         return try {
             var kept = 0
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val total = doc.numberOfPages
                 val keep = pages.filter { it in 1..total }.sorted()
                 if (keep.isEmpty()) return -1
@@ -2505,7 +2818,7 @@ object PdfTools {
      */
     fun isLocked(input: File): Boolean {
         return try {
-            PDDocument.load(input).use { false }
+            loadMixed(input).use { false }
         } catch (e: InvalidPasswordException) {
             true
         } catch (_: Throwable) {
@@ -2519,7 +2832,7 @@ object PdfTools {
      */
     fun protect(input: File, output: File, password: String): Boolean {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val permission = AccessPermission()
                 val policy = StandardProtectionPolicy(password, password, permission)
                 // (P-M5): 256-bit selects AES-256 in PDFBox 2.x.
@@ -2543,7 +2856,7 @@ object PdfTools {
      */
     fun unlock(input: File, output: File, password: String): Boolean {
         return try {
-            PDDocument.load(input, password).use { doc ->
+            loadMixedPassword(input, password).use { doc ->
                 // Saving without a policy strips the protection.
                 doc.isAllSecurityToBeRemoved = true
                 doc.save(output)
@@ -2562,13 +2875,23 @@ object PdfTools {
      */
     fun organize(input: File, output: File, order: List<Int>): Boolean {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val total = doc.numberOfPages
                 if (order.size != total) return false
                 if (order.toSet().size != total) return false
                 if (order.any { it < 1 || it > total }) return false
                 val pages = (0 until total).map { doc.getPage(it) }
-                val newDoc = PDDocument()
+                // v0.1.354 (big-PDF ensure): mixed temp-file
+                // storage for the rebuilt document too.
+                val newDocSetting = MemoryUsageSetting.setupMixed(
+                    16L * 1024L * 1024L
+                )
+                output.parentFile?.let { dir ->
+                    try {
+                        newDocSetting.setTempDir(dir)
+                    } catch (_: Throwable) { }
+                }
+                val newDoc = PDDocument(newDocSetting)
                 try {
                     for (n in order) {
                         newDoc.importPage(pages[n - 1])
@@ -2593,7 +2916,7 @@ object PdfTools {
      */
     fun repair(input: File, output: File): Boolean {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 doc.save(output)
             }
             true
@@ -2614,8 +2937,18 @@ object PdfTools {
      */
     fun resizePages(input: File, output: File, target: PDRectangle, fit: Boolean = true): Boolean {
         return try {
-            PDDocument.load(input).use { src ->
-                PDDocument().use { dst ->
+            loadMixed(input).use { src ->
+                // v0.1.354 (big-PDF ensure): mixed temp-file
+                // storage for the resized document too.
+                val dstSetting = MemoryUsageSetting.setupMixed(
+                    16L * 1024L * 1024L
+                )
+                output.parentFile?.let { dir ->
+                    try {
+                        dstSetting.setTempDir(dir)
+                    } catch (_: Throwable) { }
+                }
+                PDDocument(dstSetting).use { dst ->
                     val layer = LayerUtility(dst)
                     for (page in src.pages) {
                         val srcBox = page.mediaBox
@@ -2669,7 +3002,7 @@ object PdfTools {
      * not the raw mediaBox. */
     fun pageInfo(input: File, pageIndex: Int): Triple<Int, Float, Float>? {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val total = doc.numberOfPages
                 if (pageIndex !in 0 until total) return null
                 val page = doc.getPage(pageIndex)
@@ -2759,7 +3092,7 @@ object PdfTools {
             val bitmap = BitmapFactory.decodeFile(signaturePng.absolutePath)
                 ?: return false
             try {
-                PDDocument.load(input).use { doc ->
+                loadMixed(input).use { doc ->
                     val page = doc.getPage(pageIndex)
                     val img = LosslessFactory.createFromImage(doc, bitmap)
                     // (P-H4): (x, y, w, h) are DISPLAYED points —
@@ -2811,7 +3144,7 @@ object PdfTools {
         // a failure, not a success. Callers already guard this.
         if (placements.isEmpty()) return false
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 for (p in placements) {
                     if (p.page !in 0 until doc.numberOfPages) continue
                     val page = doc.getPage(p.page)
@@ -2849,7 +3182,7 @@ object PdfTools {
      */
     fun renderPageThumb(input: File, pageIndex: Int, maxWidthPx: Int): Bitmap? {
         return try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 if (pageIndex !in 0 until doc.numberOfPages) return null
                 val page = doc.getPage(pageIndex)
                 val box = page.mediaBox
@@ -2894,7 +3227,7 @@ object PdfTools {
         onThumb: (Int, Bitmap?) -> Unit
     ) {
         try {
-            PDDocument.load(input).use { doc ->
+            loadMixed(input).use { doc ->
                 val renderer = PDFRenderer(doc)
                 for (i in 0 until doc.numberOfPages) {
                     if (isCancelled()) return
