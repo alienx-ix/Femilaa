@@ -56,6 +56,8 @@ object MediaStoreSaver {
         LOG("Download/Femilaa", "text/plain")
     }
 
+    internal const val EXTRA_LEGACY_GENERATION = "femilaa_legacy_generation"
+
     /** Save [file] as [displayName] in the shared [Kind] folder. Null on failure.
      *  [mimeOverride] replaces the Kind's default MIME when the file's real
      *  type differs (e.g. a WebM video saved through the VIDEO kind). */
@@ -181,6 +183,18 @@ object MediaStoreSaver {
 
     private val pendingLegacySaves = mutableListOf<PendingLegacySave>()
 
+    // v0.1.359: ONE central permission request. Guarded by
+    // synchronized(pendingLegacySaves) together with the queue:
+    // the first queued save launches the permission activity,
+    // simultaneous saves only queue and wait — they never launch
+    // a second activity. [legacyPermissionGeneration] identifies
+    // the in-flight request so a stale activity (e.g. returning
+    // after every waiter timed out and a NEW request started)
+    // cannot complete/clear the newer request. Android 10+
+    // never touches any of this.
+    private var legacyPermissionInFlight = false
+    private var legacyPermissionGeneration = 0L
+
     /** Last denial, so a multi-save loop does not re-ask (and
      *  re-toast) once per file right after the user said no. */
     @Volatile
@@ -197,20 +211,36 @@ object MediaStoreSaver {
         val pending = PendingLegacySave(
             file, kind, displayName, mime, waitForResult = !onMainThread
         )
-        synchronized(pendingLegacySaves) { pendingLegacySaves.add(pending) }
-        // Permission dialogs belong on the main thread; save()
-        // usually runs on a background thread.
-        Handler(Looper.getMainLooper()).post {
-            try {
-                val intent = Intent(context, LegacySavePermissionActivity::class.java)
-                if (context !is Activity) {
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Queue + launch decision atomically: only the save that
+        // finds no request in flight launches the activity.
+        val launchGeneration: Long?
+        synchronized(pendingLegacySaves) {
+            pendingLegacySaves.add(pending)
+            if (legacyPermissionInFlight) {
+                launchGeneration = null
+            } else {
+                legacyPermissionInFlight = true
+                launchGeneration = ++legacyPermissionGeneration
+            }
+        }
+        if (launchGeneration != null) {
+            // Permission dialogs belong on the main thread; save()
+            // usually runs on a background thread.
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    val intent = Intent(context, LegacySavePermissionActivity::class.java)
+                    intent.putExtra(EXTRA_LEGACY_GENERATION, launchGeneration)
+                    if (context !is Activity) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                } catch (_: Throwable) {
+                    // Could not even ask — fail the queued saves
+                    // instead of leaving callers waiting forever.
+                    completePendingLegacySaves(
+                        context, granted = false, generation = launchGeneration
+                    )
                 }
-                context.startActivity(intent)
-            } catch (_: Throwable) {
-                // Could not even ask — fail the queued saves
-                // instead of leaving callers waiting forever.
-                completePendingLegacySaves(context, granted = false)
             }
         }
         if (onMainThread) return null
@@ -225,7 +255,17 @@ object MediaStoreSaver {
             false
         }
         if (!answered) {
-            synchronized(pendingLegacySaves) { pendingLegacySaves.remove(pending) }
+            synchronized(pendingLegacySaves) {
+                pendingLegacySaves.remove(pending)
+                // Last waiter gone: release the in-flight slot so
+                // a later save can ask again. Bumping the
+                // generation makes the abandoned activity's late
+                // answer a no-op for any newer request.
+                if (pendingLegacySaves.isEmpty() && legacyPermissionInFlight) {
+                    legacyPermissionInFlight = false
+                    legacyPermissionGeneration++
+                }
+            }
             return null
         }
         return pending.result
@@ -235,11 +275,20 @@ object MediaStoreSaver {
      *  user's answer. Takes the whole queue atomically, so a
      *  save can never run twice, then performs each queued save
      *  exactly once (granted) or fails it (denied). */
-    internal fun completePendingLegacySaves(context: Context, granted: Boolean) {
+    internal fun completePendingLegacySaves(
+        context: Context, granted: Boolean, generation: Long
+    ) {
         val queue: List<PendingLegacySave>
         synchronized(pendingLegacySaves) {
+            // Stale activity (its waiters all timed out and a
+            // newer request may be in flight): never drain or
+            // clear the newer request's queue/flag.
+            if (!legacyPermissionInFlight ||
+                generation != legacyPermissionGeneration
+            ) return
             queue = pendingLegacySaves.toList()
             pendingLegacySaves.clear()
+            legacyPermissionInFlight = false
         }
         if (queue.isEmpty()) return
         if (!granted) {
@@ -402,12 +451,19 @@ object MediaStoreSaver {
  * manifest; never launched by anything else.
  */
 class LegacySavePermissionActivity : Activity() {
+    private var generation = -1L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        generation = intent?.getLongExtra(
+            MediaStoreSaver.EXTRA_LEGACY_GENERATION, -1L
+        ) ?: -1L
         if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
             PackageManager.PERMISSION_GRANTED
         ) {
-            MediaStoreSaver.completePendingLegacySaves(this, granted = true)
+            MediaStoreSaver.completePendingLegacySaves(
+                this, granted = true, generation = generation
+            )
             finish()
             return
         }
@@ -416,7 +472,9 @@ class LegacySavePermissionActivity : Activity() {
                 arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 7101
             )
         } catch (_: Throwable) {
-            MediaStoreSaver.completePendingLegacySaves(this, granted = false)
+            MediaStoreSaver.completePendingLegacySaves(
+                this, granted = false, generation = generation
+            )
             finish()
         }
     }
@@ -430,7 +488,9 @@ class LegacySavePermissionActivity : Activity() {
         if (requestCode != 7101) return
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
-        MediaStoreSaver.completePendingLegacySaves(this, granted)
+        MediaStoreSaver.completePendingLegacySaves(
+            this, granted, generation = generation
+        )
         finish()
     }
 }

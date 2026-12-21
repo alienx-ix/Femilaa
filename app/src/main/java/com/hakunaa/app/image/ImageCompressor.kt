@@ -1492,32 +1492,45 @@ object ImageCompressor {
 
     fun adjustFull(input: File, output: File, p: AdjustParams): Boolean {
         return try {
-            // v0.1.350 (memory): tiled — region-decode horizontal
-            // strips (with a 1-row halo when sharpening), adjust
-            // each with global vignette coords, and write into
-            // the result. Peak is result + one strip instead of
-            // full source + full result (108 MP: ~496 MB, not
-            // ~864 MB). Any region failure falls back to the old
-            // full decode below. Adjustments/JPEG 90 untouched;
-            // v0.1.270 EXIF-upright behaviour kept by the region
-            // helper.
+            // v0.1.359 (memory): NO full-resolution output bitmap
+            // and NO full-decode retry on OOM. Adjusted strips are
+            // streamed to a temp raw RGB file (peak = a few strips,
+            // ~1 MP each, whatever the photo size: 12/48/108/200 MP
+            // all cost the same RAM), then encoded by FFmpeg's
+            // native MJPEG encoder at -q:v 2 with 4:4:4 chroma —
+            // HIGHER quality than the old Bitmap JPEG 90 (which
+            // also subsampled chroma), same dimensions, same
+            // adjusted pixels; only the encoder/file size differ
+            // (file can be larger). On OOM the strip size steps
+            // down (lower-memory retry, never full decode); if
+            // even that fails, return false so the existing
+            // "Save failed" path shows — quality is never reduced
+            // to make it fit. The old full-decode path remains
+            // ONLY when region decode is unsupported AND the image
+            // is small (<=16 MP, <=64 MB bitmap); a huge image
+            // region decode cannot handle fails honestly instead
+            // of allocating hundreds of MB.
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(input.absolutePath, bounds)
             if (bounds.outWidth > 0 && bounds.outHeight > 0) {
                 val (dispW, dispH) = FileUtils.exifCorrectedDims(
                     input.absolutePath, bounds.outWidth, bounds.outHeight
                 )
-                val tiled = try {
-                    adjustFullTiled(input, dispW, dispH, p)
-                } catch (_: OutOfMemoryError) {
-                    null
-                }
-                if (tiled != null) {
-                    FileOutputStream(output).use { out ->
-                        tiled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                var stripPixels = 1024 * 1024
+                while (true) {
+                    try {
+                        val streamed = adjustFullStreamed(
+                            input, output, dispW, dispH, p, stripPixels
+                        )
+                        if (streamed != null) return streamed
+                        break // region decode unsupported: fallback below
+                    } catch (_: OutOfMemoryError) {
+                        if (stripPixels <= 64 * 1024) return false
+                        stripPixels /= 4
                     }
-                    tiled.recycle()
-                    return validOutput(output)
+                }
+                if (dispW.toLong() * dispH.toLong() > 16L * 1024 * 1024) {
+                    return false
                 }
             }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
@@ -1528,47 +1541,112 @@ object ImageCompressor {
             bitmap.recycle()
             result.recycle()
             validOutput(output)
+        } catch (_: OutOfMemoryError) {
+            false
         } catch (_: Throwable) {
             false
         }
     }
 
-    /** Tiled [adjustFull]: returns the adjusted full-size
-     * bitmap, or null to fall back (region decode unsupported
-     * for this file). */
-    private fun adjustFullTiled(
+    /** Streamed [adjustFull]: region-decode + adjust one strip
+     *  at a time, write its exact RGB pixels to a temp raw file,
+     *  then FFmpeg-encode that file (see [adjustFull]). Returns
+     *  true/false for a completed attempt, or null when region
+     *  decode is unsupported for this file (caller decides the
+     *  small-image fallback). OutOfMemoryError propagates so the
+     *  caller can retry with smaller strips. The temp raw file
+     *  (W*H*3 bytes on disk, not RAM) is always deleted; if
+     *  there is not enough free disk for it plus margin, fails
+     *  honestly (false) rather than reducing quality. */
+    private fun adjustFullStreamed(
         input: File,
+        output: File,
         dispW: Int,
         dispH: Int,
-        p: AdjustParams
-    ): Bitmap? {
-        val result = Bitmap.createBitmap(dispW, dispH, Bitmap.Config.ARGB_8888)
-        val stripRows = maxOf(1, (8 * 1024 * 1024) / maxOf(1, dispW))
-        val halo = if (p.sharpness != 0f) 1 else 0
-        var y = 0
-        while (y < dispH) {
-            val rows = minOf(stripRows, dispH - y)
-            val top = maxOf(0, y - halo)
-            val bottom = minOf(dispH, y + rows + halo)
-            val strip = decodeRegionWithExif(
-                input, android.graphics.Rect(0, top, dispW, bottom)
-            )
-            if (strip == null) {
-                result.recycle()
-                return null
+        p: AdjustParams,
+        stripPixels: Int
+    ): Boolean? {
+        val rawBytes = dispW.toLong() * dispH.toLong() * 3L
+        val dir = output.parentFile ?: input.parentFile ?: return false
+        try {
+            if (dir.usableSpace in 1 until rawBytes + 16L * 1024 * 1024) {
+                return false
             }
-            val adjusted = adjustBitmapInternal(strip, p, dispW, dispH, top)
-            strip.recycle()
-            // Copy only this strip's own rows (halo rows belong
-            // to the neighbouring strips).
-            val copyRows = rows
-            val buf = IntArray(dispW * copyRows)
-            adjusted.getPixels(buf, 0, dispW, 0, y - top, dispW, copyRows)
-            result.setPixels(buf, 0, dispW, 0, y, dispW, copyRows)
-            adjusted.recycle()
-            y += rows
+        } catch (_: Throwable) {
         }
-        return result
+        val raw = File(dir, "femilaa_adjust_raw_${System.nanoTime()}.rgb")
+        try {
+            val stripRows = maxOf(1, stripPixels / maxOf(1, dispW))
+            val halo = if (p.sharpness != 0f) 1 else 0
+            var regionUnsupported = false
+            java.io.BufferedOutputStream(FileOutputStream(raw), 256 * 1024).use { out ->
+                val rowPixels = IntArray(dispW)
+                val rowBytes = ByteArray(dispW * 3)
+                var y = 0
+                while (y < dispH) {
+                    val rows = minOf(stripRows, dispH - y)
+                    val top = maxOf(0, y - halo)
+                    val bottom = minOf(dispH, y + rows + halo)
+                    val strip = decodeRegionWithExif(
+                        input, android.graphics.Rect(0, top, dispW, bottom)
+                    )
+                    if (strip == null) {
+                        regionUnsupported = true
+                        break
+                    }
+                    val adjusted = adjustBitmapInternal(strip, p, dispW, dispH, top)
+                    strip.recycle()
+                    // Only this strip's own rows (halo rows belong
+                    // to the neighbouring strips), exact pixels.
+                    for (r in 0 until rows) {
+                        adjusted.getPixels(
+                            rowPixels, 0, dispW, 0, y - top + r, dispW, 1
+                        )
+                        var bi = 0
+                        for (px in rowPixels) {
+                            rowBytes[bi++] = ((px shr 16) and 0xFF).toByte()
+                            rowBytes[bi++] = ((px shr 8) and 0xFF).toByte()
+                            rowBytes[bi++] = (px and 0xFF).toByte()
+                        }
+                        out.write(rowBytes)
+                    }
+                    adjusted.recycle()
+                    y += rows
+                }
+            }
+            if (regionUnsupported) return null
+            if (!raw.exists() || raw.length() != rawBytes) return false
+            val argv = arrayOf(
+                "-y",
+                "-f", "rawvideo",
+                "-pix_fmt", "rgb24",
+                "-s", "${dispW}x${dispH}",
+                "-i", raw.absolutePath,
+                "-frames:v", "1",
+                "-c:v", "mjpeg",
+                "-q:v", "2",
+                "-pix_fmt", "yuvj444p",
+                "-f", "image2",
+                output.absolutePath
+            )
+            val session = FFmpegKit.executeWithArguments(argv)
+            val ok = ReturnCode.isSuccess(session.returnCode) &&
+                validOutput(output)
+            if (!ok) {
+                try { output.delete() } catch (_: Throwable) { }
+                return false
+            }
+            // Verify the encoded file really is full-size.
+            val ob = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(output.absolutePath, ob)
+            if (ob.outWidth != dispW || ob.outHeight != dispH) {
+                try { output.delete() } catch (_: Throwable) { }
+                return false
+            }
+            return true
+        } finally {
+            try { raw.delete() } catch (_: Throwable) { }
+        }
     }
 
     /** 3x3 sharpen: out = centre + amount * (4*centre - neighbours). */
