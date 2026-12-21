@@ -174,6 +174,19 @@ class PdfToolsActivity : AppCompatActivity() {
     private var smartCustomActionRow: LinearLayout? = null
     private var ivSmartPreview: ImageView? = null
     private var smartPreviewBitmap: Bitmap? = null
+    // v0.1.351: Smart inline large-PDF info (no popup) + button
+    // guard while levels compute.
+    private var tvSmartPageInfo: TextView? = null
+    private var tvSmartLargeInfo: TextView? = null
+    private var smartBtnSave: MaterialButton? = null
+    private var smartBtnCustom: MaterialButton? = null
+    private var smartRunning = false
+    private var smartCancelledRef: AtomicBoolean? = null
+    private var smartLatestPage = 0
+    private var smartLatestTotalPages = 0
+    private var smartLatestPercent = 0
+    private var smartShowLargeInfo = false
+    private var smartLargeInfoRunnable: Runnable? = null
 
     // View (open PDF in the default viewer) publishes the cache
     // file to Documents/Femilaa once via MediaStore and reuses
@@ -197,6 +210,17 @@ class PdfToolsActivity : AppCompatActivity() {
     private var mergeResultRows = mutableListOf<LinearLayout>()
     private var mergeResultSelected = -1
     private var etMergeName: EditText? = null
+    // v0.1.351: Merge loading/progress/cancel state.
+    private var mergeBtn: MaterialButton? = null
+    private var mergeHintText: TextView? = null
+    private var mergeProgressBox: LinearLayout? = null
+    private var mergeProgressBar: ProgressBar? = null
+    private var mergeProgressText: TextView? = null
+    private var mergeCancelBtn: TextView? = null
+    private var mergeRunning = false
+    private var mergeCancelledRef: AtomicBoolean? = null
+    private var mergeLoadCancelled = AtomicBoolean(false)
+    private var mergeThumbExecutor: java.util.concurrent.ExecutorService? = null
 
     // Split PDF overlay state (v0.1.150).
     private var splitOverlay: View? = null
@@ -1845,38 +1869,114 @@ class PdfToolsActivity : AppCompatActivity() {
         pickSinglePdf.launch("application/pdf")
     }
 
-    /** Multi-PDF pick for Merge (v0.1.149). Same funnel rules as
-     *  pickPdfThen (P-H1/P-M16): phantom copies are dropped, and
-     *  a locked file stops the pick with the locked message
-     *  instead of a generic "Merge failed" later. */
-    private fun pickPdfsThen(action: (List<File>) -> Unit) {
-        // (L-8): same generation token as pickPdfThen.
+    /** Multi-PDF pick for Merge (v0.1.351): a loading screen
+     *  with real progress shows immediately; copying, naming
+     *  and locked/corrupt checks run one file at a time off the
+     *  UI thread. Locked/unreadable files are SKIPPED
+     *  individually (named in a notice) — one bad file no
+     *  longer cancels the whole pick. Duplicate picks are kept
+     *  (merging the same file twice is a valid choice). */
+    private fun pickPdfsThen(action: (List<File>, String?) -> Unit) {
         val pickGen = ++pdfPickSeq
         multiPdfCallback = { uris ->
             if (uris.isEmpty()) {
                 toast("Pick at least 2 PDFs")
             } else {
+                val cancelled = AtomicBoolean(false)
+                mergeLoadCancelled = cancelled
+                showMergeLoading(uris.size, cancelled)
                 Thread {
+                    val files = mutableListOf<File>()
+                    val skippedLocked = mutableListOf<String>()
+                    val skippedInvalid = mutableListOf<String>()
                     try {
-                        val files = uris.mapNotNull { uri -> copyUriToCacheNamed(uri) }
-                        if (files.isEmpty()) {
-                            safeUi { toast("Could not open these PDFs") }
-                            return@Thread
+                        for ((index, uri) in uris.withIndex()) {
+                            if (cancelled.get()) break
+                            val file = copyUriToCacheNamed(uri)
+                            if (file == null) {
+                                skippedInvalid.add(
+                                    try {
+                                        FileUtils.fileName(contentResolver, uri)
+                                    } catch (_: Throwable) { "PDF ${index + 1}" }
+                                )
+                            } else {
+                                when (PdfTools.pdfState(file)) {
+                                    PdfTools.PdfState.OK -> files.add(file)
+                                    PdfTools.PdfState.LOCKED -> {
+                                        skippedLocked.add(file.name)
+                                        try { CacheManager.unmarkInUse(file) } catch (_: Throwable) { }
+                                        pickedInputs.remove(file)
+                                        try { file.delete() } catch (_: Throwable) { }
+                                    }
+                                    PdfTools.PdfState.INVALID -> {
+                                        skippedInvalid.add(file.name)
+                                        try { CacheManager.unmarkInUse(file) } catch (_: Throwable) { }
+                                        pickedInputs.remove(file)
+                                        try { file.delete() } catch (_: Throwable) { }
+                                    }
+                                }
+                            }
+                            val done = index + 1
+                            safeUi {
+                                if (pickGen == pdfPickSeq && !cancelled.get()) {
+                                    mergeProgressBar?.max = uris.size
+                                    mergeProgressBar?.progress = done
+                                    mergeProgressText?.text =
+                                        "Loading PDFs… $done of ${uris.size}"
+                                }
+                            }
                         }
-                        if (files.any { PdfTools.isLocked(it) }) {
+                    } catch (_: Throwable) {
+                        // Fall through with whatever loaded cleanly.
+                    }
+                    if (cancelled.get() || pickGen != pdfPickSeq) {
+                        for (f in files) {
+                            try { CacheManager.unmarkInUse(f) } catch (_: Throwable) { }
+                            pickedInputs.remove(f)
+                            try { f.delete() } catch (_: Throwable) { }
+                        }
+                        return@Thread
+                    }
+                    val skippedTotal = skippedLocked.size + skippedInvalid.size
+                    val notice = if (skippedTotal == 0) null else {
+                        val names = (skippedLocked.map { "$it (locked)" } +
+                            skippedInvalid.map { "$it (unreadable)" })
+                        val shown = names.take(3).joinToString(", ")
+                        val more = if (names.size > 3) " +${names.size - 3} more" else ""
+                        "$skippedTotal PDF${if (skippedTotal == 1) "" else "s"} skipped: $shown$more"
+                    }
+                    safeUi {
+                        if (pickGen != pdfPickSeq) {
                             for (f in files) {
                                 try { CacheManager.unmarkInUse(f) } catch (_: Throwable) { }
                                 pickedInputs.remove(f)
+                                try { f.delete() } catch (_: Throwable) { }
                             }
-                            safeUi { toast("One of these PDFs is locked — unlock it first") }
-                            return@Thread
+                            return@safeUi
                         }
-                        safeUi {
-                            if (pickGen != pdfPickSeq) return@safeUi
-                            action(files)
+                        if (files.size < 2) {
+                            for (f in files) {
+                                try { CacheManager.unmarkInUse(f) } catch (_: Throwable) { }
+                                pickedInputs.remove(f)
+                                try { f.delete() } catch (_: Throwable) { }
+                            }
+                            dismissMergeOverlay()
+                            toast(
+                                when {
+                                    files.size == 1 && skippedTotal > 0 ->
+                                        "Only 1 readable PDF — pick at least 2. $notice"
+                                    skippedLocked.isNotEmpty() &&
+                                        skippedInvalid.isEmpty() ->
+                                        "All selected PDFs are locked — unlock them first"
+                                    skippedTotal > 0 ->
+                                        "No readable PDFs — $notice"
+                                    else -> "Pick at least 2 PDFs"
+                                }
+                            )
+                            return@safeUi
                         }
-                    } catch (_: Throwable) {
-                        safeUi { toast("Could not open these PDFs") }
+                        if (notice != null) toast(notice)
+                        action(files, notice)
                     }
                 }.start()
             }
@@ -1884,17 +1984,127 @@ class PdfToolsActivity : AppCompatActivity() {
         pickPdfs.launch("application/pdf")
     }
 
-    // ------------------------------------------------------------------
-    // Tools — each entry opens its own file picker (v0.1.149).
-    // ------------------------------------------------------------------
+    /** Merge loading screen (v0.1.351): shown the moment the
+     *  picker returns, so loading 40 PDFs never looks frozen.
+     *  Cancel stops the load and cleans up the copies. */
+    private fun showMergeLoading(total: Int, cancelled: AtomicBoolean) {
+        // A fresh pick replaces any previous Merge screen state.
+        mergeFiles = mutableListOf()
+        mergeResultFiles = mutableListOf()
+        mergeResultRows = mutableListOf()
+        mergeResultSelected = -1
+        mergeRunning = false
+        currentToolKey = "merge"
+        currentToolInput = null
+        val root = if (mergeOverlay == null) {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(getColor(R.color.femilaa_surface))
+                setPadding(dp(16), statusBarHeightPx() + dp(16), dp(16), dp(16))
+                StatusBar.applyNavigationBarBottomPadding(this, dp(16))
+                isClickable = true
+                isFocusable = true
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }.also {
+                findViewById<ViewGroup>(android.R.id.content).addView(it)
+                mergeOverlay = it
+            }
+        } else {
+            (mergeOverlay as LinearLayout).apply { removeAllViews() }
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val close = TextView(this).apply {
+            text = "✕"
+            textSize = 22f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.femilaa_text))
+            setPadding(dp(4), dp(4), dp(16), dp(4))
+            setOnClickListener { attemptLeavePdf { dismissMergeOverlay() } }
+        }
+        val title = TextView(this).apply {
+            text = "Merge PDF"
+            textSize = 20f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.femilaa_text))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        header.addView(close)
+        header.addView(title)
+        root.addView(header)
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(32) }
+        }
+        val bar = ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = total.coerceAtLeast(1)
+            progress = 0
+            progressTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
+            progressBackgroundTintList = ColorStateList.valueOf(
+                AppTheme.progressTrack(Color.parseColor("#E3EAF2"))
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
+            )
+        }
+        val text = TextView(this).apply {
+            this.text = "Loading PDFs… 0 of $total"
+            textSize = 14f
+            setTextColor(getColor(R.color.femilaa_blue))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        val cancelBtn = TextView(this).apply {
+            this.text = "Cancel"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setTextColor(getColor(R.color.femilaa_blue))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(AppTheme.bg(Color.WHITE))
+                setStroke(dp(1), getColor(R.color.femilaa_blue))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+            ).apply { topMargin = dp(20) }
+            setOnClickListener {
+                cancelled.set(true)
+                dismissMergeOverlay()
+                toast("Loading cancelled")
+            }
+        }
+        box.addView(bar)
+        box.addView(text)
+        box.addView(cancelBtn)
+        root.addView(box)
+        mergeProgressBox = box
+        mergeProgressBar = bar
+        mergeProgressText = text
+        mergeCancelBtn = cancelBtn
+    }
 
     private fun mergePdfs() {
-        pickPdfsThen { inputs ->
-            if (inputs.size < 2) {
-                toast("Pick at least 2 PDFs")
-                return@pickPdfsThen
-            }
-            showMergeList(inputs)
+        pickPdfsThen { inputs, notice ->
+            showMergeList(inputs, notice)
         }
     }
 
@@ -1904,7 +2114,7 @@ class PdfToolsActivity : AppCompatActivity() {
      * (1, 2, 3…), drag the ☰ handle to move any file anywhere.
      * Merge + Back at the bottom.
      */
-    private fun showMergeList(files: List<File>) {
+    private fun showMergeList(files: List<File>, notice: String? = null) {
         // (P-H8): going Back from Merge results used to reset the
         // result list without moving the old results to Cache —
         // the merged/variant PDFs were orphaned in pdf/. Move
@@ -1997,7 +2207,22 @@ class PdfToolsActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
         }
+        mergeHintText = hint
         root.addView(hint)
+        if (notice != null) {
+            val noticeView = TextView(this).apply {
+                text = notice
+                textSize = 13f
+                setTextColor(getColor(R.color.femilaa_blue))
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6) }
+            }
+            root.addView(noticeView)
+        }
 
         val list = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@PdfToolsActivity)
@@ -2018,6 +2243,7 @@ class PdfToolsActivity : AppCompatActivity() {
                 viewHolder: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder
             ): Boolean {
+                if (mergeRunning) return false
                 val from = viewHolder.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
                 if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
@@ -2038,6 +2264,72 @@ class PdfToolsActivity : AppCompatActivity() {
         mergeTouchHelper = touchHelper
         touchHelper.attachToRecyclerView(list)
         root.addView(list)
+
+        // v0.1.351: inline merge progress (bar + stage text +
+        // Cancel), hidden until Merge is tapped — no more
+        // toast-then-silent-wait.
+        val progressBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        val progressBar = ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = 100
+            progress = 0
+            progressTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
+            progressBackgroundTintList = ColorStateList.valueOf(
+                AppTheme.progressTrack(Color.parseColor("#E3EAF2"))
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
+            )
+        }
+        val progressText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(getColor(R.color.femilaa_blue))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        val cancelBtn = TextView(this).apply {
+            text = "Cancel"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setTextColor(getColor(R.color.femilaa_blue))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(AppTheme.bg(Color.WHITE))
+                setStroke(dp(1), getColor(R.color.femilaa_blue))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+            ).apply { topMargin = dp(10) }
+            setOnClickListener {
+                if (!mergeRunning) return@setOnClickListener
+                mergeCancelledRef?.set(true)
+                isEnabled = false
+                alpha = 0.45f
+                mergeProgressText?.text = "Cancelling…"
+            }
+        }
+        progressBox.addView(progressBar)
+        progressBox.addView(progressText)
+        progressBox.addView(cancelBtn)
+        root.addView(progressBox)
+        mergeProgressBox = progressBox
+        mergeProgressBar = progressBar
+        mergeProgressText = progressText
+        mergeCancelBtn = cancelBtn
 
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2062,9 +2354,25 @@ class PdfToolsActivity : AppCompatActivity() {
             setOnClickListener { runMerge() }
         }
         styleFilledButton(btnMerge)
+        mergeBtn = btnMerge
         bottomRow.addView(btnBack)
         bottomRow.addView(btnMerge)
         root.addView(bottomRow)
+        updateMergeButtonState()
+    }
+
+    /** Merge button + hint follow the file count (v0.1.351):
+     *  fewer than 2 files (after ✕ deletes) disables Merge. */
+    private fun updateMergeButtonState() {
+        val enough = mergeFiles.size >= 2 && !mergeRunning
+        mergeBtn?.isEnabled = enough
+        mergeBtn?.alpha = if (enough) 1f else 0.45f
+        mergeHintText?.text = when {
+            mergeRunning -> "Merging — please wait"
+            mergeFiles.size < 2 ->
+                "Pick at least 2 PDFs to merge (${mergeFiles.size} selected)"
+            else -> "Drag ☰ to reorder — the top file comes first"
+        }
     }
 
     /** One Merge list row: drag handle + order badge + name + size. */
@@ -2140,17 +2448,54 @@ class PdfToolsActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = dp(8) }
             }
+            // v0.1.351: ✕ deletes this single file from the list.
+            val delete = TextView(this@PdfToolsActivity).apply {
+                text = "✕"
+                textSize = 16f
+                setTextColor(getColor(R.color.femilaa_text_secondary))
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Remove this PDF"
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(44)).apply {
+                    marginStart = dp(4)
+                }
+            }
             row.addView(handle)
             row.addView(thumb)
             row.addView(badge)
             row.addView(name)
             row.addView(size)
+            row.addView(delete)
             val holder = VH(row)
             handle.setOnTouchListener { _, event ->
-                if (event.action == MotionEvent.ACTION_DOWN) {
+                if (event.action == MotionEvent.ACTION_DOWN && !mergeRunning) {
                     mergeTouchHelper?.startDrag(holder)
                 }
                 false
+            }
+            delete.setOnClickListener {
+                if (mergeRunning) return@setOnClickListener
+                val pos = holder.bindingAdapterPosition
+                if (pos == RecyclerView.NO_POSITION ||
+                    pos !in mergeFiles.indices
+                ) return@setOnClickListener
+                val removed = mergeFiles.removeAt(pos)
+                mergeThumbCache.remove(removed)?.let { bmp ->
+                    try { bmp.recycle() } catch (_: Throwable) { }
+                }
+                thumbLoading.remove(removed)
+                activeToolInputs.remove(removed)
+                try { CacheManager.unmarkInUse(removed) } catch (_: Throwable) { }
+                pickedInputs.remove(removed)
+                try { removed.delete() } catch (_: Throwable) { }
+                if (currentToolInput == removed) {
+                    currentToolInput = mergeFiles.firstOrNull()
+                }
+                notifyItemRemoved(pos)
+                // Renumber the rows below the deleted one.
+                notifyItemRangeChanged(pos, mergeFiles.size - pos)
+                updateMergeButtonState()
             }
             return holder
         }
@@ -2171,25 +2516,46 @@ class PdfToolsActivity : AppCompatActivity() {
             } else if (!thumbLoading.contains(file)) {
                 thumb.setImageDrawable(null)
                 thumbLoading.add(file)
-                Thread {
-                    try {
-                        val bmp = PdfTools.renderFirstPageThumb(file, 240)
-                        safeUi {
-                            thumbLoading.remove(file)
-                            if (bmp != null && thumb.tag == file && mergeOverlay != null) {
-                                mergeThumbCache[file] = bmp
-                                thumb.setImageBitmap(bmp)
-                            } else if (bmp != null) {
-                                // (P-M10): the row was recycled or
-                                // the screen is gone — recycle the
-                                // dropped bitmap instead of leaking it.
-                                try { bmp.recycle() } catch (_: Throwable) { }
-                            }
+                // v0.1.351: ONE thumbnail thread for the whole
+                // list (40 files used to spawn a thread each and
+                // decode 240px thumbs) — smooth scrolling, less
+                // memory. 160px is plenty for a 44dp row thumb.
+                val executor = mergeThumbExecutor
+                    ?: java.util.concurrent.Executors
+                        .newSingleThreadExecutor().also {
+                            mergeThumbExecutor = it
                         }
-                    } catch (_: Throwable) {
-                        safeUi { thumbLoading.remove(file) }
+                try {
+                    executor.execute {
+                        try {
+                            val bmp = PdfTools.renderFirstPageThumb(file, 160)
+                            safeUi {
+                                thumbLoading.remove(file)
+                                if (bmp != null && thumb.tag == file &&
+                                    mergeOverlay != null &&
+                                    mergeFiles.contains(file)
+                                ) {
+                                    // Cap the cache: evict eldest.
+                                    while (mergeThumbCache.size >= 60) {
+                                        val eldest = mergeThumbCache.keys
+                                            .firstOrNull { it != file } ?: break
+                                        mergeThumbCache.remove(eldest)?.let {
+                                            try { it.recycle() } catch (_: Throwable) { }
+                                        }
+                                    }
+                                    mergeThumbCache[file] = bmp
+                                    thumb.setImageBitmap(bmp)
+                                } else if (bmp != null) {
+                                    try { bmp.recycle() } catch (_: Throwable) { }
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            safeUi { thumbLoading.remove(file) }
+                        }
                     }
-                }.start()
+                } catch (_: Throwable) {
+                    thumbLoading.remove(file)
+                }
             } else {
                 thumb.setImageDrawable(null)
             }
@@ -2469,41 +2835,186 @@ class PdfToolsActivity : AppCompatActivity() {
     }
 
     private fun runMerge() {
+        if (mergeRunning) return
         if (mergeFiles.size < 2) {
             toast("Pick at least 2 PDFs")
             return
         }
-        toast("Merging ${mergeFiles.size} PDFs…")
+        val inputs = mergeFiles.toList()
+        val cancelled = AtomicBoolean(false)
+        mergeCancelledRef = cancelled
+        mergeRunning = true
+        updateMergeButtonState()
+        mergeBtn?.text = "Merging…"
+        mergeProgressBox?.visibility = View.VISIBLE
+        mergeProgressBar?.max = 100
+        mergeProgressBar?.progress = 0
+        mergeProgressText?.text = "Merging… 0 of ${inputs.size}"
+        mergeCancelBtn?.isEnabled = true
+        mergeCancelBtn?.alpha = 1f
         val job = startPdfJob()
         Thread {
+            val merged = File(
+                hakunaaCacheDir(),
+                "femilaa_merged_${System.currentTimeMillis()}.pdf"
+            )
+            val comp = File(
+                hakunaaCacheDir(),
+                "femilaa_merged_comp_${System.currentTimeMillis()}.pdf"
+            )
+            val extreme = File(
+                hakunaaCacheDir(),
+                "femilaa_merged_extreme_${System.currentTimeMillis()}.pdf"
+            )
+            fun cleanupTemps() {
+                for (f in listOf(merged, comp, extreme)) {
+                    try { f.delete() } catch (_: Throwable) { }
+                }
+            }
+            fun restoreUi(message: String?) {
+                safeUi {
+                    if (!jobAlive(job) || mergeOverlay == null) return@safeUi
+                    mergeRunning = false
+                    mergeBtn?.text = "Merge"
+                    mergeProgressBox?.visibility = View.GONE
+                    updateMergeButtonState()
+                    if (message != null) toast(message)
+                }
+            }
             try {
-                val merged = File(hakunaaCacheDir(), "femilaa_merged_${System.currentTimeMillis()}.pdf")
-                val ok = PdfTools.merge(mergeFiles, merged)
-                if (!ok || !merged.exists()) {
-                    safeUi { if (jobAlive(job)) toast("Merge failed — check the files and try again") }
+                // Stage 1 (0-60%): merge one file at a time.
+                val ok = PdfTools.merge(
+                    inputs, merged,
+                    onProgress = { done, total ->
+                        safeUi {
+                            if (!jobAlive(job) || mergeOverlay == null) {
+                                return@safeUi
+                            }
+                            mergeProgressBar?.progress =
+                                (done * 60 / total.coerceAtLeast(1))
+                            mergeProgressText?.text =
+                                "Merging… $done of $total"
+                        }
+                    },
+                    isCancelled = { cancelled.get() }
+                )
+                if (cancelled.get()) {
+                    cleanupTemps()
+                    restoreUi("Merge cancelled")
                     return@Thread
                 }
-                // Compressed versions of the merged file (dropped
-                // honestly if any is bigger than the original).
+                if (!ok || !merged.exists()) {
+                    cleanupTemps()
+                    restoreUi("Merge failed — check the files and try again")
+                    return@Thread
+                }
+                // Stages 2-3: compressed variants (merge-only
+                // algorithm, v0.1.351). Dropped honestly if not
+                // smaller than the merged original.
                 val variants = mutableListOf<Triple<String, File, Long>>()
-                val comp = File(hakunaaCacheDir(), "femilaa_merged_comp_${System.currentTimeMillis()}.pdf")
-                if (PdfTools.compressSmart(merged, comp, 150, 0.82f) >= 0 && comp.exists() && comp.length() < merged.length()) {
-                    variants.add(Triple("Compressed • 150 DPI, JPEG 82%", comp, comp.length()))
+                safeUi {
+                    if (jobAlive(job) && mergeOverlay != null) {
+                        mergeProgressText?.text = "Compressing result…"
+                    }
+                }
+                val compResult = PdfTools.compressForMergeResult(
+                    merged, comp, 120, 0.75f,
+                    onPage = { page, totalPages ->
+                        safeUi {
+                            if (!jobAlive(job) || mergeOverlay == null) {
+                                return@safeUi
+                            }
+                            val frac = if (totalPages > 0) {
+                                page.toFloat() / totalPages
+                            } else 0f
+                            mergeProgressBar?.progress =
+                                60 + (frac * 20).toInt()
+                            mergeProgressText?.text =
+                                "Compressing result… page $page of $totalPages"
+                        }
+                    },
+                    isCancelled = { cancelled.get() }
+                )
+                if (cancelled.get()) {
+                    cleanupTemps()
+                    restoreUi("Merge cancelled")
+                    return@Thread
+                }
+                if (compResult >= 0 && comp.exists() &&
+                    comp.length() < merged.length()
+                ) {
+                    variants.add(
+                        Triple(
+                            "Compressed • 120 DPI, JPEG 75%",
+                            comp, comp.length()
+                        )
+                    )
                 } else {
                     try { comp.delete() } catch (_: Throwable) { }
                 }
-                val extreme = File(hakunaaCacheDir(), "femilaa_merged_extreme_${System.currentTimeMillis()}.pdf")
-                if (PdfTools.compressSmart(merged, extreme, 72, 0.50f) >= 0 && extreme.exists() && extreme.length() < merged.length()) {
-                    variants.add(Triple("Extreme • 72 DPI, JPEG 50%", extreme, extreme.length()))
+                val extremeResult = PdfTools.compressForMergeResult(
+                    merged, extreme, 72, 0.50f,
+                    onPage = { page, totalPages ->
+                        safeUi {
+                            if (!jobAlive(job) || mergeOverlay == null) {
+                                return@safeUi
+                            }
+                            val frac = if (totalPages > 0) {
+                                page.toFloat() / totalPages
+                            } else 0f
+                            mergeProgressBar?.progress =
+                                80 + (frac * 20).toInt()
+                            mergeProgressText?.text =
+                                "Compressing result… page $page of $totalPages"
+                        }
+                    },
+                    isCancelled = { cancelled.get() }
+                )
+                if (cancelled.get()) {
+                    cleanupTemps()
+                    restoreUi("Merge cancelled")
+                    return@Thread
+                }
+                if (extremeResult >= 0 && extreme.exists() &&
+                    extreme.length() < merged.length()
+                ) {
+                    variants.add(
+                        Triple(
+                            "Extreme • 72 DPI, JPEG 50%",
+                            extreme, extreme.length()
+                        )
+                    )
                 } else {
                     try { extreme.delete() } catch (_: Throwable) { }
                 }
                 safeUi {
-                    if (!jobAlive(job) || mergeOverlay == null) return@safeUi
+                    if (!jobAlive(job) || mergeOverlay == null) {
+                        // User left while merging: dismiss already
+                        // ran; temps are unsaved results — move
+                        // the merged file to Cache, drop variants.
+                        mergeRunning = false
+                        if (!cancelled.get() && merged.exists()) {
+                            moveUnsavedToCache(merged)
+                        } else {
+                            try { merged.delete() } catch (_: Throwable) { }
+                        }
+                        for ((_, f, _) in variants) {
+                            try { f.delete() } catch (_: Throwable) { }
+                        }
+                        return@safeUi
+                    }
+                    mergeRunning = false
+                    mergeBtn?.text = "Merge"
+                    mergeProgressBar?.progress = 100
                     showMergeResults(merged, variants)
                 }
             } catch (_: Throwable) {
-                safeUi { if (jobAlive(job)) toast("Merge failed — check the files and try again") }
+                cleanupTemps()
+                if (cancelled.get()) {
+                    restoreUi("Merge cancelled")
+                } else {
+                    restoreUi("Merge failed — check the files and try again")
+                }
             }
         }.start()
     }
@@ -2516,6 +3027,12 @@ class PdfToolsActivity : AppCompatActivity() {
     private fun showMergeResults(merged: File, variants: List<Triple<String, File, Long>>) {
         val root = mergeOverlay as? LinearLayout ?: return
         root.removeAllViews()
+        mergeProgressBox = null
+        mergeProgressBar = null
+        mergeProgressText = null
+        mergeCancelBtn = null
+        mergeBtn = null
+        mergeHintText = null
         mergeResultFiles = mutableListOf()
         mergeResultRows = mutableListOf()
         mergeResultSelected = -1
@@ -2854,6 +3371,14 @@ class PdfToolsActivity : AppCompatActivity() {
 
     private fun dismissMergeOverlay() {
         val overlay = mergeOverlay ?: return
+        // v0.1.351: leaving cancels any load/merge in progress;
+        // the worker checks the flag, deletes its temps and
+        // never paints UI after this.
+        mergeLoadCancelled.set(true)
+        mergeCancelledRef?.set(true)
+        mergeRunning = false
+        try { mergeThumbExecutor?.shutdownNow() } catch (_: Throwable) { }
+        mergeThumbExecutor = null
         // (P-H3/P-M6a/P-M1): same as dismissGenericOverlay.
         // (P-M6b): releaseToolInputs runs BEFORE the merge inputs
         // are deleted below — deleting a file still marked in-use
@@ -2879,6 +3404,12 @@ class PdfToolsActivity : AppCompatActivity() {
         mergeResultRows = mutableListOf()
         mergeResultSelected = -1
         etMergeName = null
+        mergeBtn = null
+        mergeHintText = null
+        mergeProgressBox = null
+        mergeProgressBar = null
+        mergeProgressText = null
+        mergeCancelBtn = null
         for ((_, bmp) in mergeThumbCache) try { bmp.recycle() } catch (_: Throwable) { }
         mergeThumbCache = mutableMapOf()
         mergePreviewBitmap?.recycle()
@@ -7898,6 +8429,41 @@ private fun deletePagesPdf() {
         finishPdfProgress(controller)
     }
 
+    /** v0.1.351: Save selected / Custom size are disabled
+     *  while Smart levels compute; Close / Done / ✕ stay live
+     *  and cancel safely via dismissSmartOverlay. */
+    private fun updateSmartButtonGuard() {
+        val enabled = !smartRunning
+        smartBtnSave?.isEnabled = enabled
+        smartBtnSave?.alpha = if (enabled) 1f else 0.45f
+        smartBtnCustom?.isEnabled = enabled
+        smartBtnCustom?.alpha = if (enabled) 1f else 0.45f
+    }
+
+    /** Inline page/large info (v0.1.351, no popup): visible
+     *  only once the run is long (>3 s) or the PDF is large. */
+    private fun refreshSmartInlineInfo() {
+        if (!smartShowLargeInfo) return
+        if (smartLatestTotalPages > 0) {
+            tvSmartPageInfo?.text =
+                "Page $smartLatestPage of $smartLatestTotalPages  •  $smartLatestPercent%"
+            tvSmartPageInfo?.visibility = View.VISIBLE
+        }
+        tvSmartLargeInfo?.visibility = View.VISIBLE
+    }
+
+    private fun finishSmartRunning() {
+        smartRunning = false
+        smartLargeInfoRunnable?.let {
+            android.os.Handler(android.os.Looper.getMainLooper())
+                .removeCallbacks(it)
+        }
+        smartLargeInfoRunnable = null
+        tvSmartPageInfo?.visibility = View.GONE
+        tvSmartLargeInfo?.visibility = View.GONE
+        updateSmartButtonGuard()
+    }
+
     private fun showSmartResults(input: File) {
         if (smartOverlay != null) return
         trackToolInput(input)
@@ -8005,7 +8571,7 @@ private fun deletePagesPdf() {
             ).apply { topMargin = dp(24) }
         }
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 5
+            max = 100
             progress = 0
             progressTintList = ColorStateList.valueOf(getColor(R.color.femilaa_blue))
             progressBackgroundTintList = ColorStateList.valueOf(AppTheme.progressTrack(Color.parseColor("#E3EAF2")))
@@ -8022,8 +8588,32 @@ private fun deletePagesPdf() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
         }
+        // v0.1.351: inline large-PDF info under the existing
+        // progress bar (approved design) — NO popup. Shown only
+        // when the compress runs long / the PDF is large.
+        tvSmartPageInfo = TextView(this).apply {
+            textSize = 15f
+            setTextColor(getColor(R.color.femilaa_blue))
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        tvSmartLargeInfo = TextView(this).apply {
+            text = "Large PDF — please wait.\nYour original file is safe."
+            textSize = 14f
+            setTextColor(getColor(R.color.femilaa_text_secondary))
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
         progressBox.addView(progressBar)
         progressBox.addView(tvSmartComputing)
+        progressBox.addView(tvSmartPageInfo)
+        progressBox.addView(tvSmartLargeInfo)
         root.addView(progressBox)
         smartProgressBox = progressBox
         smartProgressBar = progressBar
@@ -8053,6 +8643,7 @@ private fun deletePagesPdf() {
             setOnClickListener { saveSmartSelected() }
         }
         styleFilledButton(btnSave)
+        smartBtnSave = btnSave
         root.addView(btnSave)
 
         val btnCustom = MaterialButton(this).apply {
@@ -8063,6 +8654,7 @@ private fun deletePagesPdf() {
             setOnClickListener { showSmartCustomSizePopup() }
         }
         styleOutlineButton(btnCustom)
+        smartBtnCustom = btnCustom
         root.addView(btnCustom)
 
         val bottomRow = LinearLayout(this).apply {
@@ -8103,12 +8695,25 @@ private fun deletePagesPdf() {
         // a progress update) after the user left.
         val job = startPdfJob()
         val smartCancelled = AtomicBoolean(false)
-        val smartProgress = startDelayedPdfProgress(job, smartCancelled) {
-            smartProgressBox?.visibility = View.GONE
-            tvSmartComputing?.text =
-                "Cancelled — tap Close or pick another PDF"
-            toast("Compress cancelled")
+        smartCancelledRef = smartCancelled
+        // v0.1.351: NO large-PDF popup on Smart Compress — the
+        // info lives inline under the existing progress bar,
+        // and only when the run is long or the PDF is large.
+        smartRunning = true
+        smartShowLargeInfo = false
+        smartLatestPage = 0
+        smartLatestTotalPages = 0
+        smartLatestPercent = 0
+        updateSmartButtonGuard()
+        val largeInfoRunnable = Runnable {
+            if (smartRunning && jobAlive(job) && smartOverlay != null) {
+                smartShowLargeInfo = true
+                refreshSmartInlineInfo()
+            }
         }
+        smartLargeInfoRunnable = largeInfoRunnable
+        android.os.Handler(android.os.Looper.getMainLooper())
+            .postDelayed(largeInfoRunnable, 3000)
         Thread {
             try {
                 val thumb = PdfTools.renderFirstPageThumb(input, 480)
@@ -8128,21 +8733,50 @@ private fun deletePagesPdf() {
                     input, hakunaaCacheDir(),
                     onLevelDone = { done, total ->
                         safeUi {
-                            // Adaptive levels: total is 5 normally, 8
-                            // when stronger levels are needed.
-                            smartProgressBar?.max = total
-                            smartProgressBar?.progress = done
-                            tvSmartComputing?.text = "Computing level $done of $total…"
+                            if (!jobAlive(job) || smartOverlay == null) {
+                                return@safeUi
+                            }
+                            tvSmartComputing?.text =
+                                "Computing level $done of $total…"
+                            val levelPercent =
+                                done * 100 / total.coerceAtLeast(1)
+                            if (levelPercent > smartLatestPercent) {
+                                smartLatestPercent =
+                                    levelPercent.coerceAtMost(99)
+                                smartProgressBar?.progress =
+                                    smartLatestPercent
+                            }
+                            refreshSmartInlineInfo()
                         }
                     },
                     onProgress = { page, totalPages, percent ->
-                        updatePdfProgress(smartProgress, page, totalPages, percent)
+                        safeUi {
+                            if (!jobAlive(job) || smartOverlay == null) {
+                                return@safeUi
+                            }
+                            smartLatestPage = page
+                            smartLatestTotalPages = totalPages
+                            if (percent > smartLatestPercent) {
+                                smartLatestPercent =
+                                    percent.coerceIn(0, 99)
+                            }
+                            smartProgressBar?.progress =
+                                smartLatestPercent
+                            // Large PDF: show the inline info
+                            // without waiting for the 3 s timer.
+                            if (totalPages >= 30) {
+                                smartShowLargeInfo = true
+                            }
+                            refreshSmartInlineInfo()
+                        }
                     },
                     isCancelled = { smartCancelled.get() }
                 )
-                finishPdfProgress(smartProgress)
                 safeUi {
-                    if (!jobAlive(job) || smartOverlay == null) return@safeUi
+                    if (!jobAlive(job) || smartOverlay == null) {
+                        return@safeUi
+                    }
+                    finishSmartRunning()
                     if (smartCancelled.get()) return@safeUi
                     smartLevelFiles = levels.map { it.file }.toMutableList()
                     // compressSmartLevels returns ONLY useful
@@ -8233,9 +8867,12 @@ private fun deletePagesPdf() {
                     selectSmartRow(bestIdx)
                 }
             } catch (_: Throwable) {
-                finishPdfProgress(smartProgress)
                 safeUi {
+                    finishSmartRunning()
                     if (smartCancelled.get()) return@safeUi
+                    if (!jobAlive(job) || smartOverlay == null) {
+                        return@safeUi
+                    }
                     smartProgressBar?.visibility = View.GONE
                     tvSmartComputing?.text = "Compress failed — check the file and try again"
                 }
@@ -8391,6 +9028,11 @@ private fun deletePagesPdf() {
     }
 
     private fun saveSmartSelected() {
+        // v0.1.351: never act before the levels are ready.
+        if (smartRunning) {
+            toast("Please wait — still computing")
+            return
+        }
         // (P-M15): double-tap guard.
         if (savingSmart) return
         if (smartSelected < 0 || smartSelected >= smartRowFiles.size) {
@@ -8440,6 +9082,12 @@ private fun deletePagesPdf() {
      * to the 5 levels list below.
      */
     private fun showSmartCustomSizePopup() {
+        // v0.1.351: Custom size waits for the levels too — a
+        // second job must not start over the running one.
+        if (smartRunning) {
+            toast("Please wait — still computing")
+            return
+        }
         smartCustomDialog?.dismiss()
         smartCustomDialog = null
         val dialog = com.hakunaa.app.core.AppTheme.dialog(this)
@@ -8796,6 +9444,16 @@ private fun deletePagesPdf() {
 
     private fun dismissSmartOverlay() {
         val overlay = smartOverlay ?: return
+        // v0.1.351: Close / Done / ✕ / Back during computing
+        // cancels the worker; it stops between pages/levels and
+        // deletes its temps, and never paints after this.
+        smartCancelledRef?.set(true)
+        smartRunning = false
+        smartLargeInfoRunnable?.let {
+            android.os.Handler(android.os.Looper.getMainLooper())
+                .removeCallbacks(it)
+        }
+        smartLargeInfoRunnable = null
         cancelActivePdfProgress()
         // (P-H3/P-M6a/P-M1): same as dismissGenericOverlay.
         cancelPdfJobs()
@@ -8844,6 +9502,11 @@ private fun deletePagesPdf() {
         tvSmartComputing = null
         smartProgressBar = null
         smartProgressBox = null
+        tvSmartPageInfo = null
+        tvSmartLargeInfo = null
+        smartBtnSave = null
+        smartBtnCustom = null
+        smartCancelledRef = null
         smartResultsBox = null
         tvSmartCustomResult = null
         etSmartCustomKb = null

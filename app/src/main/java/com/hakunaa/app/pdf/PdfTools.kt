@@ -19,6 +19,7 @@ import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.multipdf.LayerUtility
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.util.Matrix
 import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
@@ -40,32 +41,83 @@ object PdfTools {
     // materialised at once. splitLength stays 1 (one page per part).
     private const val SPLIT_WINDOW_PAGES = 20
 
-    /** Merge [inputs] in order into [output]. Returns true on success.
-     *  v0.1.260 (audit H15): the input streams are closed explicitly
-     *  (they leaked before — the only unclosed streams in this file),
-     *  and a FAILED merge deletes the output — a half-written file is
-     *  a corrupt PDF, never a result, and must not linger in Cache. */
-    fun merge(inputs: List<File>, output: File): Boolean {
-        val streams = mutableListOf<java.io.InputStream>()
+    /** Open state of a picked PDF (v0.1.351): Merge skips locked /
+     *  unreadable files individually instead of cancelling all. */
+    enum class PdfState { OK, LOCKED, INVALID }
+
+    fun pdfState(input: File): PdfState {
         return try {
-            val merger = PDFMergerUtility()
-            inputs.forEach { file ->
-                val stream = FileInputStream(file)
-                streams.add(stream)
-                merger.addSource(stream)
+            PDDocument.load(input).use { doc ->
+                when {
+                    doc.isEncrypted -> PdfState.LOCKED
+                    doc.numberOfPages <= 0 -> PdfState.INVALID
+                    else -> PdfState.OK
+                }
             }
-            merger.destinationFileName = output.absolutePath
-            merger.mergeDocuments(null)
-            true
+        } catch (e: InvalidPasswordException) {
+            PdfState.LOCKED
+        } catch (_: Throwable) {
+            PdfState.INVALID
+        }
+    }
+
+    /** Merge [inputs] in order into [output]. Returns true on success.
+     *  v0.1.351 (40-PDF merge fix): the old code called
+     *  merger.mergeDocuments(null) — null memory settings mean
+     *  MAIN MEMORY ONLY in PDFBox, so merging many/large PDFs
+     *  held everything in RAM and failed. Now files are appended
+     *  ONE AT A TIME into a destination backed by mixed
+     *  memory + temp-file storage in the cache dir, each source
+     *  is closed right after its pages are appended, and no
+     *  bitmaps are held. [onProgress] reports (filesDone, total)
+     *  after each file; [isCancelled] is checked between files
+     *  and a cancelled/failed merge deletes the partial output. */
+    fun merge(
+        inputs: List<File>,
+        output: File,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
+    ): Boolean {
+        return try {
+            val tempDir = output.parentFile
+            fun mixed(mb: Long): MemoryUsageSetting {
+                val setting = MemoryUsageSetting.setupMixed(mb * 1024L * 1024L)
+                if (tempDir != null) try { setting.setTempDir(tempDir) } catch (_: Throwable) { }
+                return setting
+            }
+            val merger = PDFMergerUtility()
+            PDDocument(mixed(16)).use { dest ->
+                var firstInfoSet = false
+                for ((index, file) in inputs.withIndex()) {
+                    if (isCancelled?.invoke() == true) {
+                        try { output.delete() } catch (_: Throwable) { }
+                        return false
+                    }
+                    PDDocument.load(file, mixed(8)).use { src ->
+                        if (!firstInfoSet) {
+                            try { dest.documentInformation = src.documentInformation } catch (_: Throwable) { }
+                            firstInfoSet = true
+                        }
+                        merger.appendDocument(dest, src)
+                    }
+                    try { onProgress?.invoke(index + 1, inputs.size) } catch (_: Throwable) { }
+                }
+                if (isCancelled?.invoke() == true) {
+                    try { output.delete() } catch (_: Throwable) { }
+                    return false
+                }
+                dest.save(output)
+            }
+            if (isCancelled?.invoke() == true) {
+                try { output.delete() } catch (_: Throwable) { }
+                return false
+            }
+            output.exists() && output.length() > 0L
         } catch (_: Throwable) {
             // A failed merge leaves a half-written (corrupt) output —
             // delete it so it never shows up as a result or in Cache.
             try { output.delete() } catch (_: Throwable) { }
             false
-        } finally {
-            for (stream in streams) {
-                try { stream.close() } catch (_: Throwable) { }
-            }
         }
     }
 
@@ -469,6 +521,414 @@ object PdfTools {
             replaced
         } catch (_: Throwable) {
             -1
+        }
+    }
+
+    /**
+     * Merge-result compression ONLY (v0.1.351, user-approved
+     * "best" for this place; Smart Compress / Lossless / image /
+     * video algorithms are untouched). The old Merge variants
+     * reused compressSmart, which (a) sized images against the
+     * FULL page, so an image shown at half page kept twice the
+     * pixels its label promised, (b) replaced an image even when
+     * the new stream was BIGGER than the original, and (c) never
+     * deduplicated the repeated images/fonts a merge creates —
+     * a 1.7 MB merge came back 1.6 MB (4%) at 150 DPI/JPEG 82%.
+     * This version:
+     *  - measures each image's DISPLAYED size from the content
+     *    stream (cm/Do, nested forms included) and downsamples
+     *    to [targetDpi] at that size — text stays vector;
+     *  - keeps a replacement ONLY when its stream is actually
+     *    smaller than the original image stream;
+     *  - deduplicates identical images before and after, reuses
+     *    one replacement for every use of the same image;
+     *  - Flate-compresses unfiltered streams, strips metadata
+     *    and page thumbnails;
+     *  - skips transparency-masked / image-mask / CMYK images
+     *    rather than risk changing how they render.
+     * Returns images replaced, -2 cancelled (no output left),
+     * -1 failure. Caller still drops any output not smaller
+     * than the merged original.
+     */
+    fun compressForMergeResult(
+        input: File,
+        output: File,
+        targetDpi: Int,
+        jpegQuality: Float,
+        onPage: ((page: Int, totalPages: Int) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
+    ): Int {
+        var replaced = 0
+        return try {
+            val setting = MemoryUsageSetting.setupMixed(16L * 1024L * 1024L)
+            output.parentFile?.let { dir ->
+                try { setting.setTempDir(dir) } catch (_: Throwable) { }
+            }
+            PDDocument.load(input, setting).use { doc ->
+                if (isCancelled?.invoke() == true) {
+                    try { output.delete() } catch (_: Throwable) { }
+                    return -2
+                }
+                deduplicateImages(doc)
+                // Displayed size (points) per image stream.
+                val displayed = java.util.IdentityHashMap<COSStream, FloatArray>()
+                val totalPages = doc.numberOfPages
+                var pageIndex = 0
+                for (page in doc.pages) {
+                    if (isCancelled?.invoke() == true) {
+                        try { output.delete() } catch (_: Throwable) { }
+                        return -2
+                    }
+                    pageIndex++
+                    try { onPage?.invoke(pageIndex, totalPages) } catch (_: Throwable) { }
+                    try {
+                        collectDisplayedSizes(
+                            page, page.resources,
+                            floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f),
+                            displayed, 0,
+                            java.util.Collections.newSetFromMap(
+                                java.util.IdentityHashMap<COSDictionary, Boolean>()
+                            )
+                        )
+                    } catch (_: Throwable) {
+                        // Displayed-size scan is best-effort; the
+                        // page-size fallback below still applies.
+                    }
+                }
+                // One replacement per original image stream.
+                val replacements =
+                    java.util.IdentityHashMap<COSStream, PDImageXObject?>()
+                val visitedResources = java.util.Collections.newSetFromMap(
+                    java.util.IdentityHashMap<COSDictionary, Boolean>()
+                )
+                pageIndex = 0
+                for (page in doc.pages) {
+                    if (isCancelled?.invoke() == true) {
+                        try { output.delete() } catch (_: Throwable) { }
+                        return -2
+                    }
+                    pageIndex++
+                    try { onPage?.invoke(pageIndex, totalPages) } catch (_: Throwable) { }
+                    replaced += recompressMergeImages(
+                        doc, page.resources,
+                        page.mediaBox.width, page.mediaBox.height,
+                        targetDpi, jpegQuality, displayed,
+                        replacements, visitedResources, isCancelled
+                    )
+                }
+                if (isCancelled?.invoke() == true) {
+                    try { output.delete() } catch (_: Throwable) { }
+                    return -2
+                }
+                deduplicateImages(doc)
+                // Flate-compress streams stored uncompressed.
+                for (cosObj in doc.document.objects) {
+                    if (isCancelled?.invoke() == true) {
+                        try { output.delete() } catch (_: Throwable) { }
+                        return -2
+                    }
+                    val base = try { cosObj.getObject() } catch (_: Throwable) { null }
+                        ?: continue
+                    if (base !is COSStream) continue
+                    try {
+                        if (base.filters != null) continue
+                        val raw = base.unfilteredStream
+                        val out = base.createOutputStream(COSName.FLATE_DECODE)
+                        raw.use { inp ->
+                            out.use { outStream ->
+                                val buf = ByteArray(8192)
+                                var n: Int
+                                while (inp.read(buf).also { n = it } >= 0) {
+                                    outStream.write(buf, 0, n)
+                                }
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        // One bad stream must never kill the file.
+                    }
+                }
+                try { doc.documentInformation = PDDocumentInformation() } catch (_: Throwable) { }
+                try { doc.documentCatalog.setMetadata(null) } catch (_: Throwable) { }
+                for (page in doc.pages) {
+                    try { page.cosObject.removeItem(COSName.THUMB) } catch (_: Throwable) { }
+                }
+                if (isCancelled?.invoke() == true) {
+                    try { output.delete() } catch (_: Throwable) { }
+                    return -2
+                }
+                doc.save(output)
+            }
+            if (isCancelled?.invoke() == true) {
+                try { output.delete() } catch (_: Throwable) { }
+                return -2
+            }
+            replaced
+        } catch (_: Throwable) {
+            try { output.delete() } catch (_: Throwable) { }
+            -1
+        }
+    }
+
+    /** Compose matrices: apply [m] first, then [ctm].
+     *  Matrix form [a b c d e f]: x' = a*x + c*y + e,
+     *  y' = b*x + d*y + f. */
+    private fun concatMatrix(m: FloatArray, ctm: FloatArray): FloatArray =
+        floatArrayOf(
+            ctm[0] * m[0] + ctm[2] * m[1],
+            ctm[1] * m[0] + ctm[3] * m[1],
+            ctm[0] * m[2] + ctm[2] * m[3],
+            ctm[1] * m[2] + ctm[3] * m[3],
+            ctm[0] * m[4] + ctm[2] * m[5] + ctm[4],
+            ctm[1] * m[4] + ctm[3] * m[5] + ctm[5]
+        )
+
+    /** Scan a content stream for image Do operators and record
+     *  the largest displayed size (points) of each image. */
+    private fun collectDisplayedSizes(
+        content: com.tom_roush.pdfbox.contentstream.PDContentStream,
+        resources: PDResources?,
+        baseCtm: FloatArray,
+        displayed: java.util.IdentityHashMap<COSStream, FloatArray>,
+        depth: Int,
+        visitedForms: MutableSet<COSDictionary>
+    ) {
+        if (resources == null || depth > 8) return
+        val parser = com.tom_roush.pdfbox.pdfparser.PDFStreamParser(content)
+        parser.parse()
+        val tokens = parser.tokens ?: return
+        var ctm = baseCtm
+        val stack = mutableListOf<FloatArray>()
+        val operands = mutableListOf<Any?>()
+        for (token in tokens) {
+            if (token is com.tom_roush.pdfbox.contentstream.operator.Operator) {
+                when (token.name) {
+                    "q" -> stack.add(ctm.copyOf())
+                    "Q" -> if (stack.isNotEmpty()) ctm = stack.removeAt(stack.size - 1)
+                    "cm" -> {
+                        val nums = operands.filterIsInstance<
+                            com.tom_roush.pdfbox.cos.COSNumber>()
+                        if (nums.size >= 6) {
+                            val m = FloatArray(6) { nums[it].floatValue() }
+                            ctm = concatMatrix(m, ctm)
+                        }
+                    }
+                    "Do" -> {
+                        val name = operands.filterIsInstance<COSName>()
+                            .firstOrNull()
+                        if (name != null) {
+                            val xObject = try {
+                                resources.getXObject(name)
+                            } catch (_: Throwable) { null }
+                            when (xObject) {
+                                is PDImageXObject -> {
+                                    val w = kotlin.math.sqrt(
+                                        ctm[0] * ctm[0] + ctm[1] * ctm[1]
+                                    )
+                                    val h = kotlin.math.sqrt(
+                                        ctm[2] * ctm[2] + ctm[3] * ctm[3]
+                                    )
+                                    if (w > 0f && h > 0f) {
+                                        val key = xObject.cosObject
+                                        val old = displayed[key]
+                                        if (old == null) {
+                                            displayed[key] = floatArrayOf(w, h)
+                                        } else {
+                                            if (w > old[0]) old[0] = w
+                                            if (h > old[1]) old[1] = h
+                                        }
+                                    }
+                                }
+                                is PDFormXObject -> {
+                                    if (visitedForms.add(xObject.cosObject)) {
+                                        val fm = try {
+                                            xObject.matrix
+                                        } catch (_: Throwable) { null }
+                                        val formMatrix = if (fm != null) {
+                                            floatArrayOf(
+                                                fm.scaleX, fm.shearY,
+                                                fm.shearX, fm.scaleY,
+                                                fm.translateX, fm.translateY
+                                            )
+                                        } else {
+                                            floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f)
+                                        }
+                                        try {
+                                            collectDisplayedSizes(
+                                                xObject, xObject.resources,
+                                                concatMatrix(formMatrix, ctm),
+                                                displayed, depth + 1,
+                                                visitedForms
+                                            )
+                                        } catch (_: Throwable) { }
+                                        visitedForms.remove(xObject.cosObject)
+                                    }
+                                }
+                                else -> { }
+                            }
+                        }
+                    }
+                }
+                operands.clear()
+            } else {
+                operands.add(token)
+            }
+        }
+    }
+
+    /** Recompress images in [resources] for a Merge result.
+     *  Returns how many image references were replaced. */
+    private fun recompressMergeImages(
+        doc: PDDocument,
+        resources: PDResources?,
+        pageW: Float,
+        pageH: Float,
+        targetDpi: Int,
+        quality: Float,
+        displayed: java.util.IdentityHashMap<COSStream, FloatArray>,
+        replacements: java.util.IdentityHashMap<COSStream, PDImageXObject?>,
+        visitedResources: MutableSet<COSDictionary>,
+        isCancelled: (() -> Boolean)?
+    ): Int {
+        if (resources == null) return 0
+        if (!visitedResources.add(resources.cosObject)) return 0
+        var count = 0
+        val names = resources.xObjectNames?.toList() ?: return 0
+        for (name in names) {
+            if (isCancelled?.invoke() == true) return count
+            val xObject = try {
+                resources.getXObject(name)
+            } catch (_: Throwable) { continue } ?: continue
+            when (xObject) {
+                is PDImageXObject -> {
+                    val key = xObject.cosObject
+                    val replacement = if (replacements.containsKey(key)) {
+                        replacements[key]
+                    } else {
+                        val made = recompressMergeImage(
+                            doc, xObject, pageW, pageH,
+                            targetDpi, quality, displayed[key]
+                        )
+                        replacements[key] = made
+                        made
+                    }
+                    if (replacement != null) {
+                        resources.put(name, replacement)
+                        count++
+                    }
+                }
+                is PDFormXObject -> count += recompressMergeImages(
+                    doc, xObject.resources, pageW, pageH,
+                    targetDpi, quality, displayed,
+                    replacements, visitedResources, isCancelled
+                )
+            }
+        }
+        return count
+    }
+
+    /** One image for a Merge result: downsample to [targetDpi]
+     *  at its displayed size and keep the new stream only when
+     *  it is genuinely smaller than the original stream. */
+    private fun recompressMergeImage(
+        doc: PDDocument,
+        image: PDImageXObject,
+        pageW: Float,
+        pageH: Float,
+        targetDpi: Int,
+        quality: Float,
+        displayedPts: FloatArray?
+    ): PDImageXObject? {
+        return try {
+            // Never risk rendering changes: transparency masks,
+            // 1-bit image masks and CMYK images stay as they are.
+            val dict = image.cosObject
+            if (dict.getDictionaryObject(COSName.SMASK) != null) return null
+            if (dict.getDictionaryObject("Mask") != null) return null
+            if (image.isStencil) return null
+            val csName = try {
+                image.colorSpace?.name ?: ""
+            } catch (_: Throwable) { "" }
+            if (csName.contains("CMYK", ignoreCase = true)) return null
+            val dispW = displayedPts?.get(0) ?: pageW
+            val dispH = displayedPts?.get(1) ?: pageH
+            val maxW = (dispW / 72f * targetDpi).toInt().coerceAtLeast(1)
+            val maxH = (dispH / 72f * targetDpi).toInt().coerceAtLeast(1)
+            val needsDownscale = image.width > maxW || image.height > maxH
+            val pixelCount = image.width.toLong() * image.height.toLong()
+            if (!needsDownscale && pixelCount <= 50_000L) return null
+            val originalLength = try { dict.getLength() } catch (_: Throwable) { -1L }
+            val bitmap = image.image ?: return null
+            try {
+                val scaled = if (needsDownscale) {
+                    val scale = minOf(
+                        maxW / bitmap.width.toFloat(),
+                        maxH / bitmap.height.toFloat()
+                    ).coerceAtMost(1f)
+                    Bitmap.createScaledBitmap(
+                        bitmap,
+                        (bitmap.width * scale).toInt().coerceAtLeast(1),
+                        (bitmap.height * scale).toInt().coerceAtLeast(1),
+                        true
+                    )
+                } else {
+                    bitmap
+                }
+                val flat = flattenOnWhite(scaled)
+                val jpeg = try {
+                    JPEGFactory.createFromImage(doc, flat, quality)
+                } catch (_: Throwable) { null }
+                var result = jpeg
+                val scaledPixels = flat.width.toLong() * flat.height.toLong()
+                if (!flat.hasAlpha() && scaledPixels <= 3_000_000L) {
+                    val lossless = try {
+                        LosslessFactory.createFromImage(doc, flat)
+                    } catch (_: Throwable) { null }
+                    if (lossless != null) {
+                        if (jpeg == null) {
+                            result = lossless
+                        } else {
+                            val jpegSize = try {
+                                jpeg.getCOSStream().getLength()
+                            } catch (_: Throwable) { -1L }
+                            val losslessSize = try {
+                                lossless.getCOSStream().getLength()
+                            } catch (_: Throwable) { -1L }
+                            if (losslessSize > 0 &&
+                                (jpegSize <= 0 || losslessSize < jpegSize)
+                            ) {
+                                try { jpeg.getCOSStream().close() } catch (_: Throwable) { }
+                                result = lossless
+                            } else {
+                                try { lossless.getCOSStream().close() } catch (_: Throwable) { }
+                            }
+                        }
+                    }
+                }
+                if (flat !== scaled) flat.recycle()
+                if (scaled !== bitmap) scaled.recycle()
+                // Keep only a genuinely smaller stream. A
+                // same-size re-encode must save at least ~8% to
+                // be worth any quality change; a downscale must
+                // still be smaller than the original stream.
+                val newLength = try {
+                    result?.getCOSStream()?.getLength() ?: -1L
+                } catch (_: Throwable) { -1L }
+                val keep = result != null && originalLength > 0 &&
+                    newLength > 0 && if (needsDownscale) {
+                        newLength < originalLength
+                    } else {
+                        newLength * 100 < originalLength * 92
+                    }
+                if (!keep) {
+                    try { result?.getCOSStream()?.close() } catch (_: Throwable) { }
+                    return null
+                }
+                result
+            } finally {
+                try { bitmap.recycle() } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) {
+            null
         }
     }
 
