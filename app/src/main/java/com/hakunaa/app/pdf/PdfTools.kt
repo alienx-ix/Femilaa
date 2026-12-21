@@ -25,6 +25,7 @@ import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Log
 import com.hakunaa.app.core.FileUtils
 import java.io.File
 import java.io.FileInputStream
@@ -40,6 +41,7 @@ object PdfTools {
     // (P-M8): Split window — at most this many part documents are
     // materialised at once. splitLength stays 1 (one page per part).
     private const val SPLIT_WINDOW_PAGES = 20
+    private const val CUSTOM_TAG = "FemilaaCustom"
 
     /** Open state of a picked PDF (v0.1.351): Merge skips locked /
      *  unreadable files individually instead of cancelling all. */
@@ -1329,8 +1331,135 @@ object PdfTools {
         val file: File?,
         val size: Long,
         val reached: Boolean,
-        val smallestSize: Long
+        val smallestSize: Long,
+        // v0.1.355: internal fail reason ("" on success) so a
+        // failure is never an unexplained blank — logged and
+        // distinguishable (cancelled / no-images / exception /
+        // output-not-smaller / invalid), never shown raw.
+        val failReason: String = ""
     )
+
+    /**
+     * Custom-size entry (v0.1.355): run the one-pass engine
+     * below; if it returns nothing usable (null / not
+     * smaller) on a shrinkable file, run the old proven
+     * Smart strongest level (72 DPI / JPEG 20%) ONCE as a
+     * fallback and return the smallest result — never
+     * "Could not shrink" when the file can shrink. The user
+     * still sees ONE progress flow: the one-pass percent is
+     * capped at 95 and the fallback only advances 95->99
+     * with the page counter held at the last page, so the
+     * counter never restarts. Cancel stays cancel (no
+     * fallback after a cancel).
+     */
+    fun compressSmartToTarget(
+        input: File,
+        outDir: File,
+        targetBytes: Long,
+        onProgress: ((page: Int, totalPages: Int, percent: Int) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null,
+        knownSizes: List<Triple<Int, Float, Long>> = emptyList()
+    ): SmartTargetResult {
+        val inputSize = input.length()
+        var lastTotalPages = 0
+        val first = try {
+            compressSmartToTargetOneRun(
+                input, outDir, targetBytes,
+                onProgress = { page, totalPages, percent ->
+                    lastTotalPages = totalPages
+                    try { onProgress?.invoke(page, totalPages, percent) }
+                    catch (_: Throwable) { }
+                },
+                isCancelled = isCancelled,
+                knownSizes = knownSizes
+            )
+        } catch (e: Throwable) {
+            Log.e(CUSTOM_TAG, "Custom one-run threw", e)
+            SmartTargetResult(
+                null, inputSize, false, inputSize,
+                "exception:${e.javaClass.simpleName}"
+            )
+        }
+        val firstUsable = first.file != null &&
+            first.size in 1 until inputSize
+        if (firstUsable) return first
+        if (isCancelled?.invoke() == true ||
+            first.failReason == "cancelled"
+        ) {
+            try { first.file?.delete() } catch (_: Throwable) { }
+            return SmartTargetResult(
+                null, inputSize, false, inputSize, "cancelled"
+            )
+        }
+        if (targetBytes <= 0L || inputSize <= 0L ||
+            targetBytes >= inputSize
+        ) {
+            try { first.file?.delete() } catch (_: Throwable) { }
+            return first
+        }
+        Log.w(
+            CUSTOM_TAG,
+            "Custom one-run unusable (${first.failReason}); " +
+                "Smart strongest fallback once"
+        )
+        try { first.file?.delete() } catch (_: Throwable) { }
+        val fallbackFile = File(
+            outDir, "custom_fallback_${System.currentTimeMillis()}.pdf"
+        )
+        val replaced = try {
+            compressSmart(
+                input, fallbackFile, 72, 0.20f,
+                onPage = { page, totalPages ->
+                    val total = maxOf(lastTotalPages, totalPages)
+                    val percent = if (totalPages > 0) {
+                        95 + page * 4 / totalPages
+                    } else 95
+                    try {
+                        onProgress?.invoke(
+                            total, total, percent.coerceIn(95, 99)
+                        )
+                    } catch (_: Throwable) { }
+                },
+                isCancelled = isCancelled
+            )
+        } catch (e: Throwable) {
+            Log.e(CUSTOM_TAG, "Custom fallback threw", e)
+            -1
+        }
+        if (isCancelled?.invoke() == true || replaced == -2) {
+            try { fallbackFile.delete() } catch (_: Throwable) { }
+            return SmartTargetResult(
+                null, inputSize, false, inputSize, "cancelled"
+            )
+        }
+        val fallbackSize =
+            if (fallbackFile.exists()) fallbackFile.length() else 0L
+        if (replaced < 0 || fallbackSize <= 0L ||
+            fallbackSize >= inputSize
+        ) {
+            Log.w(
+                CUSTOM_TAG,
+                "Custom fallback also unusable replaced=$replaced " +
+                    "size=$fallbackSize input=$inputSize"
+            )
+            try { fallbackFile.delete() } catch (_: Throwable) { }
+            return SmartTargetResult(
+                null, inputSize, false, inputSize,
+                if (first.failReason.isNotEmpty()) {
+                    first.failReason + "+fallback-failed"
+                } else "fallback-failed"
+            )
+        }
+        Log.i(
+            CUSTOM_TAG,
+            "Custom fallback result size=$fallbackSize " +
+                "target=$targetBytes input=$inputSize"
+        )
+        return SmartTargetResult(
+            fallbackFile, fallbackSize,
+            fallbackSize <= targetBytes, fallbackSize
+        )
+    }
 
     /**
      * Custom-size Smart Compress — ONE RUN (v0.1.354, user:
@@ -1372,7 +1501,7 @@ object PdfTools {
      * algorithm are untouched. Cancel is checked between
      * pages/images and deletes the partial output.
      */
-    fun compressSmartToTarget(
+    private fun compressSmartToTargetOneRun(
         input: File,
         outDir: File,
         targetBytes: Long,
@@ -1387,18 +1516,23 @@ object PdfTools {
             outDir, "custom_${System.currentTimeMillis()}.pdf"
         )
         fun cancelled(): Boolean = isCancelled?.invoke() == true
-        fun fail(): SmartTargetResult {
+        fun fail(reason: String): SmartTargetResult {
+            Log.w(CUSTOM_TAG, "Custom one-run fail: $reason")
             try { output.delete() } catch (_: Throwable) { }
-            return SmartTargetResult(null, inputSize, false, inputSize)
+            return SmartTargetResult(
+                null, inputSize, false, inputSize, reason
+            )
         }
-        if (targetBytes <= 0L || inputSize <= 0L) return fail()
+        if (targetBytes <= 0L || inputSize <= 0L) {
+            return fail("invalid target=$targetBytes input=$inputSize")
+        }
         val aim = minOf(
             CustomTargetMath.aimBytes(targetBytes), inputSize - 1
         ).coerceAtLeast(1L)
         return try {
             loadMixed(input, 16L).use { doc ->
                 val totalPages = doc.numberOfPages
-                if (totalPages <= 0) return fail()
+                if (totalPages <= 0) return fail("no-pages")
 
                 // ---- Pre-analysis: unique replaceable images.
                 // One entry per stored image stream, however
@@ -1461,17 +1595,32 @@ object PdfTools {
                         }
                     }
                 }
-                val collectVisited =
-                    java.util.Collections.newSetFromMap(
-                        java.util.IdentityHashMap<COSDictionary, Boolean>()
-                    )
+                // v0.1.355 FIX: fresh visited PER PAGE (like
+                // Smart's downscaleImages). A shared set across
+                // all pages skipped every page after the first
+                // when pages share/inherit one resources
+                // dictionary (merged PDFs) — collect found
+                // almost nothing and the run failed in ~1s.
+                // The set only guards form cycles within a page;
+                // infos still dedupes by image stream.
                 for (page in doc.pages) {
-                    if (cancelled()) return fail()
+                    if (cancelled()) return fail("cancelled")
                     collect(
                         page.resources,
                         page.mediaBox.width, page.mediaBox.height,
-                        collectVisited
+                        java.util.Collections.newSetFromMap(
+                            java.util.IdentityHashMap<COSDictionary, Boolean>()
+                        )
                     )
+                }
+                Log.i(
+                    CUSTOM_TAG,
+                    "Custom collect pages=$totalPages " +
+                        "images=${infos.size} input=$inputSize " +
+                        "target=$targetBytes"
+                )
+                if (infos.isEmpty()) {
+                    return fail("no-replaceable-images")
                 }
                 val totalOrigImageBytes = infos.values.sumOf { it.origLen }
                 // Everything that is not a replaceable image
@@ -1588,8 +1737,22 @@ object PdfTools {
                             return null
                         }
                         return made to size
+                    } catch (e: Throwable) {
+                        // One bad image must never kill the run.
+                        Log.w(
+                            CUSTOM_TAG,
+                            "Custom encode failed: " +
+                                "${e.javaClass.simpleName}: ${e.message}"
+                        )
+                        return null
                     } finally {
-                        try { bitmap.recycle() } catch (_: Throwable) { }
+                        // v0.1.355 FIX: do NOT recycle [bitmap] —
+                        // it is PDFBox's cached decode for this
+                        // PDImageXObject (SoftReference); the
+                        // sample calibration / near-end retry /
+                        // apply pass reuses the same instance and
+                        // a recycled bitmap throws. Only the
+                        // scaled copy above (ours) is recycled.
                     }
                 }
 
@@ -1615,7 +1778,7 @@ object PdfTools {
                     var sampleOrig = 0L
                     var sampleMade = 0L
                     for (i in sampleIdx) {
-                        if (cancelled()) return fail()
+                        if (cancelled()) return fail("cancelled")
                         val info = ordered[i]
                         // A huge sample image costs as much as
                         // its page will; cap the calibration
@@ -1791,39 +1954,66 @@ object PdfTools {
                     }
                 }
 
-                val applyVisited =
-                    java.util.Collections.newSetFromMap(
-                        java.util.IdentityHashMap<COSDictionary, Boolean>()
-                    )
                 var pageIndex = 0
                 for (page in doc.pages) {
-                    if (cancelled()) return fail()
+                    if (cancelled()) return fail("cancelled")
                     pageIndex++
-                    val percent = (pageIndex * 99 / totalPages)
-                        .coerceIn(0, 99)
+                    // Cap at 95: 95->99 is reserved so a
+                    // fallback (if ever needed) continues the
+                    // same progress flow instead of restarting.
+                    val percent = (pageIndex * 95 / totalPages)
+                        .coerceIn(0, 95)
                     try {
                         onProgress?.invoke(pageIndex, totalPages, percent)
                     } catch (_: Throwable) { }
-                    applyToResources(page.resources, applyVisited)
+                    // v0.1.355 FIX: fresh visited per page —
+                    // see collect above. Replacements still
+                    // dedupe by image stream, and the same
+                    // replacement is put into every page's
+                    // resources that reference the image.
+                    applyToResources(
+                        page.resources,
+                        java.util.Collections.newSetFromMap(
+                            java.util.IdentityHashMap<COSDictionary, Boolean>()
+                        )
+                    )
                 }
-                if (cancelled()) return fail()
+                if (cancelled()) return fail("cancelled")
+                val keptCount =
+                    replacements.values.count { it != null }
+                Log.i(
+                    CUSTOM_TAG,
+                    "Custom apply kept=$keptCount of " +
+                        "${infos.size} images"
+                )
+                if (keptCount == 0) {
+                    return fail("no-image-kept-smaller")
+                }
                 try {
                     doc.documentInformation = PDDocumentInformation()
                 } catch (_: Throwable) { }
                 doc.save(output)
             }
-            if (cancelled()) return fail()
+            if (cancelled()) return fail("cancelled")
             val size = if (output.exists()) output.length() else 0L
             if (size <= 0L || size >= inputSize) {
                 // Never hand back a file that is not smaller
                 // than the original.
-                return fail()
+                return fail(
+                    "output-not-smaller size=$size input=$inputSize"
+                )
             }
+            Log.i(
+                CUSTOM_TAG,
+                "Custom one-run result size=$size " +
+                    "target=$targetBytes input=$inputSize"
+            )
             SmartTargetResult(
                 output, size, size <= targetBytes, size
             )
-        } catch (_: Throwable) {
-            fail()
+        } catch (e: Throwable) {
+            Log.e(CUSTOM_TAG, "Custom one-run exception", e)
+            fail("exception:${e.javaClass.simpleName}:${e.message}")
         }
     }
 
