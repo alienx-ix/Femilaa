@@ -194,6 +194,15 @@
         <activity android:name="com.hakunaa.app.AppIconActivity" android:exported="false"
             android:screenOrientation="portrait" />
         <activity android:name="com.hakunaa.app.CrashReportActivity" android:exported="false" />
+        <!-- v0.1.350: transparent Android 7-9 storage-permission
+             helper for MediaStoreSaver — asks at save time, then
+             the queued save resumes automatically on grant. No UI,
+             not exported, excluded from recents. -->
+        <activity
+            android:name="com.hakunaa.app.core.LegacySavePermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- Installs the crash handler before anything else starts,
              so even an early startup crash leaves a report. -->
         <provider

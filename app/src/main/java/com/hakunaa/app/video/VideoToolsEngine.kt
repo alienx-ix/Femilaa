@@ -86,9 +86,18 @@ object VideoToolsEngine {
 
     private val liveSessionIds = mutableSetOf<Long>()
 
+    /** v0.1.350: bumped by [cancel]; each run captures the
+     *  current value as its token. A Cancel tapped while
+     *  runWithProbe is still probing (no session exists yet)
+     *  must not let the encode start a moment later, and a new
+     *  run can never revive a cancelled old one. */
+    @Volatile
+    private var cancelGeneration = 0
+
     /** Cancel every live Engine session (the encode plus any
      *  thumbnail / frame extraction running alongside it). */
     fun cancel() {
+        cancelGeneration++
         val ids = synchronized(liveSessionIds) { liveSessionIds.toList() }
         for (id in ids) {
             try {
@@ -188,26 +197,41 @@ object VideoToolsEngine {
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit
     ) {
+        val token = cancelGeneration
         val inputPath = argv.getOrNull(argv.indexOf("-i") + 1) ?: ""
         var durationMs = 0L
         var hasAudio = true
+        var inputW = 0
+        var inputH = 0
         try {
             val p = probe(inputPath)
             if (p != null) {
                 durationMs = p.durationMs
                 hasAudio = p.hasAudio
+                inputW = p.width
+                inputH = p.height
             }
         } catch (_: Throwable) {
         }
+        if (token != cancelGeneration) {
+            onDone(false, "Cancelled")
+            return
+        }
+        // v0.1.350: odd-dimension safety for every Engine encode
+        // (Convert 12, Advanced, Crop, Smart via runWithProbe):
+        // round down at most 1px/side, quality params unchanged,
+        // even inputs byte-identical. See
+        // VideoCompressor.withEvenDimensions.
+        val evenArgv = VideoCompressor.withEvenDimensions(argv, inputW, inputH)
         if (!hasAudio) {
             if (audioOnly) {
                 onDone(false, "This video has no audio track to extract")
                 return
             }
-            runSession(stripAudioArgs(argv), durationMs, onProgress, onDone)
+            runSession(stripAudioArgs(evenArgv), durationMs, onProgress, onDone)
             return
         }
-        runSession(argv, durationMs, onProgress, onDone)
+        runSession(evenArgv, durationMs, onProgress, onDone)
     }
 
     fun runSession(

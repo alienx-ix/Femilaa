@@ -4,10 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +17,8 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Publishes a finished file into shared storage the Android way.
@@ -25,8 +29,11 @@ import java.io.File
  * Android 7–9: direct File writes into the public Femilaa folders,
  * which need WRITE_EXTERNAL_STORAGE (declared maxSdkVersion=28, so
  * Android 10+ never sees it). If it is not granted yet, [save]
- * requests it at save time and returns null — the user grants it
- * and taps Save again; the finished result stays in the cache.
+ * queues the exact pending save, asks via
+ * [LegacySavePermissionActivity], and resumes it automatically
+ * once granted — no second Save tap. A legacy save NEVER
+ * overwrites an existing file: a taken name becomes
+ * "Document (1).pdf", "Document (2).pdf", … (v0.1.350).
  * The returned URI is a FileProvider content:// URI, never
  * file:// (sharing/viewing a file:// URI throws
  * FileUriExposedException on Android 7+).
@@ -73,12 +80,12 @@ object MediaStoreSaver {
                     Manifest.permission.WRITE_EXTERNAL_STORAGE
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
-                // Android 7-9 without the storage permission the
-                // public-folder write silently failed before.
-                // Ask now (save time only) and fail this attempt;
-                // after granting, tapping Save again succeeds.
-                requestLegacyWritePermission(context)
-                null
+                // Android 7-9 without the storage permission:
+                // queue THIS save and ask now (save time only).
+                // Granting resumes it automatically; denying
+                // fails it with a clear message. Exactly once —
+                // the pending entry is taken atomically.
+                saveAfterLegacyPermission(context, file, kind, displayName, mime)
             } else {
                 saveViaFile(context, file, kind, displayName, mime)
             }
@@ -156,36 +163,145 @@ object MediaStoreSaver {
         return uri
     }
 
-    /** Last legacy-permission request, so a multi-save loop asks
-     *  (and toasts) once, not once per file. */
-    @Volatile
-    private var lastLegacyPermissionRequestAt = 0L
+    /** One queued Android 7-9 save waiting on the storage
+     *  permission. [latch] lets a background caller wait for the
+     *  real result, so its UI updates exactly as a normal save;
+     *  a main-thread caller cannot wait (the permission activity
+     *  needs the main thread), so it completes async with a toast. */
+    internal class PendingLegacySave(
+        val file: File,
+        val kind: Kind,
+        val displayName: String,
+        val mime: String,
+        val waitForResult: Boolean
+    ) {
+        val latch = CountDownLatch(1)
+        @Volatile var result: Uri? = null
+    }
 
-    private fun requestLegacyWritePermission(context: Context) {
-        val now = System.currentTimeMillis()
-        if (now - lastLegacyPermissionRequestAt < 30_000L) return
-        lastLegacyPermissionRequestAt = now
-        // save() runs on background threads; permission dialogs and
-        // toasts belong on the main thread.
+    private val pendingLegacySaves = mutableListOf<PendingLegacySave>()
+
+    /** Last denial, so a multi-save loop does not re-ask (and
+     *  re-toast) once per file right after the user said no. */
+    @Volatile
+    private var lastLegacyDenialAt = 0L
+
+    private fun saveAfterLegacyPermission(
+        context: Context, file: File, kind: Kind,
+        displayName: String, mime: String
+    ): Uri? {
+        if (System.currentTimeMillis() - lastLegacyDenialAt < 10_000L) {
+            return null
+        }
+        val onMainThread = Looper.myLooper() == Looper.getMainLooper()
+        val pending = PendingLegacySave(
+            file, kind, displayName, mime, waitForResult = !onMainThread
+        )
+        synchronized(pendingLegacySaves) { pendingLegacySaves.add(pending) }
+        // Permission dialogs belong on the main thread; save()
+        // usually runs on a background thread.
         Handler(Looper.getMainLooper()).post {
             try {
-                Toast.makeText(
-                    context,
-                    "Allow storage permission to save, then tap Save again",
-                    Toast.LENGTH_LONG
-                ).show()
+                val intent = Intent(context, LegacySavePermissionActivity::class.java)
+                if (context !is Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
             } catch (_: Throwable) {
-            }
-            try {
-                (context as? Activity)?.requestPermissions(
-                    arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                    7101
-                )
-            } catch (_: Throwable) {
-                // Activity finishing etc. — the toast already told
-                // the user; the next Save tap asks again.
+                // Could not even ask — fail the queued saves
+                // instead of leaving callers waiting forever.
+                completePendingLegacySaves(context, granted = false)
             }
         }
+        if (onMainThread) return null
+        // Background caller: wait for the user's answer, then
+        // return the REAL save result. The timeout only guards a
+        // permission flow that never comes back (process death
+        // drops the queue anyway; the result stays in cache and
+        // Save can be tapped again).
+        val answered = try {
+            pending.latch.await(120, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            false
+        }
+        if (!answered) {
+            synchronized(pendingLegacySaves) { pendingLegacySaves.remove(pending) }
+            return null
+        }
+        return pending.result
+    }
+
+    /** Called once by [LegacySavePermissionActivity] with the
+     *  user's answer. Takes the whole queue atomically, so a
+     *  save can never run twice, then performs each queued save
+     *  exactly once (granted) or fails it (denied). */
+    internal fun completePendingLegacySaves(context: Context, granted: Boolean) {
+        val queue: List<PendingLegacySave>
+        synchronized(pendingLegacySaves) {
+            queue = pendingLegacySaves.toList()
+            pendingLegacySaves.clear()
+        }
+        if (queue.isEmpty()) return
+        if (!granted) {
+            lastLegacyDenialAt = System.currentTimeMillis()
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    Toast.makeText(
+                        context,
+                        "Storage permission denied — file not saved. Tap Save to try again.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } catch (_: Throwable) {
+                }
+            }
+            for (pending in queue) {
+                pending.result = null
+                pending.latch.countDown()
+            }
+            return
+        }
+        // Granted: resume every queued save off the main thread
+        // (file copies), then release each waiting caller with
+        // its real URI. Async (main-thread) saves get a toast,
+        // because their caller already returned.
+        Thread {
+            var asyncSaved = 0
+            var asyncFailed = 0
+            for (pending in queue) {
+                val uri = try {
+                    if (pending.file.exists() && pending.file.length() > 0) {
+                        saveViaFile(
+                            context, pending.file, pending.kind,
+                            pending.displayName, pending.mime
+                        )
+                    } else null
+                } catch (_: Throwable) {
+                    null
+                }
+                pending.result = uri
+                if (!pending.waitForResult) {
+                    if (uri != null) asyncSaved++ else asyncFailed++
+                }
+                pending.latch.countDown()
+            }
+            if (asyncSaved > 0 || asyncFailed > 0) {
+                Handler(Looper.getMainLooper()).post {
+                    try {
+                        Toast.makeText(
+                            context,
+                            when {
+                                asyncFailed == 0 ->
+                                    if (asyncSaved == 1) "Saved" else "Saved $asyncSaved files"
+                                asyncSaved == 0 -> "Save failed — try again"
+                                else -> "Saved $asyncSaved, $asyncFailed failed"
+                            },
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun saveViaFile(
@@ -202,7 +318,17 @@ object MediaStoreSaver {
         val dir = File(
             Environment.getExternalStoragePublicDirectory(base), "Femilaa"
         ).apply { mkdirs() }
-        val dest = File(dir, displayName)
+        // v0.1.350: NEVER overwrite on Android 7-9. Reserve a
+        // unique destination atomically (createNewFile fails if
+        // the name is taken, even by another app): "Document.pdf"
+        // taken -> "Document (1).pdf", then (2), (3), … The
+        // reserved empty file is then filled by the copy below;
+        // a failed/short copy deletes only that reservation.
+        // Android 10+ MediaStore already auto-uniques names and
+        // is unchanged. A display name is a NAME, never a path.
+        val safeName = displayName.substringAfterLast('/')
+            .substringAfterLast('\\').ifBlank { "Femilaa file" }
+        val dest = reserveUniqueFile(dir, safeName) ?: return null
         return try {
             file.copyTo(dest, overwrite = true)
             // Same rule as the MediaStore path: a short/0-byte copy
@@ -237,15 +363,74 @@ object MediaStoreSaver {
                 }
             }
         } catch (_: Throwable) {
-            // Remove a partial copy, but never a previous complete
-            // save of the same name that this attempt could not
-            // even open (its length still matches the source).
-            runCatching {
-                if (dest.exists() && dest.length() != file.length()) {
-                    dest.delete()
-                }
-            }
+            // Remove only THIS attempt's reserved destination —
+            // it was created by reserveUniqueFile above, so no
+            // previous save can be touched here.
+            runCatching { dest.delete() }
             null
         }
+    }
+
+    /** Atomically reserve [displayName] in [dir], or the first
+     *  free "name (n).ext" variant. Null when no name could be
+     *  reserved (folder not writable / 10000 collisions). */
+    private fun reserveUniqueFile(dir: File, displayName: String): File? {
+        val dot = displayName.lastIndexOf('.')
+        val baseName = if (dot > 0) displayName.substring(0, dot) else displayName
+        val extension = if (dot > 0) displayName.substring(dot) else ""
+        for (n in 0..9999) {
+            val candidate = File(
+                dir,
+                if (n == 0) displayName else "$baseName ($n)$extension"
+            )
+            try {
+                if (candidate.createNewFile()) return candidate
+            } catch (_: Throwable) {
+                return null
+            }
+        }
+        return null
+    }
+}
+
+/**
+ * Transparent helper that asks for WRITE_EXTERNAL_STORAGE on
+ * Android 7-9 at save time and hands the answer back to
+ * [MediaStoreSaver], which resumes the queued save(s)
+ * automatically (v0.1.350). It has no UI of its own: it asks,
+ * reports, and finishes. Declared exported=false in the
+ * manifest; never launched by anything else.
+ */
+class LegacySavePermissionActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            MediaStoreSaver.completePendingLegacySaves(this, granted = true)
+            finish()
+            return
+        }
+        try {
+            requestPermissions(
+                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 7101
+            )
+        } catch (_: Throwable) {
+            MediaStoreSaver.completePendingLegacySaves(this, granted = false)
+            finish()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 7101) return
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        MediaStoreSaver.completePendingLegacySaves(this, granted)
+        finish()
     }
 }

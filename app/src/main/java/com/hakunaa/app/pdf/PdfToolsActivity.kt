@@ -58,6 +58,7 @@ import com.hakunaa.app.ui.EXTRA_SHOW_INTRO
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * PDF Tools menu (v0.1.149): single screen, NO scroll.
@@ -3846,14 +3847,32 @@ class PdfToolsActivity : AppCompatActivity() {
         // (P-H3): an abandoned Lossless job must not paint its
         // result card after the user left.
         val job = startPdfJob()
+        val losslessCancelled = AtomicBoolean(false)
+        // Lossless has no real page progress (stream walk), so
+        // the delayed card is honestly indeterminate.
+        val losslessProgress = startDelayedPdfProgress(
+            job, losslessCancelled, indeterminate = true
+        ) {
+            tvStatus.text = "Cancelled — your original file is safe"
+            toast("Compress cancelled")
+        }
         Thread {
             try {
                 val thumb = PdfTools.renderFirstPageThumb(input, 480)
                 val pages = PdfTools.pageInfo(input, 0)?.first
                 val out = File(hakunaaCacheDir(), "femilaa_compressed_${System.currentTimeMillis()}.pdf")
-                val savedBytes = PdfTools.compressLossless(input, out)
+                val savedBytes = PdfTools.compressLossless(input, out) {
+                    losslessCancelled.get()
+                }
+                finishPdfProgress(losslessProgress)
                 safeUi {
                     if (!jobAlive(job) || losslessOverlay == null) return@safeUi
+                    if (losslessCancelled.get() || savedBytes == -2L) {
+                        resultBox.removeAllViews()
+                        tvStatus.text = "Cancelled — your original file is safe"
+                        resultBox.addView(tvStatus)
+                        return@safeUi
+                    }
                     if (thumb != null) {
                         losslessPreviewBitmap = thumb
                         preview.setImageBitmap(thumb)
@@ -3947,7 +3966,9 @@ class PdfToolsActivity : AppCompatActivity() {
                     }
                 }
             } catch (_: Throwable) {
+                finishPdfProgress(losslessProgress)
                 safeUi {
+                    if (losslessCancelled.get()) return@safeUi
                     if (jobAlive(job) && losslessOverlay != null) {
                         resultBox.removeAllViews()
                         tvStatus.text = "Compress failed — check the file and try again"
@@ -4044,6 +4065,7 @@ class PdfToolsActivity : AppCompatActivity() {
 
     private fun dismissLosslessOverlay() {
         val overlay = losslessOverlay ?: return
+        cancelActivePdfProgress()
         // (P-H3/P-M6a/P-M1): same as dismissGenericOverlay.
         cancelPdfJobs()
         releaseToolInputs()
@@ -7643,6 +7665,239 @@ private fun deletePagesPdf() {
     // Full-screen overlay inside this activity — no new Activity.
     // ------------------------------------------------------------------
 
+    /** Delayed large-PDF progress card controller (v0.1.350). */
+    private class PdfProgressController(
+        val cancelled: AtomicBoolean,
+        val indeterminate: Boolean
+    ) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var showRunnable: Runnable? = null
+        var dialog: Dialog? = null
+        var chip: TextView? = null
+        var bar: ProgressBar? = null
+        var percentView: TextView? = null
+        var finished = false
+        var latestPage = 0
+        var latestTotalPages = 0
+        var shownPercent = 0
+    }
+
+    private var activePdfProgress: PdfProgressController? = null
+
+    /**
+     * Large-PDF progress card (design
+     * femilaa-pdf-progress-light-dark.png): shown ONLY if the
+     * compress is still running after ~3 s — a small PDF goes
+     * straight to its result with no popup flash. Page chip
+     * shows the REAL page being processed; percent is honest
+     * overall progress (monotonic, capped at 99 until done).
+     * Exactly one Cancel: sets [cancelled], the worker stops
+     * between pages/levels and deletes its temps, [onCancel]
+     * restores the screen. Light/Dark blue PDF theme.
+     */
+    private fun startDelayedPdfProgress(
+        job: Int,
+        cancelled: AtomicBoolean,
+        indeterminate: Boolean = false,
+        onCancel: () -> Unit
+    ): PdfProgressController {
+        val controller = PdfProgressController(cancelled, indeterminate)
+        activePdfProgress = controller
+        val runnable = Runnable {
+            if (controller.finished || cancelled.get() || !jobAlive(job)) {
+                return@Runnable
+            }
+            showPdfProgressCard(controller, onCancel)
+        }
+        controller.showRunnable = runnable
+        controller.handler.postDelayed(runnable, 3000)
+        return controller
+    }
+
+    private fun showPdfProgressCard(
+        controller: PdfProgressController,
+        onCancel: () -> Unit
+    ) {
+        if (controller.dialog?.isShowing == true) return
+        val blue = getColor(R.color.femilaa_blue)
+        val dialog = AppTheme.dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), 0, dp(24), 0)
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(AppTheme.pick(Color.WHITE, 0xFF141A21.toInt()))
+                setStroke(dp(1), AppTheme.liteBorder())
+            }
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        val chip = TextView(this).apply {
+            text = pdfProgressChipText(controller)
+            textSize = 12f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(blue)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(AppTheme.pick(0xFFE3F2FD.toInt(), 0xFF16283F.toInt()))
+            }
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val title = TextView(this).apply {
+            text = "Compressing PDF..."
+            textSize = 24f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(AppTheme.pick(0xFF111827.toInt(), Color.WHITE))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+        }
+        val body = TextView(this).apply {
+            text = "Large PDF — please wait.\nYour original file is safe."
+            textSize = 15f
+            setTextColor(AppTheme.pick(0xFF64748B.toInt(), 0xFFB0BEC5.toInt()))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        val bar = ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = 100
+            progress = controller.shownPercent
+            isIndeterminate = controller.indeterminate
+            progressTintList = ColorStateList.valueOf(blue)
+            progressBackgroundTintList = ColorStateList.valueOf(
+                AppTheme.progressTrack(Color.parseColor("#E3EAF2"))
+            )
+            indeterminateTintList = ColorStateList.valueOf(blue)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)
+            ).apply { topMargin = dp(22) }
+        }
+        val percent = TextView(this).apply {
+            text = if (controller.indeterminate) {
+                "Working…"
+            } else {
+                "${controller.shownPercent}%"
+            }
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(blue)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        card.addView(chip)
+        card.addView(title)
+        card.addView(body)
+        card.addView(bar)
+        card.addView(percent)
+        val cancelBtn = TextView(this).apply {
+            text = "Cancel"
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setTextColor(blue)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(AppTheme.pick(Color.WHITE, 0xFF141A21.toInt()))
+                setStroke(dp(1), blue)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+            ).apply { topMargin = dp(18) }
+            setOnClickListener {
+                controller.cancelled.set(true)
+                finishPdfProgress(controller)
+                onCancel()
+            }
+        }
+        card.addView(cancelBtn)
+        outer.addView(card)
+        dialog.setContentView(outer)
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        controller.dialog = dialog
+        controller.chip = chip
+        controller.bar = bar
+        controller.percentView = percent
+        dialog.show()
+    }
+
+    private fun pdfProgressChipText(controller: PdfProgressController): String =
+        if (controller.latestTotalPages > 0) {
+            "PAGE ${controller.latestPage} OF ${controller.latestTotalPages}"
+        } else {
+            "LARGE PDF"
+        }
+
+    /** Worker-thread progress update; posts to the UI thread. */
+    private fun updatePdfProgress(
+        controller: PdfProgressController,
+        page: Int,
+        totalPages: Int,
+        percent: Int
+    ) {
+        controller.handler.post {
+            if (controller.finished) return@post
+            controller.latestPage = page
+            controller.latestTotalPages = totalPages
+            controller.shownPercent = maxOf(
+                controller.shownPercent, percent.coerceIn(0, 99)
+            )
+            controller.chip?.text = pdfProgressChipText(controller)
+            if (!controller.indeterminate) {
+                controller.bar?.progress = controller.shownPercent
+                controller.percentView?.text = "${controller.shownPercent}%"
+            }
+        }
+    }
+
+    private fun finishPdfProgress(controller: PdfProgressController) {
+        controller.handler.post {
+            controller.finished = true
+            controller.showRunnable?.let {
+                controller.handler.removeCallbacks(it)
+            }
+            try { controller.dialog?.dismiss() } catch (_: Throwable) { }
+            controller.dialog = null
+            if (activePdfProgress === controller) activePdfProgress = null
+        }
+    }
+
+    /** Leaving a compress screen cancels its worker + card. */
+    private fun cancelActivePdfProgress() {
+        val controller = activePdfProgress ?: return
+        controller.cancelled.set(true)
+        finishPdfProgress(controller)
+    }
+
     private fun showSmartResults(input: File) {
         if (smartOverlay != null) return
         trackToolInput(input)
@@ -7847,6 +8102,13 @@ private fun deletePagesPdf() {
         // (P-H3): an abandoned Smart job must not paint rows (or
         // a progress update) after the user left.
         val job = startPdfJob()
+        val smartCancelled = AtomicBoolean(false)
+        val smartProgress = startDelayedPdfProgress(job, smartCancelled) {
+            smartProgressBox?.visibility = View.GONE
+            tvSmartComputing?.text =
+                "Cancelled — tap Close or pick another PDF"
+            toast("Compress cancelled")
+        }
         Thread {
             try {
                 val thumb = PdfTools.renderFirstPageThumb(input, 480)
@@ -7862,17 +8124,26 @@ private fun deletePagesPdf() {
                         try { thumb.recycle() } catch (_: Throwable) { }
                     }
                 }
-                val levels = PdfTools.compressSmartLevels(input, hakunaaCacheDir()) { done, total ->
-                    safeUi {
-                        // Adaptive levels: total is 5 normally, 8
-                        // when stronger levels are needed.
-                        smartProgressBar?.max = total
-                        smartProgressBar?.progress = done
-                        tvSmartComputing?.text = "Computing level $done of $total…"
-                    }
-                }
+                val levels = PdfTools.compressSmartLevels(
+                    input, hakunaaCacheDir(),
+                    onLevelDone = { done, total ->
+                        safeUi {
+                            // Adaptive levels: total is 5 normally, 8
+                            // when stronger levels are needed.
+                            smartProgressBar?.max = total
+                            smartProgressBar?.progress = done
+                            tvSmartComputing?.text = "Computing level $done of $total…"
+                        }
+                    },
+                    onProgress = { page, totalPages, percent ->
+                        updatePdfProgress(smartProgress, page, totalPages, percent)
+                    },
+                    isCancelled = { smartCancelled.get() }
+                )
+                finishPdfProgress(smartProgress)
                 safeUi {
                     if (!jobAlive(job) || smartOverlay == null) return@safeUi
+                    if (smartCancelled.get()) return@safeUi
                     smartLevelFiles = levels.map { it.file }.toMutableList()
                     // compressSmartLevels returns ONLY useful
                     // levels (saving >= 5%, adaptive stronger
@@ -7962,7 +8233,9 @@ private fun deletePagesPdf() {
                     selectSmartRow(bestIdx)
                 }
             } catch (_: Throwable) {
+                finishPdfProgress(smartProgress)
                 safeUi {
+                    if (smartCancelled.get()) return@safeUi
                     smartProgressBar?.visibility = View.GONE
                     tvSmartComputing?.text = "Compress failed — check the file and try again"
                 }
@@ -8431,6 +8704,13 @@ private fun deletePagesPdf() {
         tvSmartCustomResult?.text = "Computing…"
         customResultBox?.visibility = View.GONE
         val job = startPdfJob()
+        val customCancelled = AtomicBoolean(false)
+        val customProgress = startDelayedPdfProgress(job, customCancelled) {
+            if (smartCustomDialog != null) {
+                tvSmartCustomResult?.text = "Cancelled — tap Compress to try again"
+            }
+            toast("Compress cancelled")
+        }
         // The popup this run belongs to: if the user dismisses it
         // mid-compute and reopens Custom size, the reopened popup
         // must start fresh in the input state — this run's result
@@ -8438,9 +8718,17 @@ private fun deletePagesPdf() {
         val dialogAtStart = smartCustomDialog
         Thread {
             try {
-                val result = PdfTools.compressSmartToTarget(input, hakunaaCacheDir(), targetBytes)
+                val result = PdfTools.compressSmartToTarget(
+                    input, hakunaaCacheDir(), targetBytes,
+                    onProgress = { page, totalPages, percent ->
+                        updatePdfProgress(customProgress, page, totalPages, percent)
+                    },
+                    isCancelled = { customCancelled.get() }
+                )
+                finishPdfProgress(customProgress)
                 safeUi {
                     if (!jobAlive(job) || smartOverlay == null) return@safeUi
+                    if (customCancelled.get()) return@safeUi
                     val f = result.file
                     if (f == null) {
                         if (smartCustomDialog === dialogAtStart) {
@@ -8495,7 +8783,9 @@ private fun deletePagesPdf() {
                     smartCustomInputRow?.alpha = 0.55f
                 }
             } catch (_: Throwable) {
+                finishPdfProgress(customProgress)
                 safeUi {
+                    if (customCancelled.get()) return@safeUi
                     if (smartCustomDialog === dialogAtStart) {
                         tvSmartCustomResult?.text = "Custom size failed — try again"
                     }
@@ -8506,6 +8796,7 @@ private fun deletePagesPdf() {
 
     private fun dismissSmartOverlay() {
         val overlay = smartOverlay ?: return
+        cancelActivePdfProgress()
         // (P-H3/P-M6a/P-M1): same as dismissGenericOverlay.
         cancelPdfJobs()
         releaseToolInputs()

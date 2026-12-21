@@ -767,7 +767,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
      *  worker threads cannot be interrupted mid-call, so their
      *  result is discarded by the generation guard instead — the
      *  user is never trapped waiting for them. */
-    private fun cancelOptimize() {
+    private fun cancelOptimize(timeout: Boolean = false) {
         if (!optimizing) return
         cancelRequested = true
         optimizeGeneration++
@@ -782,8 +782,13 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         findViewById<View>(R.id.resultButtons).visibility = View.GONE
         restoreOptimizeButtons()
         findViewById<View>(R.id.tvStatus).visibility = View.VISIBLE
-        setStatus("Cancelled — tap Optimize for WhatsApp to try again.")
-        toast("Optimization cancelled")
+        if (timeout) {
+            setStatus("Processing stopped — Android time limit reached. Tap Optimize for WhatsApp to try again.")
+            toast("Processing stopped — Android time limit reached")
+        } else {
+            setStatus("Cancelled — tap Optimize for WhatsApp to try again.")
+            toast("Optimization cancelled")
+        }
     }
 
     /** "Result not saved yet?" confirm — themed to match this
@@ -1395,6 +1400,13 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         // granted or on Android < 13, deny = encode continues
         // without the notification, never blocked.
         requestNotifPermission()
+        // v0.1.350: foreground-service timeout -> same safe
+        // cancel as the notification Cancel (session killed,
+        // partial deleted, UI restored), with a time-limit
+        // message. Never retries — single encode preserved.
+        WhatsAppOptimizeService.timeoutHandler = {
+            runOnUiThread { cancelOptimize(timeout = true) }
+        }
         try {
             WhatsAppOptimizeService.start(this, "Optimizing video for WhatsApp…")
         } catch (_: Throwable) {

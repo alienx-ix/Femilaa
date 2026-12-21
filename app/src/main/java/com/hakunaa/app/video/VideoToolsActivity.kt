@@ -2160,6 +2160,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // v0.1.217: a Multi queue may still be running — stop its
         // foreground service (the worker sees multiCancelled /
         // isDestroyed and exits on its own).
+        MultiCompressService.timeoutHandler = null
         if (multiWorkerAlive) {
             multiCancelled = true
             try { MultiCompressService.stop(this) } catch (_: Throwable) { }
@@ -3034,7 +3035,172 @@ class VideoToolsActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         dialog.show()
+        activeCompressDialog = dialog
         return CompressLoadingDialog(dialog, progress, percent, status)
+    }
+
+    /** Retry popup v3 holder (v0.1.350). */
+    private class RetryDialog(
+        val dialog: Dialog,
+        val chip: TextView,
+        val body: TextView,
+        val progress: LinearProgressIndicator,
+        val percent: TextView
+    )
+
+    /**
+     * Video retry popup v3 (design
+     * femilaa-retry-popup-v3-light-dark.png): ATTEMPT n OF m
+     * chip, "Trying again...", honest reason, pink progress,
+     * exactly ONE Cancel, auto-continues (no tap needed), no
+     * rotate symbol/icon. Shown ONLY when a stronger Quick
+     * attempt really starts (compressBest onRetry) — never
+     * faked where no retry happens (Multi/WA single attempt,
+     * Smart versions). Light/Dark Femilaa video theme.
+     * Reused in place for attempt 3 (chip/body update, progress
+     * resets for the new attempt, never stacked dialogs).
+     */
+    private fun showOrUpdateRetryDialog(
+        existing: RetryDialog?,
+        attempt: Int,
+        total: Int,
+        indeterminate: Boolean,
+        onCancel: () -> Unit
+    ): RetryDialog {
+        val chipText = "ATTEMPT $attempt OF $total"
+        val bodyText = if (attempt <= 2) {
+            "The first result wasn't small enough.\nTrying a stronger setting for you..."
+        } else {
+            "The last result wasn't small enough.\nTrying a stronger setting for you..."
+        }
+        if (existing != null && existing.dialog.isShowing) {
+            existing.chip.text = chipText
+            existing.body.text = bodyText
+            existing.progress.isIndeterminate = indeterminate
+            if (!indeterminate) {
+                existing.progress.progress = 0
+                existing.percent.text = "0%"
+            } else {
+                existing.percent.text = "Working…"
+            }
+            return existing
+        }
+        val dialog = AppTheme.dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), 0, dp(24), 0)
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(AppTheme.pick(Color.WHITE, 0xFF141A21.toInt()))
+                setStroke(dp(1), AppTheme.liteBorder())
+            }
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        val chip = TextView(this).apply {
+            text = chipText
+            textSize = 12f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(AppTheme.pick(pinkDark, 0xFFFF8FB3.toInt()))
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(AppTheme.pick(0xFFFCE4EC.toInt(), 0xFF3A1522.toInt()))
+            }
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val title = TextView(this).apply {
+            text = "Trying again..."
+            textSize = 24f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(AppTheme.pick(0xFF111827.toInt(), Color.WHITE))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+        }
+        val body = TextView(this).apply {
+            text = bodyText
+            textSize = 15f
+            setTextColor(AppTheme.pick(0xFF64748B.toInt(), 0xFFB0BEC5.toInt()))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        val progress = LinearProgressIndicator(this).apply {
+            setIndicatorColor(AppTheme.pick(pinkDark, 0xFFFF6FA5.toInt()))
+            trackColor = AppTheme.progressTrack(0xFFF8BBD0.toInt())
+            trackStopIndicatorSize = 0
+            isIndeterminate = indeterminate
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(22) }
+        }
+        val percent = TextView(this).apply {
+            text = if (indeterminate) "Working…" else "0%"
+            textSize = 15f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(AppTheme.pick(pinkDark, 0xFFFF8FB3.toInt()))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        card.addView(chip)
+        card.addView(title)
+        card.addView(body)
+        card.addView(progress)
+        card.addView(percent)
+        val cancelBtn = TextView(this).apply {
+            text = "Cancel"
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setTextColor(AppTheme.pick(pinkDark, 0xFFFF8FB3.toInt()))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(AppTheme.pick(Color.WHITE, 0xFF141A21.toInt()))
+                setStroke(dp(1), AppTheme.pick(pinkDark, 0xFFFF8FB3.toInt()))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+            ).apply { topMargin = dp(18) }
+            setOnClickListener {
+                try { dialog.dismiss() } catch (_: Throwable) { }
+                onCancel()
+            }
+        }
+        card.addView(cancelBtn)
+        outer.addView(card)
+        dialog.setContentView(outer)
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.show()
+        activeCompressDialog = dialog
+        return RetryDialog(dialog, chip, body, progress, percent)
     }
 
     /** (v0.1.277 V-M4): the Quick ladder can escalate past the
@@ -3067,19 +3233,40 @@ class VideoToolsActivity : AppCompatActivity() {
         // Advanced (v0.1.236). Stops the encode + closes the popup;
         // onDone returns silently (a cancel is not a failure).
         var cancelled = false
+        var retryDialog: RetryDialog? = null
+        // One cancel path for the popup Cancel, the retry-popup
+        // Cancel, the notification Cancel and the foreground-
+        // service timeout: stop the ladder (token-checked, so
+        // no next attempt starts), dismiss popups, clear the
+        // notification, restore the screen. Temp files are
+        // deleted in onDone once the ladder has really stopped.
+        fun cancelQuick(timeout: Boolean) {
+            if (cancelled) return
+            cancelled = true
+            singleRunGeneration++
+            try { VideoCompressor.cancel() } catch (_: Throwable) { }
+            try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+            try { activeCompressDialog?.dismiss() } catch (_: Throwable) { }
+            activeCompressDialog = null
+            hideSingleCompressNotification()
+            singleRunActive = false
+            if (timeout) {
+                pv.status.text =
+                    "Processing stopped — Android time limit reached. Please try again."
+                toast("Processing stopped — Android time limit reached")
+            }
+        }
         val loading = showCompressLoadingDialog(
             "${quickQualityName(quickCrf)}  •  ${quickCodec.name}  •  ${quickRes.label}",
             showCancel = true,
-            onCancel = {
-                cancelled = true
-                VideoCompressor.cancel()
-                VideoToolsEngine.cancel()
-            }
+            onCancel = { cancelQuick(timeout = false) }
         )
         // v0.1.245: notification during Quick compress (user
         // 2026-12-02 18:47 IST: "Ella place layu Fix paniyachaa?"
         // — notification in ALL tools, not just Advanced + Smart).
-        showSingleCompressNotification("Compressing video…")
+        showSingleCompressNotification("Compressing video…") { timeout ->
+            cancelQuick(timeout)
+        }
         // V-M2: probe failed — no duration, so no % is possible.
         // VideoCompressor never sends the -1 signal, so the
         // indeterminate state is set up front here.
@@ -3089,22 +3276,10 @@ class VideoToolsActivity : AppCompatActivity() {
             loading.percent.text = "Working…"
         }
         // Progress must honestly track the encode actually
-        // running: 0→100 across that encode. The old display
-        // scaled by the possible rung count (((r*100)+p)/N), so
-        // when the first rung won (the common case) the result
-        // appeared at ~48% — worst and inaccurate (user report).
-        // Now each rung shows its own real 0–99%; if a stronger
-        // rung has to start, the status line says so and the bar
-        // clearly restarts for that try. Rung change is detected
-        // by the raw % dropping — within a rung FFmpeg time is
-        // monotonic, so a drop over 2 points means a new rung.
-        // The rung count is deterministic from quickCrf (same
-        // ladder as compressBest: user CRF, then 33, then 38,
-        // de-duplicated).
-        val quickBaseStatus = "${quickQualityName(quickCrf)}  •  ${quickCodec.name}  •  ${quickRes.label}"
-        val quickRungs = (listOf(quickCrf) + listOf(33, 38).filter { it > quickCrf }).distinct().size
-        var quickRung = 1
-        var quickLastRaw = -1
+        // running: each attempt shows its own real 0–99%. When a
+        // stronger attempt really starts, compressBest calls
+        // onRetry (v0.1.350) and the retry popup v3 replaces the
+        // loading popup — progress continues there, Cancel only.
         var quickLastShown = 0
         // compressBest: the existing ladder — tries the user's
         // settings first, escalates only if the result is not
@@ -3114,30 +3289,24 @@ class VideoToolsActivity : AppCompatActivity() {
             input.absolutePath, out.absolutePath, inputSize, quickCrf, quickCodec, quickRes,
             onProgress = { p ->
                 runOnUiThread {
-                    if (!probeUnknown) {
+                    if (!probeUnknown && !cancelled) {
                         // Real progress of the running encode,
                         // capped at 99 until the result is ready
-                        // (onDone shows 100). p < 0 is the
-                        // indeterminate signal, passed through.
+                        // (onDone shows 100). Monotonic within an
+                        // attempt: a late tick must never pull the
+                        // bar back. onRetry resets it per attempt.
                         val shown = if (p < 0) {
                             p
                         } else {
-                            val raw = p.coerceIn(0, 99)
-                            if (quickLastRaw >= 0 && raw < quickLastRaw - 2 && quickRung < quickRungs) {
-                                // Stronger rung started — say so
-                                // and restart the bar for this try.
-                                quickRung++
-                                quickLastShown = 0
-                                loading.status.text =
-                                    "$quickBaseStatus\nTrying a stronger setting ($quickRung of $quickRungs)…"
-                            }
-                            quickLastRaw = raw
-                            // Monotonic within a rung: a late tick
-                            // must never pull the bar back.
-                            quickLastShown = maxOf(quickLastShown, raw)
+                            quickLastShown = maxOf(quickLastShown, p.coerceIn(0, 99))
                             quickLastShown
                         }
-                        updateProgressViews(loading.progress, loading.percent, shown)
+                        val retry = retryDialog
+                        if (retry != null && retry.dialog.isShowing) {
+                            updateProgressViews(retry.progress, retry.percent, shown)
+                        } else {
+                            updateProgressViews(loading.progress, loading.percent, shown)
+                        }
                         SingleCompressService.updateProgress(shown)
                     }
                 }
@@ -3153,6 +3322,21 @@ class VideoToolsActivity : AppCompatActivity() {
                         loading.dialog.dismiss()
                     } catch (_: Throwable) {
                     }
+                    try {
+                        retryDialog?.dialog?.dismiss()
+                    } catch (_: Throwable) {
+                    }
+                    if (cancelled) {
+                        // The ladder has really stopped now —
+                        // delete the partial output and every
+                        // attempt temp, whichever generation this
+                        // callback belongs to.
+                        try { out.delete() } catch (_: Throwable) { }
+                        for (i in 0..2) {
+                            try { File("${out.absolutePath}.try$i.mp4").delete() }
+                            catch (_: Throwable) { }
+                        }
+                    }
                     // (v0.1.277 V-M1): the generation check is
                     // FIRST, before any shared-state mutation or
                     // notification call — a stale onDone used to
@@ -3161,12 +3345,9 @@ class VideoToolsActivity : AppCompatActivity() {
                     // kill a NEW run's notification and its
                     // double-tap guard. Dismissing this run's OWN
                     // dialog above stays: it is a different Dialog
-                    // instance from any new run's. (Residual: the
-                    // Quick ladder lives inside VideoCompressor,
-                    // which is banned — if the user left BETWEEN
-                    // rungs, one extra rung may still encode
-                    // invisibly; this guard kills its result
-                    // screen, status writes and false notification.)
+                    // instance from any new run's. (v0.1.350: the
+                    // ladder is token-checked, so leaving/cancelling
+                    // between rungs no longer starts another rung.)
                     if (runGen != singleRunGeneration) return@runOnUiThread
                     hideSingleCompressNotification()
                     singleRunActive = false
@@ -3183,6 +3364,23 @@ class VideoToolsActivity : AppCompatActivity() {
                         pv.status.text = "Failed: $note"
                         toast("Compress failed: $note")
                     }
+                }
+            },
+            onRetry = { attempt, total ->
+                // A stronger attempt really started. Posted to
+                // the UI thread so it lands after any queued
+                // progress ticks from the previous attempt.
+                runOnUiThread {
+                    if (cancelled || runGen != singleRunGeneration) {
+                        return@runOnUiThread
+                    }
+                    quickLastShown = 0
+                    // Exactly one Cancel: the loading popup goes,
+                    // the retry popup (with its Cancel) takes over.
+                    try { loading.dialog.dismiss() } catch (_: Throwable) { }
+                    retryDialog = showOrUpdateRetryDialog(
+                        retryDialog, attempt, total, probeUnknown
+                    ) { cancelQuick(timeout = false) }
                 }
             }
         )
@@ -3416,12 +3614,29 @@ class VideoToolsActivity : AppCompatActivity() {
         // chain checks smartCancelled and stops (no next version,
         // no results — a cancel is not a failure).
         var smartCancelled = false
-        val smartCancelBtn = popupPillButton("Cancel", false) {
+        // Temp version files made so far, for cancel cleanup.
+        val smartMadeFiles = mutableListOf<File>()
+        fun cancelSmart(timeout: Boolean) {
+            if (smartCancelled) return
             smartCancelled = true
+            singleRunGeneration++
             try { smartDialog.dismiss() } catch (_: Throwable) { }
             hideSingleCompressNotification()
-            VideoCompressor.cancel()
-            VideoToolsEngine.cancel()
+            try { VideoCompressor.cancel() } catch (_: Throwable) { }
+            try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+            for (f in smartMadeFiles) {
+                try { f.delete() } catch (_: Throwable) { }
+            }
+            smartMadeFiles.clear()
+            smartRunning = false
+            if (timeout) {
+                pv.status.text =
+                    "Processing stopped — Android time limit reached. Please try again."
+                toast("Processing stopped — Android time limit reached")
+            }
+        }
+        val smartCancelBtn = popupPillButton("Cancel", false) {
+            cancelSmart(timeout = false)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
@@ -3435,7 +3650,10 @@ class VideoToolsActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         smartDialog.show()
-        showSingleCompressNotification("Compressing video… (Smart)")
+        activeCompressDialog = smartDialog
+        showSingleCompressNotification("Compressing video… (Smart)") { timeout ->
+            cancelSmart(timeout)
+        }
         val durationMs = probeInfo?.durationMs ?: 0L
         val hasAudio = probeInfo?.hasAudio ?: true
         // DYNAMIC Smart (user 2026-11-28): up to 4 results, NO
@@ -3653,8 +3871,11 @@ class VideoToolsActivity : AppCompatActivity() {
                 input.absolutePath, out.absolutePath, crf,
                 VideoCompressor.Codec.H264, "medium", hasAudio, res
             )
-            VideoToolsEngine.runSession(
-                argv, durationMs,
+            // runWithProbe (v0.1.350): probes dims so an
+            // odd-dimension input gets the even-rounding filter;
+            // duration/audio handling is the same probe result.
+            VideoToolsEngine.runWithProbe(
+                argv, false,
                 { p ->
                     runOnUiThread {
                         // V-M2: -1 = probe failed, no duration.
@@ -3690,11 +3911,15 @@ class VideoToolsActivity : AppCompatActivity() {
                             // already did this on its own path — the
                             // dismiss here is a safe repeat).
                             try { smartDialog.dismiss() } catch (_: Throwable) { }
+                            if (smartCancelled) {
+                                try { out.delete() } catch (_: Throwable) { }
+                            }
                             return@runOnUiThread
                         }
                         if (ok && out.exists() && out.length() > 0) {
                             if (inputSize <= 0 || out.length() < inputSize) {
                                 made.add(Triple(label, out, out.length()))
+                                smartMadeFiles.add(out)
                             } else {
                                 // Bigger than the original — not a
                                 // compression, drop it (v0.1.201).
@@ -5428,10 +5653,30 @@ class VideoToolsActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         progDialog.show()
+        activeCompressDialog = progDialog
+        val ext = advFormat.lowercase()
+        val out = File(cacheDir, "femilaa_adv_${System.currentTimeMillis()}.$ext")
         // v0.1.245: notification during Advanced compress (user
         // 2026-12-02 18:45 IST). Hidden in onDone below, in every
-        // path (success / failure / cancel).
-        showSingleCompressNotification("Compressing video…")
+        // path (success / failure / cancel). v0.1.350: the
+        // notification Cancel / service timeout share this
+        // handler with the popup Cancel's state.
+        showSingleCompressNotification("Compressing video…") { timeout ->
+            if (!advCancelled) {
+                advCancelled = true
+                singleRunGeneration++
+                try { progDialog.dismiss() } catch (_: Throwable) { }
+                hideSingleCompressNotification()
+                try { VideoCompressor.cancel() } catch (_: Throwable) { }
+                try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+                singleRunActive = false
+                if (timeout) {
+                    pv.status.text =
+                        "Processing stopped — Android time limit reached. Please try again."
+                    toast("Processing stopped — Android time limit reached")
+                }
+            }
+        }
         pv.status.text = "Compressing… $modeText, ${advCodec.name}, ${advRes.label}, ${advFormat.uppercase()}"
         pv.result.text = ""
         resultBox.removeAllViews()
@@ -5440,8 +5685,6 @@ class VideoToolsActivity : AppCompatActivity() {
             advAudioKeep, advAudioBitrate, advTwoPass, advFormat, effAdvPreset,
             advDenoise, advSharpen, advAudioFormat, advAudioChannels
         )
-        val ext = advFormat.lowercase()
-        val out = File(cacheDir, "femilaa_adv_${System.currentTimeMillis()}.$ext")
         VideoToolsEngine.advanced(
             input.absolutePath, out.absolutePath, opts, cacheDir,
             { p ->
@@ -5464,6 +5707,9 @@ class VideoToolsActivity : AppCompatActivity() {
                     // already wrap their dismiss in try/catch —
                     // Advanced was the only encode path missing it.
                     try { progDialog.dismiss() } catch (_: Throwable) { }
+                    if (advCancelled) {
+                        try { out.delete() } catch (_: Throwable) { }
+                    }
                     // (v0.1.277 V-M1): generation check FIRST,
                     // before hiding the notification or clearing
                     // singleRunActive — a stale onDone must not
@@ -9970,6 +10216,78 @@ class VideoToolsActivity : AppCompatActivity() {
     // discarded run can never block the next one. Smart keeps its
     // own smartRunning flag.
     private var singleRunActive = false
+
+    // v0.1.350: notification Cancel + foreground-service
+    // timeout for the active single run. The handler receives
+    // timeout=true for the Android time-limit stop, false for a
+    // user Cancel tap. Quick / Smart / Advanced register their
+    // own (dialog + temp cleanup); other single tools use the
+    // generic handler below. Exactly one Cancel action exists
+    // in the notification.
+    private var singleCancelHandler: ((Boolean) -> Unit)? = null
+    private var activeCompressDialog: Dialog? = null
+    private var multiWorkerGeneration = 0
+
+    /** Generic single-run cancel/timeout: stop both engines,
+     *  dismiss the progress popup, clear the notification,
+     *  restore the run guards. The generation bump makes the
+     *  cancelled run's late onDone a no-op. */
+    private fun cancelSingleRun(timeout: Boolean) {
+        if (!singleRunActive && !smartRunning) return
+        singleRunGeneration++
+        try { VideoCompressor.cancel() } catch (_: Throwable) { }
+        try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+        try { activeCompressDialog?.dismiss() } catch (_: Throwable) { }
+        activeCompressDialog = null
+        hideSingleCompressNotification()
+        singleRunActive = false
+        smartRunning = false
+        toast(
+            if (timeout) {
+                "Processing stopped — Android time limit reached. Please try again."
+            } else {
+                "Cancelled"
+            }
+        )
+    }
+
+    /** Multi queue cancel/timeout from the notification: the
+     *  current video becomes Cancelled, waiting videos stay
+     *  Waiting (Start resumes them), partial output is deleted
+     *  by the worker, notification cleared at once. */
+    private fun cancelMultiRun(timeout: Boolean) {
+        if (!multiWorkerAlive) return
+        multiCancelled = true
+        try { VideoCompressor.cancel() } catch (_: Throwable) { }
+        try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+        try { MultiCompressService.stop(this) } catch (_: Throwable) { }
+        multiNotifActive = false
+        toast(
+            if (timeout) {
+                "Processing stopped — Android time limit reached. Please try again."
+            } else {
+                "Multi compress cancelled"
+            }
+        )
+        runOnUiThread { multiRefreshBottomBar() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Notification Cancel actions land here (singleTop).
+        when {
+            intent.action == SingleCompressService.ACTION_CANCEL ||
+                intent.getStringExtra("femilaa_cancel") == "single" -> {
+                val handler = singleCancelHandler
+                if (handler != null) handler(false) else cancelSingleRun(false)
+            }
+            intent.action == MultiCompressService.ACTION_CANCEL ||
+                intent.getStringExtra("femilaa_cancel") == "multi" -> {
+                cancelMultiRun(false)
+            }
+        }
+    }
     // V-H2: a Save tap (any result screen) runs only once at a
     // time — a double-tap used to write two MediaStore copies.
     private var saveInFlight = false
@@ -10639,7 +10957,21 @@ class VideoToolsActivity : AppCompatActivity() {
     // "compress is running" is enough. Stopped when the encode
     // finishes / is cancelled / the Activity is destroyed, so no
     // stale notification stays.
-    private fun showSingleCompressNotification(text: String) {
+    private fun showSingleCompressNotification(
+        text: String,
+        onCancel: ((Boolean) -> Unit)? = null
+    ) {
+        // v0.1.350: register this run's Cancel/timeout handler.
+        // A re-post after the notification-permission grant
+        // passes no handler and must keep the run's own.
+        if (onCancel != null) {
+            singleCancelHandler = onCancel
+        } else if (singleCancelHandler == null) {
+            singleCancelHandler = { timeout -> cancelSingleRun(timeout) }
+        }
+        SingleCompressService.timeoutHandler = {
+            runOnUiThread { singleCancelHandler?.invoke(true) }
+        }
         // v0.1.247 (user 2026-12-02 19:11 IST): ask for the
         // permission HERE — the user found it was only asked in
         // Multi, so opening Quick / Smart / Advanced first never
@@ -10721,11 +11053,21 @@ class VideoToolsActivity : AppCompatActivity() {
                 this, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val cancelIntent = Intent(this, VideoToolsActivity::class.java).apply {
+                action = MultiCompressService.ACTION_CANCEL
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("femilaa_cancel", "multi")
+            }
+            val cancelPi = PendingIntent.getActivity(
+                this, 12, cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val notif = NotificationCompat.Builder(this, MultiCompressService.CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle("Femilaa — Multi Compress")
                 .setContentText(multiNotifText)
                 .setContentIntent(pi)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPi)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .build()
@@ -10756,6 +11098,8 @@ class VideoToolsActivity : AppCompatActivity() {
 
     private fun hideSingleCompressNotification() {
         singleNotifActive = false
+        singleCancelHandler = null
+        SingleCompressService.timeoutHandler = null
         try {
             SingleCompressService.stop(this)
         } catch (_: Throwable) {
@@ -10799,11 +11143,21 @@ class VideoToolsActivity : AppCompatActivity() {
                 this, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val cancelIntent = Intent(this, VideoToolsActivity::class.java).apply {
+                action = SingleCompressService.ACTION_CANCEL
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("femilaa_cancel", "single")
+            }
+            val cancelPi = PendingIntent.getActivity(
+                this, 11, cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val notif = NotificationCompat.Builder(this, "femilaa_compress")
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle("Femilaa — Compress Video")
                 .setContentText(text)
                 .setContentIntent(pi)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPi)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .build()
@@ -10857,6 +11211,12 @@ class VideoToolsActivity : AppCompatActivity() {
         if (multiSnapshot().none { !it.removed && it.status == MultiStatus.WAITING }) return
         multiCancelled = false
         multiWorkerAlive = true
+        val workerGen = ++multiWorkerGeneration
+        // v0.1.350: foreground-service timeout cancels the
+        // queue safely (same path as notification Cancel).
+        MultiCompressService.timeoutHandler = {
+            runOnUiThread { cancelMultiRun(timeout = true) }
+        }
         // v0.1.228: ask for the notification permission (Android
         // 13+) so the "compress is running" notification actually
         // shows. Only asked once — if already granted (or on older
@@ -10895,20 +11255,28 @@ class VideoToolsActivity : AppCompatActivity() {
                 }
             } catch (_: Throwable) {
             } finally {
-                multiWorkerAlive = false
-                multiNotifActive = false
-                try { MultiCompressService.stop(this) } catch (_: Throwable) { }
+                // Only the CURRENT worker generation may clear the
+                // shared state — a cancelled worker finishing late
+                // must not stop a restarted queue's service/flags.
+                val isCurrentWorker = workerGen == multiWorkerGeneration
+                if (isCurrentWorker) {
+                    multiWorkerAlive = false
+                    multiNotifActive = false
+                    MultiCompressService.timeoutHandler = null
+                    try { MultiCompressService.stop(this) } catch (_: Throwable) { }
+                }
                 // W-M5: the plain fallback (if it was the one
                 // showing) is cancelled here — the service stop
                 // above is async, so this runs only when the
                 // fallback owns 4101.
-                if (multiNotifFallback) {
+                if (isCurrentWorker && multiNotifFallback) {
                     multiNotifFallback = false
                     try {
                         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(4101)
                     } catch (_: Throwable) { }
                 }
                 runOnUiThread {
+                    if (!isCurrentWorker) return@runOnUiThread
                     val finishedQueue = !multiCancelled && multiSnapshot().none { !it.removed && it.status == MultiStatus.WAITING }
                     val done = multiSnapshot().count { !it.removed && it.status == MultiStatus.DONE }
                     val failed = multiSnapshot().count { !it.removed && it.status == MultiStatus.FAILED }

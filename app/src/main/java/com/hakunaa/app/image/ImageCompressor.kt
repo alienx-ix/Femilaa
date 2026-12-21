@@ -44,6 +44,81 @@ object ImageCompressor {
         HEIC("heic", "image/heic")
     }
 
+    /**
+     * Sampled decode + EXIF orientation (v0.1.350 memory): the
+     * same power-of-two sample [compress] always used, but if
+     * the decode/orient runs out of memory (48/108 MP on a
+     * low-RAM phone) the sample doubles and retries instead of
+     * failing outright. Quality parameters never change; only
+     * under real memory pressure do dimensions step down.
+     * Returns null when the file cannot be decoded at all.
+     */
+    private fun decodeSampledWithExif(input: File, maxDimension: Int): Bitmap? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(input.absolutePath, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+        var sample = 1
+        val largest = maxOf(options.outWidth, options.outHeight)
+        while (largest / sample > maxDimension) sample *= 2
+        while (true) {
+            var raw: Bitmap? = null
+            try {
+                raw = BitmapFactory.decodeFile(
+                    input.absolutePath,
+                    BitmapFactory.Options().apply { inSampleSize = sample }
+                ) ?: return null
+                // v0.1.260 (audit H6): EXIF orientation applied so
+                // a portrait photo saves upright, not sideways.
+                val oriented = applyExifRotation(raw, input.absolutePath)
+                if (oriented != null) return oriented
+                // Orientation failed (usually OOM creating the
+                // rotated bitmap): free the raw copy and retry
+                // at half resolution if there is room to step down.
+                try { raw.recycle() } catch (_: Throwable) { }
+                if (largest / sample <= 512) return null
+                sample *= 2
+            } catch (_: OutOfMemoryError) {
+                try { raw?.recycle() } catch (_: Throwable) { }
+                if (largest / sample <= 512) return null
+                sample *= 2
+            }
+        }
+    }
+
+    /** Encode an already-decoded [bitmap] as [format] at
+     * [quality] — the exact encoders [compress] always used.
+     * Does NOT recycle [bitmap] (caller owns it), so level
+     * ladders can encode every quality from ONE decode. */
+    private fun encodeBitmap(
+        bitmap: Bitmap,
+        output: File,
+        quality: Int,
+        format: Format
+    ): Boolean {
+        return try {
+            when (format) {
+                Format.TIFF -> writeTiff(bitmap, output)
+                Format.BMP -> writeBmp(bitmap, output)
+                else -> {
+                    // WEBP_LOSSY needs API 30+; WEBP works on all
+                    // supported APIs here.
+                    val compressFormat = when (format) {
+                        Format.JPEG -> Bitmap.CompressFormat.JPEG
+                        Format.WEBP -> Bitmap.CompressFormat.WEBP
+                        Format.PNG -> Bitmap.CompressFormat.PNG
+                        else -> Bitmap.CompressFormat.JPEG
+                    }
+                    FileOutputStream(output).use { out ->
+                        bitmap.compress(compressFormat, quality, out)
+                    }
+                    true
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun compress(
         input: File,
         output: File,
@@ -52,53 +127,87 @@ object ImageCompressor {
         maxDimension: Int = 2048
     ): Boolean {
         return try {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(input.absolutePath, options)
-            var sample = 1
-            val largest = maxOf(options.outWidth, options.outHeight)
-            while (largest / sample > maxDimension) sample *= 2
-            val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sample }
-            var bitmap = BitmapFactory.decodeFile(input.absolutePath, decodeOptions)
+            val bitmap = decodeSampledWithExif(input, maxDimension)
                 ?: return false
-            // v0.1.260 (audit H6): the preview shows the photo upright
-            // (EXIF applied) but this saved the raw pixels, so a
-            // portrait phone photo came out sideways. Rotate the
-            // sampled bitmap by the EXIF orientation first — the
-            // downsampling above is kept, only the orientation changes.
-            bitmap = applyExifRotation(bitmap, input.absolutePath) ?: return false
             // TIFF/BMP have no Bitmap.CompressFormat — pure-Kotlin
             // writers below. AVIF goes through FFmpegKit (libaom-av1).
-            when (format) {
-                Format.TIFF -> {
-                    val ok = writeTiff(bitmap, output)
-                    bitmap.recycle()
-                    return ok
-                }
-                Format.BMP -> {
-                    val ok = writeBmp(bitmap, output)
-                    bitmap.recycle()
-                    return ok
-                }
-                Format.AVIF -> {
-                    bitmap.recycle()
-                    return convertToAvif(input, output, quality)
-                }
-                else -> { /* fall through to Bitmap.compress below */ }
+            if (format == Format.AVIF) {
+                bitmap.recycle()
+                return convertToAvif(input, output, quality)
             }
-            // WEBP_LOSSY needs API 30+; WEBP works on all supported APIs here.
-            val compressFormat = when (format) {
-                Format.JPEG -> Bitmap.CompressFormat.JPEG
-                Format.WEBP -> Bitmap.CompressFormat.WEBP
-                Format.PNG -> Bitmap.CompressFormat.PNG
-                else -> Bitmap.CompressFormat.JPEG
-            }
-            FileOutputStream(output).use { out ->
-                bitmap.compress(compressFormat, quality, out)
-            }
+            val ok = encodeBitmap(bitmap, output, quality, format)
             bitmap.recycle()
-            true
+            ok
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    /**
+     * Region decode (v0.1.350 memory): decode ONLY the
+     * EXIF-corrected [dispRect] of [input] (BitmapRegionDecoder)
+     * and orient it, so a crop of a 108 MP photo never holds
+     * the full image. Returns null on any mismatch/failure —
+     * callers fall back to the old full decode, so the result
+     * is never worse than before.
+     */
+    private fun decodeRegionWithExif(
+        input: File,
+        dispRect: android.graphics.Rect
+    ): Bitmap? {
+        var decoder: android.graphics.BitmapRegionDecoder? = null
+        var raw: Bitmap? = null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(input.absolutePath, bounds)
+            val rawW = bounds.outWidth
+            val rawH = bounds.outHeight
+            if (rawW <= 0 || rawH <= 0) return null
+            val orientation = FileUtils.exifOrientation(input.absolutePath)
+            val (dispW, dispH) = FileUtils.exifCorrectedDims(
+                input.absolutePath, rawW, rawH
+            )
+            if (dispRect.left < 0 || dispRect.top < 0 ||
+                dispRect.right > dispW || dispRect.bottom > dispH ||
+                dispRect.width() <= 0 || dispRect.height() <= 0
+            ) return null
+            // Inverse orientation maps display -> stored coords
+            // (6<->8 swap; 2,3,4,5,7 are their own inverse).
+            val inverse = when (orientation) {
+                6 -> 8
+                8 -> 6
+                else -> orientation
+            }
+            val rawRect = FileUtils.mapRectForExif(
+                android.graphics.Rect(dispRect), inverse, dispW, dispH
+            )
+            if (rawRect.left < 0 || rawRect.top < 0 ||
+                rawRect.right > rawW || rawRect.bottom > rawH ||
+                rawRect.width() <= 0 || rawRect.height() <= 0
+            ) return null
+            decoder = android.graphics.BitmapRegionDecoder.newInstance(
+                input.absolutePath, false
+            ) ?: return null
+            raw = decoder.decodeRegion(rawRect, BitmapFactory.Options())
+                ?: return null
+            val oriented = applyExifRotation(raw, input.absolutePath)
+            if (oriented == null) {
+                try { raw.recycle() } catch (_: Throwable) { }
+                return null
+            }
+            raw = null // ownership moved (recycled if rotated)
+            if (oriented.width != dispRect.width() ||
+                oriented.height != dispRect.height()
+            ) {
+                try { oriented.recycle() } catch (_: Throwable) { }
+                return null
+            }
+            oriented
+        } catch (_: Throwable) {
+            try { raw?.recycle() } catch (_: Throwable) { }
+            null
+        } finally {
+            try { decoder?.recycle() } catch (_: Throwable) { }
         }
     }
 
@@ -127,11 +236,23 @@ object ImageCompressor {
             // is identical either way (the longest side is the
             // same swapped or not); only which side gets which
             // target changes. JPEG 90 and the format are untouched.
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath)
-                ?: return false
+            // v0.1.350 (memory): decode sampled (still at/above
+            // the target size, so the exact scale below keeps
+            // the same quality) instead of full-decoding a
+            // 108 MP photo to shrink it. Target dims come from
+            // the EXIF-corrected bounds — same values the full
+            // bitmap gave (audit H-8 above).
+            val (dispW, dispH) = FileUtils.exifCorrectedDims(
+                input.absolutePath, options.outWidth, options.outHeight
+            )
             val scale = maxDimension.toFloat() / largest.toFloat()
-            val targetW = (bitmap.width * scale).toInt().coerceAtLeast(1)
-            val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+            val targetW = (dispW * scale).toInt().coerceAtLeast(1)
+            val targetH = (dispH * scale).toInt().coerceAtLeast(1)
+            var sample = 1
+            while (largest / (sample * 2) >= maxDimension) sample *= 2
+            val bitmap = decodeSampledWithExif(
+                input, largest / sample
+            ) ?: return false
             val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
             FileOutputStream(output).use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
@@ -277,8 +398,10 @@ object ImageCompressor {
             val h = bitmap.height
             val rowSize = ((w * 3 + 3) / 4) * 4
             val imageSize = rowSize * h
-            val pixels = IntArray(w * h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            // v0.1.350 (memory): one reusable row buffer instead
+            // of a full w*h IntArray (108 MP = ~432 MB saved).
+            // Same bytes written, row by row.
+            val pixels = IntArray(w)
             FileOutputStream(output).use { out ->
                 out.write(byteArrayOf(0x42, 0x4D)) // "BM"
                 writeIntLE(out, 54 + imageSize)
@@ -299,8 +422,9 @@ object ImageCompressor {
                 val padBytes = ByteArray(pad)
                 val row = ByteArray(w * 3)
                 for (y in h - 1 downTo 0) {
+                    bitmap.getPixels(pixels, 0, w, 0, y, w, 1)
                     for (x in 0 until w) {
-                        val p = pixels[y * w + x]
+                        val p = pixels[x]
                         row[x * 3] = (p and 0xFF).toByte() // B
                         row[x * 3 + 1] = ((p shr 8) and 0xFF).toByte() // G
                         row[x * 3 + 2] = ((p shr 16) and 0xFF).toByte() // R
@@ -329,8 +453,8 @@ object ImageCompressor {
             val pixelBytes = w * h * 3
             val bitsOffset = 134
             val dataOffset = 140
-            val pixels = IntArray(w * h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            // v0.1.350 (memory): reusable row buffer, same bytes.
+            val pixels = IntArray(w)
             FileOutputStream(output).use { out ->
                 out.write(byteArrayOf(0x49, 0x49)) // "II", little-endian
                 writeShortLE(out, 42)
@@ -358,8 +482,9 @@ object ImageCompressor {
                 writeShortLE(out, 8)
                 val row = ByteArray(w * 3)
                 for (y in 0 until h) {
+                    bitmap.getPixels(pixels, 0, w, 0, y, w, 1)
                     for (x in 0 until w) {
-                        val p = pixels[y * w + x]
+                        val p = pixels[x]
                         row[x * 3] = ((p shr 16) and 0xFF).toByte() // R
                         row[x * 3 + 1] = ((p shr 8) and 0xFF).toByte() // G
                         row[x * 3 + 2] = (p and 0xFF).toByte() // B
@@ -514,13 +639,17 @@ object ImageCompressor {
         var bestFormat = Format.JPEG
         var bestNote = ""
         var bestSize = Long.MAX_VALUE
+        // v0.1.350 (memory): ONE sampled decode for every level
+        // (was a fresh decode per attempt). Same bitmap, same
+        // qualities/formats, same outputs.
+        val bitmap = decodeSampledWithExif(input, 2048) ?: return null
         // Try every level and keep the smallest output.
         for ((quality, format, note) in attempts) {
             val candidate = File(
                 outputBase.parent,
                 "${outputBase.nameWithoutExtension}_try${quality}_${format.extension}.${format.extension}"
             )
-            val ok = compress(input, candidate, quality, format)
+            val ok = encodeBitmap(bitmap, candidate, quality, format)
             if (!ok || !candidate.exists()) {
                 try { candidate.delete() } catch (_: Throwable) { }
                 continue
@@ -537,6 +666,7 @@ object ImageCompressor {
                 try { candidate.delete() } catch (_: Throwable) { }
             }
         }
+        bitmap.recycle()
         return if (bestFile != null) Triple(bestFile, bestFormat, bestNote) else null
     }
 
@@ -704,16 +834,37 @@ object ImageCompressor {
             // photo saves upright, and scale to FIT inside the target
             // box (was an exact stretch to W×H — a landscape photo
             // resized to a portrait preset came out squashed).
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
+            // v0.1.350 (memory): bounds first; when downscaling,
+            // decode sampled (at/above the output size) instead
+            // of full-decoding 108 MP. No-downscale keeps the
+            // old full decode (output is full-size anyway).
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(input.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+            val (dispW, dispH) = FileUtils.exifCorrectedDims(
+                input.absolutePath, bounds.outWidth, bounds.outHeight
+            )
             // v0.1.260 (audit L-I5): never upscale — a target bigger
             // than the photo (e.g. the 3072x6828 preset on a small
             // image) keeps the original size instead of blowing the
             // photo up. The scale is capped at 1.0.
             val scale = minOf(
-                targetW.toFloat() / bitmap.width, targetH.toFloat() / bitmap.height, 1f
+                targetW.toFloat() / dispW, targetH.toFloat() / dispH, 1f
             )
-            val newW = (bitmap.width * scale).toInt().coerceAtLeast(1)
-            val newH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+            val newW = (dispW * scale).toInt().coerceAtLeast(1)
+            val newH = (dispH * scale).toInt().coerceAtLeast(1)
+            val bitmap = if (scale < 1f) {
+                var sample = 1
+                while (dispW / (sample * 2) >= newW &&
+                    dispH / (sample * 2) >= newH
+                ) sample *= 2
+                decodeSampledWithExif(
+                    input, maxOf(dispW, dispH) / sample
+                ) ?: return false
+            } else {
+                FileUtils.decodeBitmapWithExif(input.absolutePath)
+                    ?: return false
+            }
             val scaled = Bitmap.createScaledBitmap(bitmap, newW, newH, true)
             FileOutputStream(output).use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
@@ -734,22 +885,40 @@ object ImageCompressor {
      */
     fun fitToAspect(input: File, output: File, aspectW: Int, aspectH: Int): Boolean {
         return try {
-            // v0.1.260 (audit H6): EXIF-aware decode so the saved
-            // photo is upright, like the preview.
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
+            // v0.1.260 (audit H6): EXIF-aware so the saved photo
+            // is upright, like the preview. v0.1.350 (memory):
+            // crop rect from EXIF-corrected bounds, then region
+            // decode ONLY that rect (full decode fallback).
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(input.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+            val (dispW, dispH) = FileUtils.exifCorrectedDims(
+                input.absolutePath, bounds.outWidth, bounds.outHeight
+            )
             val targetRatio = aspectW.toFloat() / aspectH
-            val ratio = bitmap.width.toFloat() / bitmap.height
+            val ratio = dispW.toFloat() / dispH
             val (cropW, cropH) = if (ratio > targetRatio) {
                 // Too wide — cut the sides.
-                val w = (bitmap.height * targetRatio).toInt()
-                Pair(w, bitmap.height)
+                val w = (dispH * targetRatio).toInt().coerceAtLeast(1)
+                Pair(w, dispH)
             } else {
                 // Too tall — cut top and bottom.
-                val h = (bitmap.width / targetRatio).toInt()
-                Pair(bitmap.width, h)
+                val h = (dispW / targetRatio).toInt().coerceAtLeast(1)
+                Pair(dispW, h)
             }
-            val x = (bitmap.width - cropW) / 2
-            val y = (bitmap.height - cropH) / 2
+            val x = (dispW - cropW) / 2
+            val y = (dispH - cropH) / 2
+            val region = decodeRegionWithExif(
+                input, android.graphics.Rect(x, y, x + cropW, y + cropH)
+            )
+            if (region != null) {
+                FileOutputStream(output).use { out ->
+                    region.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+                region.recycle()
+                return true
+            }
+            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
             val cropped = Bitmap.createBitmap(bitmap, x, y, cropW, cropH)
             FileOutputStream(output).use { out ->
                 cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
@@ -767,6 +936,45 @@ object ImageCompressor {
      * (0.5..2.0) and saturation (0..2.0). Returns true on success.
      * Output is JPEG 90%.
      */
+    /** Tiled ColorMatrix draw (v0.1.350 memory): region-decode
+     * strips and draw each through [paint] into the result —
+     * peak is result + one strip, not source + result. Null =
+     * region decode unsupported, caller falls back. */
+    private fun drawTiledWithPaint(
+        input: File,
+        dispW: Int,
+        dispH: Int,
+        paint: Paint
+    ): Bitmap? {
+        val result = Bitmap.createBitmap(dispW, dispH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val stripRows = maxOf(1, (8 * 1024 * 1024) / maxOf(1, dispW))
+        var y = 0
+        while (y < dispH) {
+            val rows = minOf(stripRows, dispH - y)
+            val strip = decodeRegionWithExif(
+                input, android.graphics.Rect(0, y, dispW, y + rows)
+            )
+            if (strip == null) {
+                result.recycle()
+                return null
+            }
+            canvas.drawBitmap(strip, 0f, y.toFloat(), paint)
+            strip.recycle()
+            y += rows
+        }
+        return result
+    }
+
+    private fun correctedDimsOf(input: File): Pair<Int, Int>? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(input.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return FileUtils.exifCorrectedDims(
+            input.absolutePath, bounds.outWidth, bounds.outHeight
+        )
+    }
+
     fun adjust(
         input: File,
         output: File,
@@ -780,9 +988,6 @@ object ImageCompressor {
             // (autoEnhance's flat-image fallback calls this).
             // Only the decode changes; the adjustments, JPEG 90
             // and format are untouched.
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
-            val result = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(result)
             val paint = Paint()
             val matrix = ColorMatrix()
             matrix.setSaturation(saturation)
@@ -796,7 +1001,26 @@ object ImageCompressor {
             )
             matrix.postConcat(adjust)
             paint.colorFilter = ColorMatrixColorFilter(matrix)
-            canvas.drawBitmap(bitmap, 0f, 0f, paint)
+            // v0.1.350 (memory): tiled strips first, old full
+            // decode as fallback. Same matrix, same JPEG 90.
+            val dims = correctedDimsOf(input)
+            val tiled = if (dims != null) {
+                try {
+                    drawTiledWithPaint(input, dims.first, dims.second, paint)
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+            } else null
+            if (tiled != null) {
+                FileOutputStream(output).use { out ->
+                    tiled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+                tiled.recycle()
+                return true
+            }
+            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
+            val result = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+            Canvas(result).drawBitmap(bitmap, 0f, 0f, paint)
             FileOutputStream(output).use { out ->
                 result.compress(Bitmap.CompressFormat.JPEG, 90, out)
             }
@@ -846,11 +1070,29 @@ object ImageCompressor {
      *  of waiting on a JPEG write + file adjust + JPEG decode.
      *  The caller owns both bitmaps — recycle src and the result
      *  when done. (sharpen() recycles its own input internally.) */
-    fun adjustBitmap(src: Bitmap, p: AdjustParams): Bitmap {
+    fun adjustBitmap(src: Bitmap, p: AdjustParams): Bitmap =
+        adjustBitmapInternal(src, p, src.width, src.height, 0)
+
+    /** [adjustBitmap] core. [globalW]/[globalH]/[offsetY] give
+     * the strip's place in the full image so vignette math is
+     * identical when adjustFull processes region-decoded strips
+     * (v0.1.350 memory). */
+    private fun adjustBitmapInternal(
+        src: Bitmap,
+        p: AdjustParams,
+        globalW: Int,
+        globalH: Int,
+        offsetY: Int
+    ): Bitmap {
         val w = src.width
         val h = src.height
-        val pixels = IntArray(w * h)
-        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        // v0.1.350 (memory): strip processing with ONE reusable
+        // buffer (~4 MB) instead of a full w*h IntArray — a
+        // 108 MP photo no longer needs src + 432 MB array +
+        // result. Per-pixel math below is unchanged (global x/y
+        // kept for vignette), so the result is identical.
+        val stripRows = maxOf(1, (1024 * 1024) / maxOf(1, w))
+        val pixels = IntArray(w * minOf(stripRows, h))
         val exposureScale = Math.pow(2.0, p.exposure / 100.0 * 1.5).toFloat()
         val effContrast = (p.contrast *
             (1f + p.enhance / 100f * 0.15f + p.dehaze / 100f * 0.25f)).coerceIn(0.3f, 3f)
@@ -875,18 +1117,24 @@ object ImageCompressor {
         val lutR = toneLut(tempR)
         val lutG = toneLut(1f)
         val lutB = toneLut(tempB)
-        val cx = w / 2f
-        val cy = h / 2f
+        val cx = globalW / 2f
+        val cy = globalH / 2f
         val maxDist = cx * cx + cy * cy
         val hl = p.highlights / 100f
         val sh = p.shade / 100f
         val fade = p.fading / 100f
         val vib = p.vibrance / 100f
         val vig = p.vignette / 100f
-        for (y in 0 until h) {
+        val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        var stripY = 0
+        while (stripY < h) {
+            val rows = minOf(stripRows, h - stripY)
+            src.getPixels(pixels, 0, w, 0, stripY, w, rows)
+            for (rowInStrip in 0 until rows) {
+            val y = offsetY + stripY + rowInStrip
             val dy = y - cy
             for (x in 0 until w) {
-                val idx = y * w + x
+                val idx = rowInStrip * w + x
                 var r = lutR[(pixels[idx] shr 16) and 0xFF].toFloat()
                 var g = lutG[(pixels[idx] shr 8) and 0xFF].toFloat()
                 var b = lutB[pixels[idx] and 0xFF].toFloat()
@@ -923,19 +1171,45 @@ object ImageCompressor {
                 val bi = b.toInt().coerceIn(0, 255)
                 pixels[idx] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
             }
+            }
+            result.setPixels(pixels, 0, w, 0, stripY, w, rows)
+            stripY += rows
         }
-        var result = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-        if (p.sharpness != 0f) result = sharpen(result, p.sharpness / 100f)
-        return result
+        var out = result
+        if (p.sharpness != 0f) out = sharpen(out, p.sharpness / 100f)
+        return out
     }
 
     fun adjustFull(input: File, output: File, p: AdjustParams): Boolean {
         return try {
-            // v0.1.270 (C4): EXIF-aware decode, like resizeTo —
-            // the Color Correction preview is EXIF-aware, so a
-            // portrait photo saved from the raw pixels came out
-            // sideways. Only the decode changes; the adjustments,
-            // quality (JPEG 90) and format are untouched.
+            // v0.1.350 (memory): tiled — region-decode horizontal
+            // strips (with a 1-row halo when sharpening), adjust
+            // each with global vignette coords, and write into
+            // the result. Peak is result + one strip instead of
+            // full source + full result (108 MP: ~496 MB, not
+            // ~864 MB). Any region failure falls back to the old
+            // full decode below. Adjustments/JPEG 90 untouched;
+            // v0.1.270 EXIF-upright behaviour kept by the region
+            // helper.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(input.absolutePath, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                val (dispW, dispH) = FileUtils.exifCorrectedDims(
+                    input.absolutePath, bounds.outWidth, bounds.outHeight
+                )
+                val tiled = try {
+                    adjustFullTiled(input, dispW, dispH, p)
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+                if (tiled != null) {
+                    FileOutputStream(output).use { out ->
+                        tiled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    }
+                    tiled.recycle()
+                    return true
+                }
+            }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
             val result = adjustBitmap(bitmap, p)
             FileOutputStream(output).use { out ->
@@ -949,16 +1223,84 @@ object ImageCompressor {
         }
     }
 
+    /** Tiled [adjustFull]: returns the adjusted full-size
+     * bitmap, or null to fall back (region decode unsupported
+     * for this file). */
+    private fun adjustFullTiled(
+        input: File,
+        dispW: Int,
+        dispH: Int,
+        p: AdjustParams
+    ): Bitmap? {
+        val result = Bitmap.createBitmap(dispW, dispH, Bitmap.Config.ARGB_8888)
+        val stripRows = maxOf(1, (8 * 1024 * 1024) / maxOf(1, dispW))
+        val halo = if (p.sharpness != 0f) 1 else 0
+        var y = 0
+        while (y < dispH) {
+            val rows = minOf(stripRows, dispH - y)
+            val top = maxOf(0, y - halo)
+            val bottom = minOf(dispH, y + rows + halo)
+            val strip = decodeRegionWithExif(
+                input, android.graphics.Rect(0, top, dispW, bottom)
+            )
+            if (strip == null) {
+                result.recycle()
+                return null
+            }
+            val adjusted = adjustBitmapInternal(strip, p, dispW, dispH, top)
+            strip.recycle()
+            // Copy only this strip's own rows (halo rows belong
+            // to the neighbouring strips).
+            val copyRows = rows
+            val buf = IntArray(dispW * copyRows)
+            adjusted.getPixels(buf, 0, dispW, 0, y - top, dispW, copyRows)
+            result.setPixels(buf, 0, dispW, 0, y, dispW, copyRows)
+            adjusted.recycle()
+            y += rows
+        }
+        return result
+    }
+
     /** 3x3 sharpen: out = centre + amount * (4*centre - neighbours). */
     private fun sharpen(bitmap: Bitmap, amount: Float): Bitmap {
         val w = bitmap.width
         val h = bitmap.height
-        val src = IntArray(w * h)
-        bitmap.getPixels(src, 0, w, 0, 0, w, h)
-        val dst = src.copyOf()
-        for (y in 1 until h - 1) {
+        // v0.1.350 (memory): strip processing with a 1-row halo
+        // and reusable buffers instead of two full w*h arrays
+        // (108 MP: ~864 MB saved). Same convolution, same edge
+        // behaviour (border pixels copied unchanged).
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        if (w < 3 || h < 3) {
+            val row = IntArray(w)
+            for (y in 0 until h) {
+                bitmap.getPixels(row, 0, w, 0, y, w, 1)
+                out.setPixels(row, 0, w, 0, y, w, 1)
+            }
+            bitmap.recycle()
+            return out
+        }
+        val stripRows = maxOf(1, (1024 * 1024) / maxOf(1, w))
+        val src = IntArray(w * (minOf(stripRows, h) + 2))
+        val dst = IntArray(w * minOf(stripRows, h))
+        var stripY = 0
+        while (stripY < h) {
+            val rows = minOf(stripRows, h - stripY)
+            // Halo rows above/below the strip (clamped at edges;
+            // edge rows are copied, never convolved).
+            val haloTop = maxOf(0, stripY - 1)
+            val haloRows = minOf(h, stripY + rows + 1) - haloTop
+            bitmap.getPixels(src, 0, w, 0, haloTop, w, haloRows)
+            // Start from a copy so border pixels stay unchanged.
+            for (srow in 0 until rows) {
+                System.arraycopy(
+                    src, (stripY + srow - haloTop) * w, dst, srow * w, w
+                )
+            }
+            for (srow in 0 until rows) {
+            val y = stripY + srow
+            if (y in 1 until h - 1) {
             for (x in 1 until w - 1) {
-                val i = y * w + x
+                val i = (y - haloTop) * w + x
                 val c = src[i]
                 val up = src[i - w]
                 val down = src[i + w]
@@ -979,12 +1321,15 @@ object ImageCompressor {
                     (up and 0xFF) - (down and 0xFF) -
                     (left and 0xFF) - (right and 0xFF)
                 )).toInt()
-                dst[i] = (0xFF shl 24) or
+                dst[srow * w + x] = (0xFF shl 24) or
                     (r.coerceIn(0, 255) shl 16) or
                     (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
             }
+            }
+            }
+            out.setPixels(dst, 0, w, 0, stripY, w, rows)
+            stripY += rows
         }
-        val out = Bitmap.createBitmap(dst, w, h, Bitmap.Config.ARGB_8888)
         bitmap.recycle()
         return out
     }
@@ -1000,6 +1345,29 @@ object ImageCompressor {
             // (the crop rect comes from the EXIF-corrected
             // preview). Only the decode changes; the rect math,
             // JPEG 92 and format are untouched.
+            // v0.1.350 (memory): clamp against EXIF-corrected
+            // bounds and region-decode only the crop rect;
+            // full-decode fallback below keeps old behaviour.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(input.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+            val (dispW, dispH) = FileUtils.exifCorrectedDims(
+                input.absolutePath, bounds.outWidth, bounds.outHeight
+            )
+            val rl = left.coerceIn(0, dispW - 1)
+            val rt = top.coerceIn(0, dispH - 1)
+            val rw = (right - left).coerceIn(1, dispW - rl)
+            val rh = (bottom - top).coerceIn(1, dispH - rt)
+            val region = decodeRegionWithExif(
+                input, android.graphics.Rect(rl, rt, rl + rw, rt + rh)
+            )
+            if (region != null) {
+                FileOutputStream(output).use { out ->
+                    region.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                }
+                region.recycle()
+                return true
+            }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
             // 2026-12-06 (audit I-M4): clamp w/h against the
             // REMAINING pixels (width - l, height - t), not the
@@ -1159,6 +1527,9 @@ object ImageCompressor {
         // (user-approved mockup: 5 boxes like Smart, WebP 60 /
         // 70 / 75 / 85 / 95). Sizes are computed per image, never
         // hardcoded.
+        // v0.1.350 (memory): one decode for all five levels.
+        val bitmap = decodeSampledWithExif(input, 2048)
+            ?: return emptyList()
         for (quality in listOf(95, 85, 75, 70, 60)) {
             val candidate = File(
                 outputBase.parent,
@@ -1167,7 +1538,7 @@ object ImageCompressor {
             // Downscale like Smart (v0.1.127): the old build's
             // small files. Full-res WebP (v0.1.124-126) gave
             // 664 KB at 60% while Smart JPEG gave 97 KB.
-            val ok = compress(input, candidate, quality, Format.WEBP, 2048)
+            val ok = encodeBitmap(bitmap, candidate, quality, Format.WEBP)
             if (!ok || !candidate.exists()) {
                 try { candidate.delete() } catch (_: Throwable) { }
                 continue
@@ -1182,6 +1553,7 @@ object ImageCompressor {
                 try { candidate.delete() } catch (_: Throwable) { }
             }
         }
+        bitmap.recycle()
         return results.sortedBy { it.size }
     }
 
@@ -1205,12 +1577,16 @@ object ImageCompressor {
             Format.GIF, Format.HEIC -> Format.JPEG
         }
         var best: LevelResult? = null
+        // v0.1.350 (memory): one full-res decode for both
+        // qualities (was two 108 MP decodes). Same ladder.
+        val bitmap = decodeSampledWithExif(input, 10000)
+            ?: return emptyList()
         for (quality in listOf(95, 90)) {
             val candidate = File(
                 outputBase.parent,
                 "${outputBase.nameWithoutExtension}_hd_q$quality.${format.extension}"
             )
-            val ok = compress(input, candidate, quality, format, 10000)
+            val ok = encodeBitmap(bitmap, candidate, quality, format)
             if (!ok || !candidate.exists()) {
                 try { candidate.delete() } catch (_: Throwable) { }
                 continue
@@ -1230,6 +1606,7 @@ object ImageCompressor {
                 try { candidate.delete() } catch (_: Throwable) { }
             }
         }
+        bitmap.recycle()
         return best?.let { listOf(it) } ?: emptyList()
     }
 
@@ -1250,12 +1627,15 @@ object ImageCompressor {
     ): List<LevelResult> {
         val inputSize = input.length()
         var best: LevelResult? = null
+        // v0.1.350 (memory): one decode for both qualities.
+        val bitmap = decodeSampledWithExif(input, 10000)
+            ?: return emptyList()
         for (quality in listOf(95, 90)) {
             val candidate = File(
                 outputBase.parent,
                 "${outputBase.nameWithoutExtension}_hd_${format.extension}_q$quality.${format.extension}"
             )
-            val ok = compress(input, candidate, quality, format, 10000)
+            val ok = encodeBitmap(bitmap, candidate, quality, format)
             if (!ok || !candidate.exists()) {
                 try { candidate.delete() } catch (_: Throwable) { }
                 continue
@@ -1275,6 +1655,7 @@ object ImageCompressor {
                 try { candidate.delete() } catch (_: Throwable) { }
             }
         }
+        bitmap.recycle()
         return best?.let { listOf(it) } ?: emptyList()
     }
 
@@ -1346,6 +1727,9 @@ object ImageCompressor {
             )
         }
         val results = mutableListOf<LevelResult>()
+        // v0.1.350 (memory): one decode for every level.
+        val bitmap = decodeSampledWithExif(input, maxDimension)
+            ?: return emptyList()
         for ((quality, format, label) in attempts) {
             val candidate = File(
                 outputBase.parent,
@@ -1356,7 +1740,7 @@ object ImageCompressor {
             // old build's super results), 10000 for full size.
             // WebP is separate (its own window, own full-res
             // ladder), so no cross-format comparison happens here.
-            val ok = compress(input, candidate, quality, format, maxDimension)
+            val ok = encodeBitmap(bitmap, candidate, quality, format)
             if (!ok || !candidate.exists()) {
                 try { candidate.delete() } catch (_: Throwable) { }
                 continue
@@ -1369,6 +1753,7 @@ object ImageCompressor {
                 try { candidate.delete() } catch (_: Throwable) { }
             }
         }
+        bitmap.recycle()
         return results.sortedBy { it.size }
     }
 
@@ -1397,13 +1782,11 @@ object ImageCompressor {
      */
     fun autoEnhance(input: File, output: File): Boolean {
         return try {
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
-            // Histogram on a small copy (levels don't need full res).
-            val sample = maxOf(1, maxOf(bitmap.width, bitmap.height) / 512)
-            val small = Bitmap.createScaledBitmap(
-                bitmap, (bitmap.width / sample).coerceAtLeast(1),
-                (bitmap.height / sample).coerceAtLeast(1), true
-            )
+            // v0.1.350 (memory): histogram from a sampled decode
+            // (levels don't need full res) instead of decoding
+            // 108 MP first; the draw below is tiled.
+            val dims = correctedDimsOf(input) ?: return false
+            val small = decodeSampledWithExif(input, 512) ?: return false
             val pixels = IntArray(small.width * small.height)
             small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
             small.recycle()
@@ -1424,13 +1807,10 @@ object ImageCompressor {
             while (hi > 0 && acc < edge) { acc += hist[hi]; hi-- }
             if (hi - lo < 16) {
                 // Already well spread — just a light touch.
-                bitmap.recycle()
                 return adjust(input, output, 0f, 1f, 1.1f)
             }
             val contrast = (255f / (hi - lo).toFloat()).coerceIn(1f, 2f)
             val brightness = (-lo.toFloat() * contrast).coerceIn(-100f, 100f)
-            val result = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(result)
             val paint = Paint()
             val matrix = ColorMatrix()
             matrix.setSaturation(1.1f)
@@ -1441,7 +1821,21 @@ object ImageCompressor {
                 0f, 0f, 0f, 1f, 0f
             )))
             paint.colorFilter = ColorMatrixColorFilter(matrix)
-            canvas.drawBitmap(bitmap, 0f, 0f, paint)
+            val tiled = try {
+                drawTiledWithPaint(input, dims.first, dims.second, paint)
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            if (tiled != null) {
+                FileOutputStream(output).use { out ->
+                    tiled.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                }
+                tiled.recycle()
+                return true
+            }
+            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
+            val result = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+            Canvas(result).drawBitmap(bitmap, 0f, 0f, paint)
             FileOutputStream(output).use { out ->
                 result.compress(Bitmap.CompressFormat.JPEG, 92, out)
             }
@@ -1529,6 +1923,31 @@ object ImageCompressor {
      */
     fun dpCircle(input: File, output: File, background: DpBackground, color: Int, maxDim: Int = 0): Boolean {
         return try {
+            // v0.1.350 (memory): full-res path region-decodes
+            // only the centre square; capped previews keep the
+            // old sampled decode. Fallback = old full decode.
+            if (maxDim == 0) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(input.absolutePath, bounds)
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    val (dispW, dispH) = FileUtils.exifCorrectedDims(
+                        input.absolutePath, bounds.outWidth, bounds.outHeight
+                    )
+                    val size = minOf(dispW, dispH)
+                    val x = (dispW - size) / 2
+                    val y = (dispH - size) / 2
+                    val square = decodeRegionWithExif(
+                        input, android.graphics.Rect(x, y, x + size, y + size)
+                    )
+                    if (square != null) {
+                        val result = renderCircleOnBackground(square, background, color)
+                        val ok = saveCircleBitmap(result, output, background)
+                        square.recycle()
+                        result.recycle()
+                        return ok
+                    }
+                }
+            }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath, maxDim) ?: return false
             val size = minOf(bitmap.width, bitmap.height)
             val x = (bitmap.width - size) / 2
@@ -1558,6 +1977,28 @@ object ImageCompressor {
         color: Int
     ): Boolean {
         return try {
+            // v0.1.350 (memory): region-decode the chosen square
+            // only; full-decode fallback below.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(input.absolutePath, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                val (dispW, dispH) = FileUtils.exifCorrectedDims(
+                    input.absolutePath, bounds.outWidth, bounds.outHeight
+                )
+                val s = size.coerceIn(1, minOf(dispW, dispH))
+                val l = left.coerceIn(0, dispW - s)
+                val t = top.coerceIn(0, dispH - s)
+                val square = decodeRegionWithExif(
+                    input, android.graphics.Rect(l, t, l + s, t + s)
+                )
+                if (square != null) {
+                    val result = renderCircleOnBackground(square, background, color)
+                    val ok = saveCircleBitmap(result, output, background)
+                    square.recycle()
+                    result.recycle()
+                    return ok
+                }
+            }
             val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
             val s = size.coerceIn(1, minOf(bitmap.width, bitmap.height))
             val l = left.coerceIn(0, bitmap.width - s)
@@ -1608,8 +2049,16 @@ object ImageCompressor {
             )
             val fitW = (bitmap.width * fitScale).toInt().coerceAtLeast(1)
             val fitH = (bitmap.height * fitScale).toInt().coerceAtLeast(1)
-            val fitted = Bitmap.createScaledBitmap(bitmap, fitW, fitH, true)
-            canvas.drawBitmap(fitted, (size - fitW) / 2f, (size - fitH) / 2f, null)
+            // v0.1.350 (memory): draw scaled straight onto the
+            // canvas — no extra full-size fitted copy.
+            canvas.drawBitmap(
+                bitmap, null,
+                android.graphics.RectF(
+                    (size - fitW) / 2f, (size - fitH) / 2f,
+                    (size + fitW) / 2f, (size + fitH) / 2f
+                ),
+                Paint(Paint.FILTER_BITMAP_FLAG)
+            )
             // v0.1.260 (audit M-I4): PNG when transparent (JPEG
             // cannot hold transparency — it would turn black).
             if (background == DpBackground.TRANSPARENT) {
@@ -1622,7 +2071,6 @@ object ImageCompressor {
                 }
             }
             bitmap.recycle()
-            fitted.recycle()
             result.recycle()
             true
         } catch (_: Throwable) {

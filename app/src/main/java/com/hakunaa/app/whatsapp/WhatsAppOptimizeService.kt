@@ -41,8 +41,17 @@ class WhatsAppOptimizeService : Service() {
     companion object {
         const val CHANNEL_ID = "femilaa_whatsapp_compress"
         const val NOTIF_ID = 4104
+        const val TIMEOUT_NOTIF_ID = 4113
         const val EXTRA_TEXT = "text"
         private var instance: WhatsAppOptimizeService? = null
+
+        /** v0.1.350: the running optimize's timeout handler
+         *  (same safe cancel as the notification Cancel, with a
+         *  time-limit message), registered by
+         *  WhatsAppOptimizeActivity. The single-encode rule is
+         *  untouched — a timeout never retries. */
+        @Volatile
+        var timeoutHandler: (() -> Unit)? = null
 
         /**
          * Live % for the foreground notification. The Activity
@@ -76,6 +85,7 @@ class WhatsAppOptimizeService : Service() {
         }
 
         fun stop(context: Context) {
+            timeoutHandler = null
             try {
                 context.stopService(Intent(context, WhatsAppOptimizeService::class.java))
             } catch (_: Throwable) {
@@ -106,13 +116,59 @@ class WhatsAppOptimizeService : Service() {
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Optimizing video for WhatsApp…"
         currentText = text
         currentPercent = -1
-        startForeground(NOTIF_ID, buildNotification(text))
+        startForegroundTyped(buildNotification(text))
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        instance = null
+        if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    private fun startForegroundTyped(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIF_ID, notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+            )
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    /** v0.1.350: Android 15 mediaProcessing time budget ran
+     *  out — stop safely instead of crashing: run the same
+     *  cancel path as the notification Cancel (session killed,
+     *  partial deleted, UI restored, time-limit message), then
+     *  stop foreground. Never retries the encode. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        try { timeoutHandler?.invoke() } catch (_: Throwable) { }
+        try { com.hakunaa.app.video.VideoCompressor.cancel() } catch (_: Throwable) { }
+        postTimeoutNotification()
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
+        try { stopSelf() } catch (_: Throwable) { }
+    }
+
+    private fun postTimeoutNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val openIntent = Intent(this, WhatsAppOptimizeActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pending = PendingIntent.getActivity(
+                this, 0, openIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("Femilaa — Processing stopped")
+                .setContentText("Android time limit reached. Please try again.")
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(TIMEOUT_NOTIF_ID, notification)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

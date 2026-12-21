@@ -43,7 +43,15 @@ class MultiCompressService : Service() {
     companion object {
         const val CHANNEL_ID = "femilaa_multi_compress"
         const val NOTIF_ID = 4101
+        const val TIMEOUT_NOTIF_ID = 4112
+        const val ACTION_CANCEL = "com.femilaa.app.CANCEL_MULTI"
         private var instance: MultiCompressService? = null
+
+        /** v0.1.350: the queue's timeout handler (cancel queue +
+         *  UI restore), registered by VideoToolsActivity while
+         *  the worker runs. Invoked from onTimeout. */
+        @Volatile
+        var timeoutHandler: (() -> Unit)? = null
 
         /**
          * Live overall % for the notification (v0.1.268, user
@@ -125,13 +133,60 @@ class MultiCompressService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         instance = this
         currentPercent = -1
-        startForeground(NOTIF_ID, buildNotification("Compressing videos…"))
+        startForegroundTyped(buildNotification("Compressing videos…"))
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        instance = null
+        if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    private fun startForegroundTyped(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIF_ID, notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+            )
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    /** v0.1.350: Android 15 mediaProcessing time budget ran
+     *  out — stop safely instead of crashing: cancel the queue
+     *  via its handler (current video -> Cancelled, waiting
+     *  videos stay Waiting, partial output deleted by the
+     *  worker), cancel the encode, tell the user, stop. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        try { timeoutHandler?.invoke() } catch (_: Throwable) { }
+        try { VideoCompressor.cancel() } catch (_: Throwable) { }
+        try { VideoToolsEngine.cancel() } catch (_: Throwable) { }
+        postTimeoutNotification()
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
+        try { stopSelf() } catch (_: Throwable) { }
+    }
+
+    private fun postTimeoutNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val openIntent = Intent(this, VideoToolsActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pending = PendingIntent.getActivity(
+                this, 0, openIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("Femilaa — Processing stopped")
+                .setContentText("Android time limit reached. Please try again.")
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(TIMEOUT_NOTIF_ID, notification)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -144,11 +199,25 @@ class MultiCompressService : Service() {
             this, 0, openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // v0.1.350: exactly ONE direct Cancel action (like
+        // WhatsApp Optimize), distinct action + request code
+        // from the Single Cancel. Handled in
+        // VideoToolsActivity.onNewIntent.
+        val cancelIntent = Intent(this, VideoToolsActivity::class.java).apply {
+            action = ACTION_CANCEL
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("femilaa_cancel", "multi")
+        }
+        val cancelPending = PendingIntent.getActivity(
+            this, 12, cancelIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Femilaa — Multi Compress")
             .setContentText(text)
             .setContentIntent(pending)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()

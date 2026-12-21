@@ -143,7 +143,14 @@ object PdfTools {
      * saved, 0 if the PDF truly cannot shrink losslessly (in that
      * case NO output file is left behind), or -1 on failure.
      */
-    fun compressLossless(input: File, output: File): Long {
+    fun compressLossless(
+        input: File,
+        output: File,
+        // v0.1.350: optional cancel check (between streams and
+        // before save). Null = old behaviour exactly. Returns
+        // -2 when cancelled, with no output left behind.
+        isCancelled: (() -> Boolean)? = null
+    ): Long {
         return try {
             PDDocument.load(input).use { doc ->
                 doc.documentInformation = PDDocumentInformation()
@@ -155,6 +162,10 @@ object PdfTools {
                 // The raw bytes are read BEFORE the filter is set:
                 // reading after would try to inflate raw data.
                 for (cosObj in doc.document.objects) {
+                    if (isCancelled?.invoke() == true) {
+                        try { output.delete() } catch (_: Throwable) { }
+                        return -2L
+                    }
                     val base = try { cosObj.getObject() } catch (_: Throwable) { null } ?: continue
                     if (base !is COSStream) continue
                     try {
@@ -181,8 +192,20 @@ object PdfTools {
                 // PDFBox on save (it never writes unreferenced
                 // objects). Verified by JVM test: same JPEG on 2
                 // pages, 41246 -> 21119 bytes, PDF still valid.
+                if (isCancelled?.invoke() == true) {
+                    try { output.delete() } catch (_: Throwable) { }
+                    return -2L
+                }
                 deduplicateImages(doc)
+                if (isCancelled?.invoke() == true) {
+                    try { output.delete() } catch (_: Throwable) { }
+                    return -2L
+                }
                 doc.save(output)
+            }
+            if (isCancelled?.invoke() == true) {
+                try { output.delete() } catch (_: Throwable) { }
+                return -2L
             }
             val saved = input.length() - output.length()
             if (saved <= 0) {
@@ -400,18 +423,48 @@ object PdfTools {
         input: File,
         output: File,
         targetDpi: Int = 150,
-        jpegQuality: Float = 0.82f
+        jpegQuality: Float = 0.82f,
+        // v0.1.350: real page progress (page, totalPages) and an
+        // optional cancel check between pages/images and before
+        // save. Null = old behaviour exactly; the compression
+        // algorithm/params are untouched. Returns -2 when
+        // cancelled, with no output left behind.
+        onPage: ((page: Int, totalPages: Int) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
     ): Int {
         var replaced = 0
         return try {
             PDDocument.load(input).use { doc ->
+                val totalPages = doc.numberOfPages
+                var pageIndex = 0
                 for (page in doc.pages) {
+                    if (isCancelled?.invoke() == true) {
+                        try { output.delete() } catch (_: Throwable) { }
+                        return -2
+                    }
+                    pageIndex++
+                    try { onPage?.invoke(pageIndex, totalPages) } catch (_: Throwable) { }
                     val maxW = (page.mediaBox.width / 72f * targetDpi).toInt()
                     val maxH = (page.mediaBox.height / 72f * targetDpi).toInt()
-                    replaced += downscaleImages(doc, page.resources, maxW, maxH, jpegQuality)
+                    replaced += downscaleImages(
+                        doc, page.resources, maxW, maxH, jpegQuality,
+                        isCancelled = isCancelled
+                    )
+                    if (isCancelled?.invoke() == true) {
+                        try { output.delete() } catch (_: Throwable) { }
+                        return -2
+                    }
+                }
+                if (isCancelled?.invoke() == true) {
+                    try { output.delete() } catch (_: Throwable) { }
+                    return -2
                 }
                 doc.documentInformation = PDDocumentInformation()
                 doc.save(output)
+            }
+            if (isCancelled?.invoke() == true) {
+                try { output.delete() } catch (_: Throwable) { }
+                return -2
             }
             replaced
         } catch (_: Throwable) {
@@ -574,7 +627,13 @@ object PdfTools {
     fun compressSmartLevels(
         input: File,
         outDir: File,
-        onLevelDone: ((done: Int, total: Int) -> Unit)? = null
+        onLevelDone: ((done: Int, total: Int) -> Unit)? = null,
+        // v0.1.350: real page progress within the running level
+        // plus overall percent, and cancel between pages/levels.
+        // On cancel every candidate temp is deleted and an empty
+        // list returns (caller distinguishes via its own flag).
+        onProgress: ((page: Int, totalPages: Int, percent: Int) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
     ): List<SmartLevel> {
         val standard = listOf(
             Triple(200, 0.90f, "200 DPI • JPEG 90%"),
@@ -598,7 +657,19 @@ object PdfTools {
         fun generateOne(level: Triple<Int, Float, String>) {
             val (dpi, quality, label) = level
             val candidate = File(outDir, "smart_${dpi}_${(quality * 100).toInt()}.pdf")
-            val replaced = compressSmart(input, candidate, dpi, quality)
+            val replaced = compressSmart(
+                input, candidate, dpi, quality,
+                onPage = { page, totalPages ->
+                    val pageFrac = if (totalPages > 0) {
+                        page.toFloat() / totalPages
+                    } else 0f
+                    val percent = (((done + pageFrac) / total) * 100)
+                        .toInt().coerceIn(0, 99)
+                    try { onProgress?.invoke(page, totalPages, percent) }
+                    catch (_: Throwable) { }
+                },
+                isCancelled = isCancelled
+            )
             if (replaced < 0 || !candidate.exists() || candidate.length() <= 0L) {
                 try { candidate.delete() } catch (_: Throwable) { }
             } else {
@@ -623,7 +694,10 @@ object PdfTools {
             }
             return sizes.size
         }
-        for (level in standard) generateOne(level)
+        for (level in standard) {
+            if (isCancelled?.invoke() == true) break
+            generateOne(level)
+        }
         // Fill up to 5 useful rows with stronger levels, one at
         // a time, stopping as soon as 5 exist. (Earlier rules
         // first extended only below 3 smaller levels — always
@@ -634,9 +708,17 @@ object PdfTools {
         if (usefulCount() < standard.size) {
             total = standard.size + stronger.size
             for (level in stronger) {
+                if (isCancelled?.invoke() == true) break
                 if (usefulCount() >= standard.size) break
                 generateOne(level)
             }
+        }
+        if (isCancelled?.invoke() == true) {
+            // Cancelled: no result, no temp candidates left.
+            for (level in generated) {
+                try { level.file.delete() } catch (_: Throwable) { }
+            }
+            return emptyList()
         }
         // Show only useful levels: delete every non-useful
         // candidate (not smaller, or saving under 5%) so it can
@@ -677,7 +759,16 @@ object PdfTools {
      * original size. All other tried candidate files are deleted;
      * only the returned file (if any) is kept.
      */
-    fun compressSmartToTarget(input: File, outDir: File, targetBytes: Long): SmartTargetResult {
+    fun compressSmartToTarget(
+        input: File,
+        outDir: File,
+        targetBytes: Long,
+        // v0.1.350: real page progress + cancel, same contract
+        // as compressSmartLevels. Percent is honest progress
+        // through the at-most-8 ladder levels tried.
+        onProgress: ((page: Int, totalPages: Int, percent: Int) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
+    ): SmartTargetResult {
         val inputSize = input.length()
         val ladder = listOf(
             200 to 0.90f, 150 to 0.82f, 100 to 0.70f, 72 to 0.60f,
@@ -685,11 +776,30 @@ object PdfTools {
         )
         val files = mutableMapOf<Int, File>()
         val sizes = mutableMapOf<Int, Long>()
+        var triedLevels = 0
         fun tryLevel(idx: Int): Long {
             sizes[idx]?.let { return it }
+            if (isCancelled?.invoke() == true) {
+                sizes[idx] = -1L
+                return -1L
+            }
             val (dpi, q) = ladder[idx]
             val f = File(outDir, "target_${dpi}_${(q * 100).toInt()}.pdf")
-            val replaced = compressSmart(input, f, dpi, q)
+            val levelNumber = triedLevels
+            triedLevels++
+            val replaced = compressSmart(
+                input, f, dpi, q,
+                onPage = { page, totalPages ->
+                    val pageFrac = if (totalPages > 0) {
+                        page.toFloat() / totalPages
+                    } else 0f
+                    val percent = (((levelNumber + pageFrac) / ladder.size) * 100)
+                        .toInt().coerceIn(0, 99)
+                    try { onProgress?.invoke(page, totalPages, percent) }
+                    catch (_: Throwable) { }
+                },
+                isCancelled = isCancelled
+            )
             val size = if (replaced < 0 || !f.exists()) -1L else f.length()
             if (size < 0) {
                 try { f.delete() } catch (_: Throwable) { }
@@ -714,6 +824,10 @@ object PdfTools {
                 lo = mid + 1
             }
         }
+        if (isCancelled?.invoke() == true) {
+            for ((_, f) in files) try { f.delete() } catch (_: Throwable) { }
+            return SmartTargetResult(null, inputSize, false, inputSize)
+        }
         // Verify (sizes are not strictly monotonic for every PDF):
         // walk right from bestIdx until a level that really fits.
         var idx = bestIdx
@@ -725,6 +839,10 @@ object PdfTools {
             val chosen = files[idx]!!
             for ((i, f) in files) if (i != idx) try { f.delete() } catch (_: Throwable) { }
             return SmartTargetResult(chosen, sizes[idx]!!, true, sizes[idx]!!)
+        }
+        if (isCancelled?.invoke() == true) {
+            for ((_, f) in files) try { f.delete() } catch (_: Throwable) { }
+            return SmartTargetResult(null, inputSize, false, inputSize)
         }
         // No level reached the target — find the smallest produced.
         var smallestIdx = -1
@@ -758,13 +876,15 @@ object PdfTools {
         // still extract fully.
         visited: MutableSet<COSDictionary> = java.util.Collections.newSetFromMap(
             java.util.IdentityHashMap<COSDictionary, Boolean>()
-        )
+        ),
+        isCancelled: (() -> Boolean)? = null
     ): Int {
         if (resources == null) return 0
         if (!visited.add(resources.cosObject)) return 0
         var count = 0
         val names = resources.xObjectNames?.toList() ?: return 0
         for (name in names) {
+            if (isCancelled?.invoke() == true) return count
             val xObject = try {
                 resources.getXObject(name)
             } catch (_: Throwable) {
@@ -778,7 +898,9 @@ object PdfTools {
                         count++
                     }
                 }
-                is PDFormXObject -> count += downscaleImages(doc, xObject.resources, maxW, maxH, quality, visited)
+                is PDFormXObject -> count += downscaleImages(
+                    doc, xObject.resources, maxW, maxH, quality, visited, isCancelled
+                )
             }
         }
         return count

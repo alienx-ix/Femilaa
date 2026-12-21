@@ -24,6 +24,16 @@ import com.hakunaa.app.core.Presets
  * at the same quality, but slower and older phones may not play it.
  */
 object VideoCompressor {
+
+    /** v0.1.350: bumped by [cancel]; every public entry point
+     *  captures the current value as its run token. Closes the
+     *  between-rungs race: a Cancel tapped after one ladder
+     *  attempt finished but before the next session existed
+     *  used to cancel a dead session id and the next attempt
+     *  ran anyway. A token (not a boolean) means starting a NEW
+     *  run can never revive a cancelled old ladder. */
+    @Volatile
+    private var cancelGeneration = 0
     enum class Codec(val ffmpegName: String, val fileSuffix: String) {
         H264("libx264", "h264"),
         H265("libx265", "h265"),
@@ -207,13 +217,14 @@ object VideoCompressor {
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit
     ) {
+        val token = cancelGeneration
         try {
             executeCommand(
                 buildRotateFreeCommand(
                     inputPath, outputPath, angleDeg, flipH, flipV,
                     zoom, panXFrac, panYFrac, inputW, inputH
                 ),
-                onProgress, onDone
+                onProgress, token, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -412,10 +423,11 @@ object VideoCompressor {
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit
     ) {
+        val token = cancelGeneration
         try {
             executeCommand(
                 buildCommand(inputPath, outputPath, crf, codec),
-                onProgress, onDone
+                onProgress, token, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -435,6 +447,7 @@ object VideoCompressor {
         // every other caller leaves it "" and is untouched.
         preset: String = ""
     ) {
+        val token = cancelGeneration
         try {
             executeCommand(
                 // v0.1.220: "" = no "-preset" flag (libx264 "medium"),
@@ -442,7 +455,7 @@ object VideoCompressor {
                 // Multi passes a preset; every other caller stays on
                 // "medium", untouched.
                 buildCommand(inputPath, outputPath, crf, codec, preset, true, resolution),
-                onProgress, onDone
+                onProgress, token, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -476,8 +489,13 @@ object VideoCompressor {
         // "medium", the current behaviour). Only Multi passes one
         // (its SPEED option); Quick and every other caller leave it
         // "" and are untouched.
-        preset: String = ""
+        preset: String = "",
+        // v0.1.350: called ONLY when a stronger attempt really
+        // starts (attempt 2..N of N) — the retry popup. Null for
+        // every other caller; the ladder itself is unchanged.
+        onRetry: ((attempt: Int, total: Int) -> Unit)? = null
     ) {
+        val token = cancelGeneration
         // Escalation ladder: each step compresses harder than the last,
         // but NEVER by dropping resolution on its own — resolution is
         // the user's choice, and downscaling loses quality. Only the
@@ -488,7 +506,7 @@ object VideoCompressor {
         if (crf < 38) attempts += 38 to resolution
         // De-duplicate (e.g. user already picked CRF 33).
         val uniqueAttempts = attempts.distinct()
-        runLadderAttempt(inputPath, outputPath, inputSize, codec, uniqueAttempts, 0, null, null, onProgress, onDone, preset = preset)
+        runLadderAttempt(inputPath, outputPath, inputSize, codec, uniqueAttempts, 0, null, null, onProgress, onDone, preset = preset, onRetry = onRetry, token = token)
     }
 
     /**
@@ -516,8 +534,20 @@ object VideoCompressor {
         bestFile: java.io.File?,
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit,
-        preset: String = ""
+        preset: String = "",
+        onRetry: ((attempt: Int, total: Int) -> Unit)? = null,
+        token: Int = cancelGeneration
     ) {
+        if (token != cancelGeneration) {
+            // Cancelled between attempts (or before the first):
+            // never start another encode, clean the kept best.
+            try { bestFile?.delete() } catch (_: Throwable) { }
+            onDone(false, "Cancelled")
+            return
+        }
+        if (index > 0) {
+            try { onRetry?.invoke(index + 1, attempts.size) } catch (_: Throwable) { }
+        }
         if (index >= attempts.size) {
             val best = bestFile
             if (best != null && best.exists() && best.length() < inputSize) {
@@ -546,7 +576,7 @@ object VideoCompressor {
         try {
             executeCommand(
                 buildCommand(inputPath, attemptFile.absolutePath, crf, codec, preset, true, resolution),
-                onProgress
+                onProgress, token = token
             ) { ok, message ->
                 if (!ok) {
                     try { attemptFile.delete() } catch (_: Throwable) { }
@@ -578,12 +608,12 @@ object VideoCompressor {
                         } else {
                             try { attemptFile.delete() } catch (_: Throwable) { }
                         }
-                        runLadderAttempt(inputPath, outputPath, inputSize, codec, attempts, index + 1, targetBytes, newBest, onProgress, onDone, preset = preset)
+                        runLadderAttempt(inputPath, outputPath, inputSize, codec, attempts, index + 1, targetBytes, newBest, onProgress, onDone, preset = preset, onRetry = onRetry, token = token)
                     }
                     else -> {
                         // Not smaller — discard, try harder.
                         try { attemptFile.delete() } catch (_: Throwable) { }
-                        runLadderAttempt(inputPath, outputPath, inputSize, codec, attempts, index + 1, targetBytes, bestFile, onProgress, onDone, preset = preset)
+                        runLadderAttempt(inputPath, outputPath, inputSize, codec, attempts, index + 1, targetBytes, bestFile, onProgress, onDone, preset = preset, onRetry = onRetry, token = token)
                     }
                 }
             }
@@ -616,6 +646,7 @@ object VideoCompressor {
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit
     ) {
+        val token = cancelGeneration
         // Two-phase ladder, quality first:
         // Phase 1 (always): CRF 28 → 33 → 38 at ORIGINAL resolution.
         //   A file that already fits the limit is NEVER downscaled —
@@ -633,7 +664,7 @@ object VideoCompressor {
             attempts += 33 to Resolution.P480
             attempts += 38 to Resolution.P480
         }
-        runLadderAttempt(inputPath, outputPath, inputSize, Codec.H264, attempts, 0, targetBytes, null, onProgress, onDone)
+        runLadderAttempt(inputPath, outputPath, inputSize, Codec.H264, attempts, 0, targetBytes, null, onProgress, onDone, token = token)
     }
 
     fun convert(
@@ -645,10 +676,11 @@ object VideoCompressor {
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit
     ) {
+        val token = cancelGeneration
         try {
             executeCommand(
                 buildConvertCommand(inputPath, outputPath, format, crf, Presets.VIDEO_PRESET, true, resolution),
-                onProgress, onDone
+                onProgress, token, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -661,10 +693,11 @@ object VideoCompressor {
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit
     ) {
+        val token = cancelGeneration
         try {
             executeCommand(
                 buildMp3Command(inputPath, outputPath),
-                onProgress, onDone
+                onProgress, token, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -678,10 +711,11 @@ object VideoCompressor {
         onProgress: (Int) -> Unit,
         onDone: (Boolean, String) -> Unit
     ) {
+        val token = cancelGeneration
         try {
             executeCommand(
                 buildRotateCommand(inputPath, outputPath, mode),
-                onProgress, onDone
+                onProgress, token, onDone
             )
         } catch (t: Throwable) {
             onDone(false, t.message ?: "Video engine failed to start")
@@ -700,6 +734,7 @@ object VideoCompressor {
     private fun executeCommand(
         argv: Array<String>,
         onProgress: (Int) -> Unit,
+        token: Int,
         onDone: (Boolean, String) -> Unit
     ) {
         // Probe duration first, so the progress bar has a denominator,
@@ -707,17 +742,33 @@ object VideoCompressor {
         val inputPath = argv.getOrNull(argv.indexOf("-i") + 1) ?: ""
         var durationMs: Long = 0
         var hasAudio = true
+        var inputW = 0
+        var inputH = 0
         try {
             val info = com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(inputPath)
             durationMs = info.mediaInformation?.duration?.toDoubleOrNull()?.times(1000)?.toLong() ?: 0L
             hasAudio = info.mediaInformation?.streams?.any { stream ->
                 stream.type?.equals("audio", ignoreCase = true) == true
             } ?: true
+            val videoStream = info.mediaInformation?.streams?.firstOrNull { stream ->
+                stream.type?.equals("video", ignoreCase = true) == true
+            }
+            inputW = try { videoStream?.width?.toInt() ?: 0 } catch (_: Throwable) { 0 }
+            inputH = try { videoStream?.height?.toInt() ?: 0 } catch (_: Throwable) { 0 }
         } catch (_: Exception) {
             durationMs = 0
             hasAudio = true
         }
-        val isMp3 = argv.contains("-vn")
+        if (token != cancelGeneration) {
+            // Cancelled while probing — do not start the encode.
+            onDone(false, "Cancelled")
+            return
+        }
+        // v0.1.350: odd-dimension safety (641x359 failed H.264
+        // with "width not divisible by 2"). Only the dimension
+        // rounding is added; every quality parameter is as built.
+        val evenArgv = withEvenDimensions(argv, inputW, inputH)
+        val isMp3 = evenArgv.contains("-vn")
         if (!hasAudio) {
             if (isMp3) {
                 onDone(false, "This video has no audio track to extract")
@@ -727,17 +778,17 @@ object VideoCompressor {
             // so a silent video still compresses/converts fine.
             val stripped = mutableListOf<String>()
             var i = 0
-            while (i < argv.size) {
-                when (argv[i]) {
+            while (i < evenArgv.size) {
+                when (evenArgv[i]) {
                     "-c:a" -> i += 2
                     "-b:a" -> i += 2
-                    else -> { stripped += argv[i]; i++ }
+                    else -> { stripped += evenArgv[i]; i++ }
                 }
             }
             runSession(stripped.toTypedArray(), durationMs, onProgress, onDone)
             return
         }
-        runSession(argv, durationMs, onProgress, onDone)
+        runSession(evenArgv, durationMs, onProgress, onDone)
     }
 
     /** Run one argv via FFmpegSession with progress + real error detail. */
@@ -789,10 +840,68 @@ object VideoCompressor {
         currentSessionId = session.sessionId
     }
 
+    /**
+     * v0.1.350: make a video encode's output dimensions even.
+     * H.264/H.265/VP9 with yuv420p reject odd width/height
+     * (641x359 -> "width not divisible by 2"). Rounds DOWN by at
+     * most 1px per side via a minimal scale filter chained after
+     * any existing -vf; never upscales (except a 1px side, which
+     * becomes 2px — the smallest encodable size).
+     *
+     * Left completely untouched when: both input dimensions are
+     * already even (the common case — command byte-identical),
+     * the existing filter already guarantees even output
+     * (scale=-2:<even> resolutions, even crop), or the command
+     * is not a video re-encode (audio-only -vn, stream copy,
+     * GIF). Unknown input dims (probe failed) still get the
+     * filter — trunc() is a no-op size for even frames and saves
+     * an odd frame from failing. Quality params never change.
+     * Shared with VideoToolsEngine's encode paths.
+     */
+    internal fun withEvenDimensions(
+        argv: Array<String>, inputW: Int, inputH: Int
+    ): Array<String> {
+        if (inputW > 0 && inputH > 0 && inputW % 2 == 0 && inputH % 2 == 0) {
+            return argv
+        }
+        if (argv.contains("-vn")) return argv
+        val codecIdx = argv.indexOf("-c:v")
+        val videoCodec = if (codecIdx >= 0) argv.getOrNull(codecIdx + 1) else null
+        if (videoCodec == "copy" || videoCodec == "gif") return argv
+        if (argv.contains("-c") && argv.getOrNull(argv.indexOf("-c") + 1) == "copy") {
+            return argv
+        }
+        val vfIdx = argv.indexOf("-vf")
+        val existingFilter = if (vfIdx >= 0) argv.getOrNull(vfIdx + 1) ?: "" else ""
+        if (existingFilter.contains("scale=-2:")) return argv
+        val cropMatch = Regex("crop=(\\d+):(\\d+)").find(existingFilter)
+        if (cropMatch != null) {
+            val cw = cropMatch.groupValues[1].toIntOrNull() ?: 0
+            val ch = cropMatch.groupValues[2].toIntOrNull() ?: 0
+            if (cw > 0 && ch > 0 && cw % 2 == 0 && ch % 2 == 0) return argv
+        }
+        if (existingFilter.contains("trunc(iw/2)")) return argv
+        val evenScale = "scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2)"
+        val out = argv.toMutableList()
+        if (vfIdx >= 0 && vfIdx + 1 < out.size) {
+            out[vfIdx + 1] = if (existingFilter.isEmpty()) {
+                evenScale
+            } else {
+                "$existingFilter,$evenScale"
+            }
+        } else {
+            // Insert before the output path (always the last arg).
+            out.add(out.size - 1, "-vf")
+            out.add(out.size - 1, evenScale)
+        }
+        return out.toTypedArray()
+    }
+
     var currentSessionId: Long = 0L
         private set
 
     fun cancel() {
+        cancelGeneration++
         if (currentSessionId != 0L) {
             try {
                 FFmpegKit.cancel(currentSessionId)

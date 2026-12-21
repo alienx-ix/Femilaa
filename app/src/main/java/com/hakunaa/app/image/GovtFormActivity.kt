@@ -65,6 +65,16 @@ class GovtFormActivity : AppCompatActivity() {
     private var resultSaved = false
     private var busy = false
 
+    // v0.1.350: pick loading is async (IO thread) with a
+    // generation guard — rapid picks, Back and destroy can
+    // never let a stale load commit over a newer one.
+    private var pickGeneration = 0
+    private var loadingPick = false
+    private var pickProgressDialog: android.app.Dialog? = null
+    private val pickProgressHandler =
+        android.os.Handler(android.os.Looper.getMainLooper())
+    private var pickProgressRunnable: Runnable? = null
+
     // Views kept for state refresh.
     private lateinit var photoTab: TextView
     private lateinit var signTab: TextView
@@ -701,30 +711,110 @@ class GovtFormActivity : AppCompatActivity() {
     // Pick / resize / save
     // ------------------------------------------------------------------
 
+    /**
+     * v0.1.350: file copy, name/size queries, bounds and the
+     * preview decode run on an IO thread — a large photo used
+     * to freeze the UI here. Design/result unchanged: the same
+     * preview bitmap (1024 cap) and dims commit on the UI
+     * thread when ready. A delayed loading dialog (300 ms)
+     * avoids a flash for small images. Only a successful,
+     * still-current load commits; the previous image stays
+     * intact on failure, and a stale load (rapid pick / Back /
+     * destroy) recycles its bitmap and deletes its copy.
+     */
     private fun onPicked(uri: Uri) {
-        inputName = FileUtils.fileName(contentResolver, uri)
-        inputSize = FileUtils.fileSize(contentResolver, uri)
-        val copy = FileUtils.copyUriToCache(
-            this, uri, "femilaa_govt_input_${System.currentTimeMillis()}"
-        )
-        if (copy == null) {
-            Toast.makeText(this, "Could not open that image", Toast.LENGTH_SHORT)
-                .show()
-            return
+        val generation = ++pickGeneration
+        loadingPick = true
+        schedulePickProgress(generation)
+        thread {
+            var copy: File? = null
+            var preview: Bitmap? = null
+            try {
+                val name = FileUtils.fileName(contentResolver, uri)
+                val size = FileUtils.fileSize(contentResolver, uri)
+                copy = FileUtils.copyUriToCache(
+                    this, uri, "femilaa_govt_input_${System.currentTimeMillis()}"
+                )
+                if (copy == null) throw IllegalStateException("copy")
+                val bounds = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                BitmapFactory.decodeFile(copy.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw IllegalStateException("bounds")
+                }
+                val dims = FileUtils.exifCorrectedDims(
+                    copy.absolutePath, bounds.outWidth, bounds.outHeight
+                )
+                preview = FileUtils.decodeBitmapWithExif(copy.absolutePath, 1024)
+                val loadedCopy = copy
+                val loadedPreview = preview
+                runOnUiThread {
+                    if (generation != pickGeneration || isDestroyed || isFinishing) {
+                        // Stale load: never commit over a newer
+                        // pick or a dead screen.
+                        try { loadedPreview?.recycle() } catch (_: Throwable) { }
+                        try { loadedCopy.delete() } catch (_: Throwable) { }
+                        return@runOnUiThread
+                    }
+                    loadingPick = false
+                    hidePickProgress()
+                    val oldInput = inputFile
+                    val oldPreview = previewBmp
+                    inputName = name
+                    inputSize = size
+                    inputFile = loadedCopy
+                    inputW = dims.first
+                    inputH = dims.second
+                    previewBmp = loadedPreview
+                    cropView.bitmap = loadedPreview
+                    // A new pick makes any old result stale.
+                    clearResult()
+                    refresh()
+                    if (oldPreview != null && oldPreview !== loadedPreview) {
+                        try { oldPreview.recycle() } catch (_: Throwable) { }
+                    }
+                    // Delete the replaced copy only when no
+                    // resize is reading it.
+                    if (!busy && oldInput != null && oldInput !== loadedCopy) {
+                        try { oldInput.delete() } catch (_: Throwable) { }
+                    }
+                }
+            } catch (_: Throwable) {
+                try { preview?.recycle() } catch (_: Throwable) { }
+                try { copy?.delete() } catch (_: Throwable) { }
+                runOnUiThread {
+                    if (generation != pickGeneration || isDestroyed || isFinishing) {
+                        return@runOnUiThread
+                    }
+                    loadingPick = false
+                    hidePickProgress()
+                    Toast.makeText(
+                        this, "Could not open that image", Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
-        inputFile = copy
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(copy.absolutePath, bounds)
-        val dims = FileUtils.exifCorrectedDims(
-            copy.absolutePath, bounds.outWidth, bounds.outHeight
-        )
-        inputW = dims.first
-        inputH = dims.second
-        previewBmp = FileUtils.decodeBitmapWithExif(copy.absolutePath, 1024)
-        cropView.bitmap = previewBmp
-        // A new pick makes any old result stale.
-        clearResult()
-        refresh()
+    }
+
+    private fun schedulePickProgress(generation: Int) {
+        hidePickProgress()
+        val runnable = Runnable {
+            if (generation == pickGeneration && loadingPick &&
+                !isDestroyed && !isFinishing
+            ) {
+                pickProgressDialog = showProgress("Loading image…")
+            }
+        }
+        pickProgressRunnable = runnable
+        pickProgressHandler.postDelayed(runnable, 300)
+    }
+
+    private fun hidePickProgress() {
+        pickProgressRunnable?.let { pickProgressHandler.removeCallbacks(it) }
+        pickProgressRunnable = null
+        try { pickProgressDialog?.dismiss() } catch (_: Throwable) { }
+        pickProgressDialog = null
     }
 
     private fun clearResult() {
@@ -741,6 +831,10 @@ class GovtFormActivity : AppCompatActivity() {
     }
 
     private fun startResize(fromResult: Boolean = false) {
+        if (loadingPick) {
+            Toast.makeText(this, "Loading image…", Toast.LENGTH_SHORT).show()
+            return
+        }
         val input = inputFile
         if (input == null) {
             Toast.makeText(
@@ -877,7 +971,9 @@ class GovtFormActivity : AppCompatActivity() {
         }
     }
 
-    private fun showProgress(): android.app.Dialog {
+    private fun showProgress(
+        message: String = "Resizing to exact size…"
+    ): android.app.Dialog {
         val dialog = AppTheme.dialog(this)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -892,7 +988,7 @@ class GovtFormActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
         })
         row.addView(TextView(this).apply {
-            text = "Resizing to exact size…"
+            text = message
             textSize = 15f
             setTextColor(getColor(R.color.femilaa_text))
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
@@ -917,6 +1013,15 @@ class GovtFormActivity : AppCompatActivity() {
     /** Back: unsaved result asks first (existing pattern);
      *  otherwise leave straight away. */
     private fun backStep() {
+        if (loadingPick) {
+            // Leaving mid-load: invalidate the load (its copy /
+            // bitmap are cleaned up when it lands) and leave.
+            pickGeneration++
+            loadingPick = false
+            hidePickProgress()
+            finish()
+            return
+        }
         if (busy) return
         if (::resultRoot.isInitialized &&
             resultRoot.visibility == View.VISIBLE
@@ -982,5 +1087,14 @@ class GovtFormActivity : AppCompatActivity() {
         } else {
             finish()
         }
+    }
+
+    override fun onDestroy() {
+        pickGeneration++
+        loadingPick = false
+        hidePickProgress()
+        try { previewBmp?.recycle() } catch (_: Throwable) { }
+        previewBmp = null
+        super.onDestroy()
     }
 }
