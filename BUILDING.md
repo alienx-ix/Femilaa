@@ -31,15 +31,31 @@ unzip -o femilaa-icon-splash-binaries.zip
 
 ## Build
 
-Known gap, stated honestly: `gradlew`, `gradlew.bat` and
-`gradle/wrapper/gradle-wrapper.jar` are **not yet committed** — only
-`gradle-wrapper.properties` is. Until the wrapper is committed, build
-with Android Studio (which supplies Gradle 8.13) or a local Gradle
-8.13 installation:
+The Gradle wrapper scripts and properties are committed (`gradlew`,
+`gradlew.bat`, `gradle/wrapper/gradle-wrapper.properties`). The
+wrapper JAR is a binary file, so in this repository it is stored
+base64-encoded as `gradle/wrapper/gradle-wrapper.jar.b64` (the same
+approach as the icon/splash binaries); restore it once after
+cloning:
 
 ```sh
-gradle :app:assembleRelease   # APK
-gradle :app:bundleRelease     # AAB for Play
+base64 -d gradle/wrapper/gradle-wrapper.jar.b64 \
+  > gradle/wrapper/gradle-wrapper.jar
+```
+
+No local Gradle installation is then needed. The wrapper downloads
+Gradle 8.13 and
+verifies it against `distributionSha256Sum` in
+`gradle-wrapper.properties`
+(`20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78`,
+the official `gradle-8.13-bin.zip` checksum). The wrapper JAR's
+SHA-256 is
+`81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f`,
+matching the official `gradle-8.13-wrapper.jar.sha256`.
+
+```sh
+./gradlew :app:assembleRelease   # APK
+./gradlew :app:bundleRelease     # AAB for Play
 ```
 
 Release builds run R8 minification with `app/proguard-rules.pro`
