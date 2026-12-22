@@ -85,6 +85,72 @@ object ImageCompressor {
         }
     }
 
+    /** v0.1.364 (M5): outcome of a large-image operation, the
+     *  same honest pattern v0.1.363 Adjust uses — FULL at the
+     *  original dimensions, REDUCED when a bounded decode had
+     *  to shrink an extremely large photo (the UI must say
+     *  so, never a silent shrink), FAILED, or
+     *  FAILED_TOO_LARGE when even the reduced path cannot. */
+    enum class LargeOutcome { FULL, REDUCED, FAILED, FAILED_TOO_LARGE }
+
+    /** v0.1.364 (M5): pixel cap for paths that must hold a
+     *  whole bitmap (Convert JPEG/PNG/WebP, Rotate, DP Crop).
+     *  At/under it the old full decode runs unchanged; above
+     *  it a sampled decode bounds RAM (48 MP ≈ 192 MB bitmap,
+     *  and decodeSampledWithExif steps down further on OOM)
+     *  instead of the old full decode of a 200 MP photo
+     *  (~800 MB, which failed or OOMed). Quality parameters
+     *  never change — only dimensions, reported as REDUCED. */
+    private const val MAX_BITMAP_PIXELS = 48L * 1000 * 1000
+
+    /** EXIF-corrected pixel count of [input], or -1. */
+    private fun pixelCountOf(input: File): Long {
+        val dims = correctedDimsOf(input) ?: return -1L
+        return dims.first.toLong() * dims.second.toLong()
+    }
+
+    /** v0.1.364 (M5): bounded EXIF-aware decode. Full decode
+     *  at/under [MAX_BITMAP_PIXELS] (exact old behaviour);
+     *  sampled decode above it. Returns bitmap + true when
+     *  the bitmap is smaller than the photo (reduced), so
+     *  callers report it honestly. Null = cannot decode. */
+    fun decodeBoundedWithExif(input: File): Pair<Bitmap, Boolean>? {
+        val dims = correctedDimsOf(input) ?: return null
+        val pixels = dims.first.toLong() * dims.second.toLong()
+        if (pixels <= MAX_BITMAP_PIXELS) {
+            val bmp = try {
+                FileUtils.decodeBitmapWithExif(input.absolutePath)
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            if (bmp != null) return bmp to false
+            // Full decode OOMed even under the cap (low-RAM
+            // phone): fall through to the sampled decode,
+            // which steps down until it fits.
+        }
+        // Longest-side cap that keeps pixels near the cap for
+        // this aspect ratio; sampling is power-of-two, so the
+        // result may land below the cap — still REDUCED.
+        val longest = maxOf(dims.first, dims.second)
+        val shortest = minOf(dims.first, dims.second).coerceAtLeast(1)
+        val maxDim = kotlin.math.sqrt(
+            MAX_BITMAP_PIXELS.toDouble() * longest / shortest
+        ).toInt().coerceAtLeast(1)
+        val bmp = decodeSampledWithExif(input, maxDim) ?: return null
+        val reduced = bmp.width < dims.first || bmp.height < dims.second
+        return bmp to reduced
+    }
+
+    /** Power-of-two sample bringing [w]x[h] near the bitmap
+     *  cap (1 when already at/under it). */
+    private fun sampleForPixels(w: Int, h: Int): Int {
+        var sample = 1
+        while ((w / sample).toLong() * (h / sample).toLong() >
+            MAX_BITMAP_PIXELS
+        ) sample *= 2
+        return sample
+    }
+
     /** Encode an already-decoded [bitmap] as [format] at
      * [quality] — the exact encoders [compress] always used.
      * Does NOT recycle [bitmap] (caller owns it), so level
@@ -207,7 +273,9 @@ object ImageCompressor {
             // writers below. AVIF goes through FFmpegKit (libaom-av1).
             if (format == Format.AVIF) {
                 bitmap.recycle()
-                return convertToAvif(input, output, quality)
+                val avif = convertToAvif(input, output, quality)
+                return avif == LargeOutcome.FULL ||
+                    avif == LargeOutcome.REDUCED
             }
             val ok = encodeBitmap(bitmap, output, quality, format)
             bitmap.recycle()
@@ -227,7 +295,8 @@ object ImageCompressor {
      */
     private fun decodeRegionWithExif(
         input: File,
-        dispRect: android.graphics.Rect
+        dispRect: android.graphics.Rect,
+        sample: Int = 1
     ): Bitmap? {
         var decoder: android.graphics.BitmapRegionDecoder? = null
         var raw: Bitmap? = null
@@ -262,16 +331,26 @@ object ImageCompressor {
             decoder = android.graphics.BitmapRegionDecoder.newInstance(
                 input.absolutePath, false
             ) ?: return null
-            raw = decoder.decodeRegion(rawRect, BitmapFactory.Options())
-                ?: return null
+            raw = decoder.decodeRegion(
+                rawRect,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample.coerceAtLeast(1)
+                }
+            ) ?: return null
             val oriented = applyExifRotation(raw, input.absolutePath)
             if (oriented == null) {
                 try { raw.recycle() } catch (_: Throwable) { }
                 return null
             }
             raw = null // ownership moved (recycled if rotated)
-            if (oriented.width != dispRect.width() ||
-                oriented.height != dispRect.height()
+            // v0.1.364 (M5): a sampled region decode (huge
+            // rect) lands near rect/sample — accept ±1 px of
+            // decoder rounding; an unsampled decode must
+            // still match the rect exactly.
+            val expectW = maxOf(1, dispRect.width() / sample.coerceAtLeast(1))
+            val expectH = maxOf(1, dispRect.height() / sample.coerceAtLeast(1))
+            if (kotlin.math.abs(oriented.width - expectW) > 1 ||
+                kotlin.math.abs(oriented.height - expectH) > 1
             ) {
                 try { oriented.recycle() } catch (_: Throwable) { }
                 return null
@@ -351,87 +430,177 @@ object ImageCompressor {
      * is decoded to a temp PNG with FFmpeg first — Android's
      * BitmapFactory cannot read HEIC on phones without an HEVC
      * decoder. Returns true on success.
+     *
+     * v0.1.364 (M5): extremely large photos (200 MP) no longer
+     * full-decode into RAM. BMP/TIFF stream region-decoded
+     * strips at FULL size; JPEG/PNG/WebP use a bounded sampled
+     * decode; AVIF/GIF retry scaled near 90 MP (the v0.1.363
+     * Adjust cap) when the full-size encode fails. Quality
+     * parameters are unchanged in every path; a reduced result
+     * is reported via [convertFormatOutcome], never silent.
      */
     fun convertFormat(input: File, output: File, format: Format, quality: Int = 90): Boolean {
+        val outcome = convertFormatOutcome(input, output, format, quality)
+        return outcome == LargeOutcome.FULL ||
+            outcome == LargeOutcome.REDUCED
+    }
+
+    /** [convertFormat] with the honest large-photo outcome. */
+    fun convertFormatOutcome(
+        input: File, output: File, format: Format, quality: Int = 90
+    ): LargeOutcome {
         // HEIC input: decode to a temp PNG first, convert from there.
         var tempHeic: File? = null
         var src = input
         return try {
             if (formatOf(input) == Format.HEIC) {
                 tempHeic = File(input.parent, "femilaa_heic_${System.currentTimeMillis()}.png")
-                if (!decodeHeicToPng(input, tempHeic)) return false
+                if (!decodeHeicToPng(input, tempHeic)) {
+                    return LargeOutcome.FAILED
+                }
                 src = tempHeic
             }
+            val pixels = pixelCountOf(src)
             when (format) {
-                Format.TIFF -> {
-                    val bitmap = FileUtils.decodeBitmapWithExif(src.absolutePath)
-                        ?: return false
-                    val ok = writeTiff(bitmap, output)
+                Format.TIFF, Format.BMP -> {
+                    // Streamed strips keep FULL size at any
+                    // megapixel count; region decode is
+                    // unsupported for some inputs (BMP/TIFF/
+                    // GIF/AVIF), which fall back to the bounded
+                    // bitmap decode below.
+                    // Only huge photos stream — normal sizes
+                    // keep the exact old bitmap path below.
+                    val streamed = if (pixels <= MAX_BITMAP_PIXELS) {
+                        false
+                    } else if (format == Format.TIFF) {
+                        writeTiffStreamed(src, output)
+                    } else {
+                        writeBmpStreamed(src, output)
+                    }
+                    if (streamed) return LargeOutcome.FULL
+                    val (bitmap, reduced) = decodeBoundedWithExif(src)
+                        ?: return largeFail(pixels)
+                    val ok = if (format == Format.TIFF) {
+                        writeTiff(bitmap, output)
+                    } else {
+                        writeBmp(bitmap, output)
+                    }
                     bitmap.recycle()
-                    ok
+                    if (!ok) largeFail(pixels)
+                    else if (reduced) LargeOutcome.REDUCED
+                    else LargeOutcome.FULL
                 }
-                Format.BMP -> {
-                    val bitmap = FileUtils.decodeBitmapWithExif(src.absolutePath)
-                        ?: return false
-                    val ok = writeBmp(bitmap, output)
-                    bitmap.recycle()
-                    ok
+                Format.AVIF, Format.GIF -> {
+                    val first = if (format == Format.AVIF) {
+                        convertToAvif(src, output, quality)
+                    } else {
+                        convertToGif(src, output)
+                    }
+                    if (first != LargeOutcome.FAILED) return first
+                    // Full-size FFmpeg frame/encode failed.
+                    // Only an extremely large photo gets the
+                    // reduced retry (near 90 MP, as Adjust);
+                    // anything else is a plain failure, exactly
+                    // as before.
+                    val dims = correctedDimsOf(src)
+                    if (dims == null || pixels <= 90L * 1000 * 1000) {
+                        return LargeOutcome.FAILED
+                    }
+                    val scale = kotlin.math.sqrt(
+                        (90.0 * 1000 * 1000) / pixels.toDouble()
+                    )
+                    val outW = maxOf(2, (dims.first * scale).toInt() / 2 * 2)
+                    val outH = maxOf(2, (dims.second * scale).toInt() / 2 * 2)
+                    val retry = if (format == Format.AVIF) {
+                        convertToAvif(src, output, quality, outW, outH)
+                    } else {
+                        convertToGif(src, output, outW, outH)
+                    }
+                    if (retry == LargeOutcome.FAILED) {
+                        LargeOutcome.FAILED_TOO_LARGE
+                    } else {
+                        LargeOutcome.REDUCED
+                    }
                 }
-                Format.AVIF -> convertToAvif(src, output, quality)
-                Format.GIF -> convertToGif(src, output)
                 else -> {
-                    val bitmap = FileUtils.decodeBitmapWithExif(src.absolutePath)
-                        ?: return false
+                    val (bitmap, reduced) = decodeBoundedWithExif(src)
+                        ?: return largeFail(pixels)
                     val compressFormat = when (format) {
                         Format.JPEG -> Bitmap.CompressFormat.JPEG
                         Format.WEBP -> Bitmap.CompressFormat.WEBP
                         Format.PNG -> Bitmap.CompressFormat.PNG
                         else -> Bitmap.CompressFormat.JPEG
                     }
-                    FileOutputStream(output).use { out ->
-                        // v0.1.356 (H2): JPEG has no alpha —
-                        // flatten transparent areas on white
-                        // (they came out black). PNG/WebP keep
-                        // their transparency untouched.
-                        if (format == Format.JPEG) {
-                            compressJpegOnWhite(bitmap, quality, out)
-                        } else {
-                            bitmap.compress(compressFormat, quality, out)
+                    var wrote = false
+                    try {
+                        FileOutputStream(output).use { out ->
+                            // v0.1.356 (H2): JPEG has no alpha —
+                            // flatten transparent areas on white
+                            // (they came out black). PNG/WebP keep
+                            // their transparency untouched.
+                            wrote = if (format == Format.JPEG) {
+                                compressJpegOnWhite(bitmap, quality, out)
+                            } else {
+                                bitmap.compress(compressFormat, quality, out)
+                            }
                         }
+                    } finally {
+                        bitmap.recycle()
                     }
-                    bitmap.recycle()
-                    validOutput(output)
+                    if (!wrote || !validOutput(output)) largeFail(pixels)
+                    else if (reduced) LargeOutcome.REDUCED
+                    else LargeOutcome.FULL
                 }
             }
+        } catch (_: OutOfMemoryError) {
+            LargeOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            LargeOutcome.FAILED
         } finally {
             try { tempHeic?.delete() } catch (_: Throwable) { }
         }
     }
 
+    /** Failure kind by size: an extremely large photo that
+     *  even the bounded path could not handle is told apart
+     *  from an ordinary failure. */
+    private fun largeFail(pixels: Long): LargeOutcome =
+        if (pixels > MAX_BITMAP_PIXELS) LargeOutcome.FAILED_TOO_LARGE
+        else LargeOutcome.FAILED
+
     /**
      * GIF encode via FFmpegKit (native gif encoder + palettegen,
      * both in ffmpeg-kit-full-gpl). One still frame, best 256
-     * colours. Blocking call.
+     * colours. Blocking call. [outW]/[outH] > 0 scale first
+     * (the v0.1.364 reduced fallback for huge photos).
      */
-    private fun convertToGif(input: File, output: File): Boolean {
+    private fun convertToGif(
+        input: File, output: File, outW: Int = 0, outH: Int = 0
+    ): LargeOutcome {
         return try {
+            val scalePart = if (outW > 0 && outH > 0) {
+                "scale=$outW:$outH,"
+            } else ""
             val argv = arrayOf(
                 "-y", "-i", input.absolutePath,
-                "-vf", "split[s0][s1];[s0]palettegen=stats_mode=single[p];[s1][p]paletteuse",
+                "-vf", scalePart +
+                    "split[s0][s1];[s0]palettegen=stats_mode=single[p];[s1][p]paletteuse",
                 "-frames:v", "1", output.absolutePath
             )
             val session = FFmpegKit.executeWithArguments(argv)
             val ok = ReturnCode.isSuccess(session.returnCode) &&
-                output.exists() && output.length() > 0
+                validOutput(output)
             if (!ok) {
                 try { output.delete() } catch (_: Throwable) { }
+                LargeOutcome.FAILED
+            } else if (outW > 0 && outH > 0) {
+                LargeOutcome.REDUCED
+            } else {
+                LargeOutcome.FULL
             }
-            ok
         } catch (_: Throwable) {
             try { output.delete() } catch (_: Throwable) { }
-            false
+            LargeOutcome.FAILED
         }
     }
 
@@ -605,6 +774,161 @@ object ImageCompressor {
         }
     }
 
+    /** Blend one ARGB pixel over white (alpha formats with
+     *  no alpha channel: transparent must come out white,
+     *  not black). Opaque pixels pass through exact. */
+    private fun blendOnWhite(p: Int): Int {
+        val a = p ushr 24
+        if (a == 0xFF) return p
+        if (a == 0) return 0xFFFFFFFF.toInt()
+        val inv = 255 - a
+        val r = (((p shr 16) and 0xFF) * a + 255 * inv) / 255
+        val g = (((p shr 8) and 0xFF) * a + 255 * inv) / 255
+        val b = ((p and 0xFF) * a + 255 * inv) / 255
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /** v0.1.364 (M5): BMP at FULL size for a huge photo —
+     *  region-decode strips (bottom-up, as BMP rows run)
+     *  and write them one by one; peak RAM is one strip,
+     *  whatever the megapixels. Same header/bytes layout as
+     *  [writeBmp], alpha blended on white. False when region
+     *  decode is unsupported (caller falls back bounded). */
+    private fun writeBmpStreamed(input: File, output: File): Boolean {
+        val dims = correctedDimsOf(input) ?: return false
+        val (w, h) = dims
+        val rowSize = ((w * 3 + 3) / 4) * 4
+        val imageSize = rowSize.toLong() * h.toLong()
+        // BMP header fields are 32-bit; beyond that the
+        // bounded fallback (reduced) is the honest path.
+        if (imageSize > Int.MAX_VALUE - 54L) return false
+        return try {
+            val stripRows = maxOf(1, (1024 * 1024) / maxOf(1, w))
+            val pixels = IntArray(w)
+            var ok = true
+            java.io.BufferedOutputStream(FileOutputStream(output), 256 * 1024).use { out ->
+                out.write(byteArrayOf(0x42, 0x4D)) // "BM"
+                writeIntLE(out, 54 + imageSize.toInt())
+                writeIntLE(out, 0)
+                writeIntLE(out, 54)
+                writeIntLE(out, 40)
+                writeIntLE(out, w)
+                writeIntLE(out, h)
+                writeShortLE(out, 1)
+                writeShortLE(out, 24)
+                writeIntLE(out, 0)
+                writeIntLE(out, imageSize.toInt())
+                writeIntLE(out, 2835)
+                writeIntLE(out, 2835)
+                writeIntLE(out, 0)
+                writeIntLE(out, 0)
+                val padBytes = ByteArray(rowSize - w * 3)
+                val row = ByteArray(w * 3)
+                var bottom = h
+                while (bottom > 0 && ok) {
+                    val top = maxOf(0, bottom - stripRows)
+                    val strip = decodeRegionWithExif(
+                        input, android.graphics.Rect(0, top, w, bottom)
+                    )
+                    if (strip == null) { ok = false; break }
+                    for (y in bottom - 1 downTo top) {
+                        strip.getPixels(pixels, 0, w, 0, y - top, w, 1)
+                        for (x in 0 until w) {
+                            val p = blendOnWhite(pixels[x])
+                            row[x * 3] = (p and 0xFF).toByte()
+                            row[x * 3 + 1] = ((p shr 8) and 0xFF).toByte()
+                            row[x * 3 + 2] = ((p shr 16) and 0xFF).toByte()
+                        }
+                        out.write(row)
+                        if (padBytes.isNotEmpty()) out.write(padBytes)
+                    }
+                    strip.recycle()
+                    bottom = top
+                }
+            }
+            if (!ok || output.length() != 54L + imageSize) {
+                try { output.delete() } catch (_: Throwable) { }
+                false
+            } else {
+                true
+            }
+        } catch (_: Throwable) {
+            try { output.delete() } catch (_: Throwable) { }
+            false
+        }
+    }
+
+    /** v0.1.364 (M5): TIFF at FULL size for a huge photo —
+     *  region-decode strips top-down, same layout as
+     *  [writeTiff], alpha blended on white. */
+    private fun writeTiffStreamed(input: File, output: File): Boolean {
+        val dims = correctedDimsOf(input) ?: return false
+        val (w, h) = dims
+        val pixelBytes = w.toLong() * h.toLong() * 3L
+        if (pixelBytes > Int.MAX_VALUE - 140L) return false
+        return try {
+            val stripRows = maxOf(1, (1024 * 1024) / maxOf(1, w))
+            val pixels = IntArray(w)
+            var ok = true
+            java.io.BufferedOutputStream(FileOutputStream(output), 256 * 1024).use { out ->
+                out.write(byteArrayOf(0x49, 0x49)) // "II"
+                writeShortLE(out, 42)
+                writeIntLE(out, 8)
+                writeShortLE(out, 10)
+                fun entry(tag: Int, type: Int, count: Int, value: Int) {
+                    writeShortLE(out, tag)
+                    writeShortLE(out, type)
+                    writeIntLE(out, count)
+                    writeIntLE(out, value)
+                }
+                entry(256, 4, 1, w)
+                entry(257, 4, 1, h)
+                entry(258, 3, 3, 134)
+                entry(259, 3, 1, 1)
+                entry(262, 3, 1, 2)
+                entry(273, 4, 1, 140)
+                entry(277, 3, 1, 3)
+                entry(278, 4, 1, h)
+                entry(279, 4, 1, pixelBytes.toInt())
+                entry(284, 3, 1, 1)
+                writeIntLE(out, 0)
+                writeShortLE(out, 8)
+                writeShortLE(out, 8)
+                writeShortLE(out, 8)
+                val row = ByteArray(w * 3)
+                var top = 0
+                while (top < h && ok) {
+                    val bottom = minOf(h, top + stripRows)
+                    val strip = decodeRegionWithExif(
+                        input, android.graphics.Rect(0, top, w, bottom)
+                    )
+                    if (strip == null) { ok = false; break }
+                    for (y in top until bottom) {
+                        strip.getPixels(pixels, 0, w, 0, y - top, w, 1)
+                        for (x in 0 until w) {
+                            val p = blendOnWhite(pixels[x])
+                            row[x * 3] = ((p shr 16) and 0xFF).toByte()
+                            row[x * 3 + 1] = ((p shr 8) and 0xFF).toByte()
+                            row[x * 3 + 2] = (p and 0xFF).toByte()
+                        }
+                        out.write(row)
+                    }
+                    strip.recycle()
+                    top = bottom
+                }
+            }
+            if (!ok || output.length() != 140L + pixelBytes) {
+                try { output.delete() } catch (_: Throwable) { }
+                false
+            } else {
+                true
+            }
+        } catch (_: Throwable) {
+            try { output.delete() } catch (_: Throwable) { }
+            false
+        }
+    }
+
     /**
      * AVIF encode via FFmpegKit (libaom-av1 + avif muxer, both
      * verified present in ffmpeg-kit-full-gpl 8.1.9). Blocking
@@ -679,24 +1003,25 @@ object ImageCompressor {
         }
     }
 
-    private fun convertToAvif(input: File, output: File, quality: Int): Boolean {
+    private fun convertToAvif(
+        input: File, output: File, quality: Int,
+        outW: Int = 0, outH: Int = 0
+    ): LargeOutcome {
         var temp: File? = null
+        var reduced = outW > 0 && outH > 0
         return try {
             var srcFile = input
             val srcFormat = formatOf(input)
             if (srcFormat != Format.JPEG && srcFormat != Format.PNG) {
-                val raw = BitmapFactory.decodeFile(input.absolutePath)
-                    ?: return false
-                // 2026-12-06 (audit I-H11): the temp PNG was written
-                // from the raw pixels — a portrait photo converted
-                // to AVIF came out sideways. Apply the EXIF
-                // orientation first (decode-only; the temp PNG is
-                // lossless, so this changes orientation, not quality).
-                val bitmap = applyExifRotation(raw, input.absolutePath)
-                if (bitmap == null) {
-                    try { raw.recycle() } catch (_: Throwable) { }
-                    return false
-                }
+                // v0.1.364 (M5): bounded EXIF-aware decode
+                // (was a full decode — a 200 MP WebP/BMP to
+                // AVIF held ~800 MB). The I-H11 orientation
+                // fix lives inside the helper; the temp PNG
+                // is lossless, so quality is unchanged.
+                val decoded = decodeBoundedWithExif(input)
+                    ?: return LargeOutcome.FAILED
+                val bitmap = decoded.first
+                if (decoded.second) reduced = true
                 temp = File(
                     input.parent,
                     "femilaa_avif_${System.currentTimeMillis()}.png"
@@ -717,10 +1042,13 @@ object ImageCompressor {
                 // FFmpeg and lost alpha to black. Opaque PNGs
                 // keep the straight path (header check only,
                 // no decode). Orientation handling unchanged.
-                val bitmap = BitmapFactory.decodeFile(input.absolutePath)
+                // v0.1.364 (M5): bounded decode, as above.
+                val decoded = decodeBoundedWithExif(input)
+                val bitmap = decoded?.first
                 if (bitmap != null) {
                     val flat = flattenOnWhite(bitmap)
                     if (flat !== bitmap) {
+                        if (decoded.second) reduced = true
                         temp = File(
                             input.parent,
                             "femilaa_avif_${System.currentTimeMillis()}.png"
@@ -741,22 +1069,39 @@ object ImageCompressor {
             // at these CRF values.
             val crf = ((100 - quality.coerceIn(0, 100)) * 63 / 100)
                 .coerceIn(0, 63)
-            val argv = arrayOf(
-                "-y", "-i", srcFile.absolutePath,
-                "-c:v", "libaom-av1", "-pix_fmt", "yuv420p",
-                "-crf", crf.toString(), "-cpu-used", "6",
-                "-still-picture", "1", output.absolutePath
-            )
+            // v0.1.364 (M5): the reduced retry scales in
+            // FFmpeg before the encoder; CRF (quality) is
+            // the exact same value either way.
+            val argv = if (outW > 0 && outH > 0) {
+                arrayOf(
+                    "-y", "-i", srcFile.absolutePath,
+                    "-vf", "scale=$outW:$outH",
+                    "-c:v", "libaom-av1", "-pix_fmt", "yuv420p",
+                    "-crf", crf.toString(), "-cpu-used", "6",
+                    "-still-picture", "1", output.absolutePath
+                )
+            } else {
+                arrayOf(
+                    "-y", "-i", srcFile.absolutePath,
+                    "-c:v", "libaom-av1", "-pix_fmt", "yuv420p",
+                    "-crf", crf.toString(), "-cpu-used", "6",
+                    "-still-picture", "1", output.absolutePath
+                )
+            }
             val session = FFmpegKit.executeWithArguments(argv)
             val ok = ReturnCode.isSuccess(session.returnCode) &&
-                output.exists() && output.length() > 0
+                validOutput(output)
             if (!ok) {
                 try { output.delete() } catch (_: Throwable) { }
+                LargeOutcome.FAILED
+            } else if (reduced) {
+                LargeOutcome.REDUCED
+            } else {
+                LargeOutcome.FULL
             }
-            ok
         } catch (_: Throwable) {
             try { output.delete() } catch (_: Throwable) { }
-            false
+            LargeOutcome.FAILED
         } finally {
             try { temp?.delete() } catch (_: Throwable) { }
         }
@@ -820,57 +1165,92 @@ object ImageCompressor {
         }
     }
 
-    /** v0.1.356: true for an animated GIF (NETSCAPE loop
-     *  extension) — bitmap tools only see the first frame,
-     *  so callers warn instead of silently flattening it. */
+    /** v0.1.364 (Low): skip exactly [n] bytes of a stream
+     *  without holding them in RAM. False at EOF. */
+    private fun skipFully(inp: java.io.InputStream, n: Long): Boolean {
+        var left = n
+        while (left > 0) {
+            val skipped = inp.skip(left)
+            if (skipped > 0) {
+                left -= skipped
+            } else {
+                if (inp.read() < 0) return false
+                left--
+            }
+        }
+        return true
+    }
+
+    /** Read exactly [buf] bytes; false at EOF. */
+    private fun readExactOrEof(inp: java.io.InputStream, buf: ByteArray): Boolean {
+        var read = 0
+        while (read < buf.size) {
+            val n = inp.read(buf, read, buf.size - read)
+            if (n < 0) return false
+            read += n
+        }
+        return true
+    }
+
+    /** v0.1.356: true for an animated GIF — bitmap tools
+     *  only see the first frame, so callers warn instead of
+     *  silently flattening it. v0.1.358 (M12): parse GIF
+     *  blocks and count image descriptors (>1 = animated),
+     *  which also catches animated GIFs with no NETSCAPE
+     *  loop extension. v0.1.364 (Low): STREAMED — the old
+     *  version readBytes() the whole file, so checking a
+     *  huge GIF held it all in RAM; now blocks are skipped
+     *  through an 8 KB buffer and the scan stops at the
+     *  second frame. */
     fun isAnimatedGif(file: File): Boolean {
         if (formatOf(file) != Format.GIF) return false
-        // v0.1.358 (M12, detection/warning only): the old
-        // NETSCAPE-in-first-64KB check missed animated GIFs
-        // without a loop extension. Parse GIF blocks and
-        // count image descriptors (>1 frame = animated).
         return try {
-            val bytes = file.readBytes()
-            if (bytes.size < 13) return false
-            var pos = 13
-            val packed = bytes[10].toInt() and 0xFF
-            if (packed and 0x80 != 0) {
-                pos += 3 * (1 shl ((packed and 0x07) + 1))
-            }
-            var frames = 0
-            fun skipSubBlocks(start: Int): Int {
-                var p = start
-                while (p < bytes.size) {
-                    val len = bytes[p].toInt() and 0xFF
-                    p++
-                    if (len == 0) break
-                    p += len
+            java.io.BufferedInputStream(
+                java.io.FileInputStream(file), 8192
+            ).use { inp ->
+                val header = ByteArray(13)
+                if (!readExactOrEof(inp, header)) return false
+                val packed = header[10].toInt() and 0xFF
+                if (packed and 0x80 != 0) {
+                    val gct = 3L * (1 shl ((packed and 0x07) + 1))
+                    if (!skipFully(inp, gct)) return false
                 }
-                return p
-            }
-            while (pos < bytes.size) {
-                when (bytes[pos].toInt() and 0xFF) {
-                    0x3B -> return frames > 1 // trailer
-                    0x21 -> { // extension
-                        if (pos + 1 >= bytes.size) return frames > 1
-                        pos = skipSubBlocks(pos + 2)
+                // GIF sub-blocks: size byte + that many bytes,
+                // ended by a zero size byte.
+                fun skipSubBlocks(): Boolean {
+                    while (true) {
+                        val len = inp.read()
+                        if (len < 0) return false
+                        if (len == 0) return true
+                        if (!skipFully(inp, len.toLong())) return false
                     }
-                    0x2C -> { // image descriptor
-                        frames++
-                        if (frames > 1) return true
-                        if (pos + 9 >= bytes.size) return false
-                        val iPacked = bytes[pos + 9].toInt() and 0xFF
-                        pos += 10
-                        if (iPacked and 0x80 != 0) {
-                            pos += 3 * (1 shl ((iPacked and 0x07) + 1))
+                }
+                var frames = 0
+                while (true) {
+                    when (inp.read()) {
+                        -1, 0x3B -> return frames > 1 // EOF / trailer
+                        0x21 -> { // extension: label + sub-blocks
+                            if (inp.read() < 0) return frames > 1
+                            if (!skipSubBlocks()) return frames > 1
                         }
-                        pos++ // LZW minimum code size
-                        pos = skipSubBlocks(pos)
+                        0x2C -> { // image descriptor
+                            frames++
+                            if (frames > 1) return true
+                            val desc = ByteArray(9)
+                            if (!readExactOrEof(inp, desc)) return false
+                            val iPacked = desc[8].toInt() and 0xFF
+                            if (iPacked and 0x80 != 0) {
+                                val lct = 3L * (1 shl ((iPacked and 0x07) + 1))
+                                if (!skipFully(inp, lct)) return false
+                            }
+                            if (inp.read() < 0) return false // LZW min code
+                            if (!skipSubBlocks()) return false
+                        }
+                        else -> return frames > 1
                     }
-                    else -> return frames > 1
                 }
+                @Suppress("UNREACHABLE_CODE") false
             }
-            frames > 1
         } catch (_: Throwable) {
             false
         }
@@ -878,29 +1258,44 @@ object ImageCompressor {
 
     /** v0.1.358 (M12): animated WebP (VP8X animation flag or
      *  ANIM chunk) — bitmap tools keep the first frame only,
-     *  so callers warn. Detection only, no encode change. */
+     *  so callers warn. Detection only, no encode change.
+     *  v0.1.364 (Low): STREAMED chunk walk (was readBytes()
+     *  of the whole file); chunk payloads are skipped, and
+     *  ANIM/VP8X sit at the front, so a huge still WebP is
+     *  only walked chunk-header by chunk-header. */
     fun isAnimatedWebP(file: File): Boolean {
         if (formatOf(file) != Format.WEBP) return false
         return try {
-            val bytes = file.readBytes()
-            if (bytes.size < 21) return false
-            // RIFF....WEBP then chunks: fourcc + size(LE).
-            var pos = 12
-            while (pos + 8 <= bytes.size) {
-                val fourcc = String(bytes, pos, 4, Charsets.US_ASCII)
-                val size = (bytes[pos + 4].toInt() and 0xFF) or
-                    ((bytes[pos + 5].toInt() and 0xFF) shl 8) or
-                    ((bytes[pos + 6].toInt() and 0xFF) shl 16) or
-                    ((bytes[pos + 7].toInt() and 0xFF) shl 24)
-                if (fourcc == "ANIM" || fourcc == "ANMF") return true
-                if (fourcc == "VP8X" && pos + 8 < bytes.size) {
-                    // VP8X flags byte: animation bit 0x02.
-                    if (bytes[pos + 8].toInt() and 0x02 != 0) return true
+            java.io.BufferedInputStream(
+                java.io.FileInputStream(file), 8192
+            ).use { inp ->
+                // RIFF....WEBP header.
+                if (!skipFully(inp, 12)) return false
+                val chunkHeader = ByteArray(8)
+                while (readExactOrEof(inp, chunkHeader)) {
+                    val fourcc = String(chunkHeader, 0, 4, Charsets.US_ASCII)
+                    val size = (chunkHeader[4].toInt() and 0xFF) or
+                        ((chunkHeader[5].toInt() and 0xFF) shl 8) or
+                        ((chunkHeader[6].toInt() and 0xFF) shl 16) or
+                        ((chunkHeader[7].toInt() and 0xFF) shl 24)
+                    if (size < 0) return false
+                    if (fourcc == "ANIM" || fourcc == "ANMF") return true
+                    if (fourcc == "VP8X" && size >= 1) {
+                        // VP8X flags byte: animation bit 0x02.
+                        val flags = inp.read()
+                        if (flags < 0) return false
+                        if (flags and 0x02 != 0) return true
+                        if (!skipFully(inp, (size - 1).toLong() + (size % 2))) {
+                            return false
+                        }
+                    } else {
+                        if (!skipFully(inp, size.toLong() + (size % 2))) {
+                            return false
+                        }
+                    }
                 }
-                if (size < 0) return false
-                pos += 8 + size + (size % 2)
+                false
             }
-            false
         } catch (_: Throwable) {
             false
         }
@@ -1138,6 +1533,18 @@ object ImageCompressor {
      * ratio. Returns true on success. Output is JPEG 90%.
      */
     fun resizeTo(input: File, output: File, targetW: Int, targetH: Int): Boolean {
+        val outcome = resizeToOutcome(input, output, targetW, targetH)
+        return outcome == LargeOutcome.FULL ||
+            outcome == LargeOutcome.REDUCED
+    }
+
+    /** [resizeTo] with the honest large-photo outcome
+     *  (v0.1.364 M5): downscaling was already sampled; the
+     *  no-downscale case (target at/above the photo) used to
+     *  full-decode a 200 MP photo — now bounded, reported. */
+    fun resizeToOutcome(
+        input: File, output: File, targetW: Int, targetH: Int
+    ): LargeOutcome {
         return try {
             // v0.1.260 (audit H6+H7): EXIF-aware decode so a portrait
             // photo saves upright, and scale to FIT inside the target
@@ -1145,11 +1552,12 @@ object ImageCompressor {
             // resized to a portrait preset came out squashed).
             // v0.1.350 (memory): bounds first; when downscaling,
             // decode sampled (at/above the output size) instead
-            // of full-decoding 108 MP. No-downscale keeps the
-            // old full decode (output is full-size anyway).
+            // of full-decoding 108 MP.
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(input.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                return LargeOutcome.FAILED
+            }
             val (dispW, dispH) = FileUtils.exifCorrectedDims(
                 input.absolutePath, bounds.outWidth, bounds.outHeight
             )
@@ -1162,28 +1570,50 @@ object ImageCompressor {
             )
             val newW = (dispW * scale).toInt().coerceAtLeast(1)
             val newH = (dispH * scale).toInt().coerceAtLeast(1)
+            var reduced = false
             val bitmap = if (scale < 1f) {
                 var sample = 1
                 while (dispW / (sample * 2) >= newW &&
                     dispH / (sample * 2) >= newH
                 ) sample *= 2
+                // v0.1.364 (M5): a huge target (8192px) on a
+                // 200 MP photo must not full-decode either —
+                // the pixel cap wins, reported as reduced.
+                while ((dispW / sample).toLong() *
+                    (dispH / sample).toLong() > MAX_BITMAP_PIXELS
+                ) sample *= 2
                 decodeSampledWithExif(
                     input, maxOf(dispW, dispH) / sample
-                ) ?: return false
+                ) ?: return largeFail(dispW.toLong() * dispH.toLong())
             } else {
-                FileUtils.decodeBitmapWithExif(input.absolutePath)
-                    ?: return false
+                val decoded = decodeBoundedWithExif(input)
+                    ?: return largeFail(dispW.toLong() * dispH.toLong())
+                reduced = decoded.second
+                decoded.first
             }
-            val scaled = Bitmap.createScaledBitmap(bitmap, newW, newH, true)
+            // A bounded decode is smaller than the requested
+            // size: keep its real dims, never upscale it back
+            // to a fake full size.
+            val outW = minOf(newW, bitmap.width)
+            val outH = minOf(newH, bitmap.height)
+            if (outW < newW || outH < newH) reduced = true
+            val scaled = Bitmap.createScaledBitmap(bitmap, outW, outH, true)
             FileOutputStream(output).use { out ->
                 // v0.1.356 (H2): transparent -> white, not black.
                 compressJpegOnWhite(scaled, 90, out)
             }
             bitmap.recycle()
             scaled.recycle()
-            validOutput(output)
+            when {
+                !validOutput(output) ->
+                    largeFail(dispW.toLong() * dispH.toLong())
+                reduced -> LargeOutcome.REDUCED
+                else -> LargeOutcome.FULL
+            }
+        } catch (_: OutOfMemoryError) {
+            LargeOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            LargeOutcome.FAILED
         }
     }
 
@@ -1194,6 +1624,17 @@ object ImageCompressor {
      * true on success. Output is JPEG 90%.
      */
     fun fitToAspect(input: File, output: File, aspectW: Int, aspectH: Int): Boolean {
+        val outcome = fitToAspectOutcome(input, output, aspectW, aspectH)
+        return outcome == LargeOutcome.FULL ||
+            outcome == LargeOutcome.REDUCED
+    }
+
+    /** [fitToAspect] with the honest large-photo outcome
+     *  (v0.1.364 M5): a huge centre-crop region-decodes
+     *  sampled instead of holding e.g. a 156 MP square. */
+    fun fitToAspectOutcome(
+        input: File, output: File, aspectW: Int, aspectH: Int
+    ): LargeOutcome {
         return try {
             // v0.1.260 (audit H6): EXIF-aware so the saved photo
             // is upright, like the preview. v0.1.350 (memory):
@@ -1201,7 +1642,9 @@ object ImageCompressor {
             // decode ONLY that rect (full decode fallback).
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(input.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                return LargeOutcome.FAILED
+            }
             val (dispW, dispH) = FileUtils.exifCorrectedDims(
                 input.absolutePath, bounds.outWidth, bounds.outHeight
             )
@@ -1218,26 +1661,51 @@ object ImageCompressor {
             }
             val x = (dispW - cropW) / 2
             val y = (dispH - cropH) / 2
+            val sample = sampleForPixels(cropW, cropH)
             val region = decodeRegionWithExif(
-                input, android.graphics.Rect(x, y, x + cropW, y + cropH)
+                input, android.graphics.Rect(x, y, x + cropW, y + cropH),
+                sample
             )
             if (region != null) {
                 FileOutputStream(output).use { out ->
                     compressJpegOnWhite(region, 90, out)
                 }
                 region.recycle()
-                return validOutput(output)
+                return if (!validOutput(output)) {
+                    largeFail(cropW.toLong() * cropH.toLong())
+                } else if (sample > 1) {
+                    LargeOutcome.REDUCED
+                } else {
+                    LargeOutcome.FULL
+                }
             }
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
-            val cropped = Bitmap.createBitmap(bitmap, x, y, cropW, cropH)
+            // Region decode unsupported: bounded whole decode,
+            // crop rect scaled into the decoded bitmap.
+            val (bitmap, reduced) = decodeBoundedWithExif(input)
+                ?: return largeFail(dispW.toLong() * dispH.toLong())
+            val sx = bitmap.width.toFloat() / dispW
+            val sy = bitmap.height.toFloat() / dispH
+            val cx = (x * sx).toInt().coerceIn(0, bitmap.width - 1)
+            val cy = (y * sy).toInt().coerceIn(0, bitmap.height - 1)
+            val cw = (cropW * sx).toInt().coerceIn(1, bitmap.width - cx)
+            val ch = (cropH * sy).toInt().coerceIn(1, bitmap.height - cy)
+            val cropped = Bitmap.createBitmap(bitmap, cx, cy, cw, ch)
             FileOutputStream(output).use { out ->
                 compressJpegOnWhite(cropped, 90, out)
             }
             bitmap.recycle()
             cropped.recycle()
-            validOutput(output)
+            if (!validOutput(output)) {
+                largeFail(dispW.toLong() * dispH.toLong())
+            } else if (reduced) {
+                LargeOutcome.REDUCED
+            } else {
+                LargeOutcome.FULL
+            }
+        } catch (_: OutOfMemoryError) {
+            LargeOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            LargeOutcome.FAILED
         }
     }
 
@@ -1323,7 +1791,8 @@ object ImageCompressor {
             } else null
             if (tiled != null) {
                 FileOutputStream(output).use { out ->
-                    tiled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    // v0.1.364 (M4): transparent -> white, not black.
+                    compressJpegOnWhite(tiled, 90, out)
                 }
                 tiled.recycle()
                 return validOutput(output)
@@ -1332,7 +1801,8 @@ object ImageCompressor {
             val result = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
             Canvas(result).drawBitmap(bitmap, 0f, 0f, paint)
             FileOutputStream(output).use { out ->
-                result.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                // v0.1.364 (M4): transparent -> white, not black.
+                compressJpegOnWhite(result, 90, out)
             }
             bitmap.recycle()
             result.recycle()
@@ -1476,9 +1946,24 @@ object ImageCompressor {
                     val fall = 1f - vig * d2 * 1.2f
                     r *= fall; g *= fall; b *= fall
                 }
-                val ri = r.toInt().coerceIn(0, 255)
-                val gi = g.toInt().coerceIn(0, 255)
-                val bi = b.toInt().coerceIn(0, 255)
+                var ri = r.toInt().coerceIn(0, 255)
+                var gi = g.toInt().coerceIn(0, 255)
+                var bi = b.toInt().coerceIn(0, 255)
+                // v0.1.364 (M4): Image Edit saves JPEG, which
+                // has no alpha — a transparent PNG pixel used
+                // to come out BLACK (its RGB is 0). Blend the
+                // adjusted pixel over white by its alpha, the
+                // same flatten every other JPEG save does.
+                // Opaque pixels (every normal photo) are exact
+                // as before; the preview shows the same white,
+                // so preview and save agree.
+                val alpha = pixels[idx] ushr 24
+                if (alpha != 0xFF) {
+                    val inv = 255 - alpha
+                    ri = (ri * alpha + 255 * inv) / 255
+                    gi = (gi * alpha + 255 * inv) / 255
+                    bi = (bi * alpha + 255 * inv) / 255
+                }
                 pixels[idx] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
             }
             }
@@ -1584,7 +2069,8 @@ object ImageCompressor {
                 ?: return AdjustOutcome.FAILED
             val result = adjustBitmap(bitmap, p)
             FileOutputStream(output).use { out ->
-                result.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                // v0.1.364 (M4): transparent -> white, not black.
+                compressJpegOnWhite(result, 90, out)
             }
             bitmap.recycle()
             result.recycle()
@@ -1791,6 +2277,19 @@ object ImageCompressor {
      * Returns true on success. Output is JPEG 92%.
      */
     fun crop(input: File, output: File, left: Int, top: Int, right: Int, bottom: Int): Boolean {
+        val outcome = cropOutcome(input, output, left, top, right, bottom)
+        return outcome == LargeOutcome.FULL ||
+            outcome == LargeOutcome.REDUCED
+    }
+
+    /** [crop] with the honest large-photo outcome
+     *  (v0.1.364 M5, DP Square's crop step included): a huge
+     *  crop rect region-decodes sampled; the fallback decode
+     *  is bounded and the rect scaled into it. */
+    fun cropOutcome(
+        input: File, output: File,
+        left: Int, top: Int, right: Int, bottom: Int
+    ): LargeOutcome {
         return try {
             // 2026-12-06 (audit I-H2): EXIF-aware decode — the
             // raw decode saved a portrait photo's crop sideways
@@ -1798,11 +2297,12 @@ object ImageCompressor {
             // preview). Only the decode changes; the rect math,
             // JPEG 92 and format are untouched.
             // v0.1.350 (memory): clamp against EXIF-corrected
-            // bounds and region-decode only the crop rect;
-            // full-decode fallback below keeps old behaviour.
+            // bounds and region-decode only the crop rect.
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(input.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                return LargeOutcome.FAILED
+            }
             val (dispW, dispH) = FileUtils.exifCorrectedDims(
                 input.absolutePath, bounds.outWidth, bounds.outHeight
             )
@@ -1810,8 +2310,10 @@ object ImageCompressor {
             val rt = top.coerceIn(0, dispH - 1)
             val rw = (right - left).coerceIn(1, dispW - rl)
             val rh = (bottom - top).coerceIn(1, dispH - rt)
+            val sample = sampleForPixels(rw, rh)
             val region = decodeRegionWithExif(
-                input, android.graphics.Rect(rl, rt, rl + rw, rt + rh)
+                input, android.graphics.Rect(rl, rt, rl + rw, rt + rh),
+                sample
             )
             if (region != null) {
                 FileOutputStream(output).use { out ->
@@ -1819,58 +2321,99 @@ object ImageCompressor {
                     compressJpegOnWhite(region, 92, out)
                 }
                 region.recycle()
-                return validOutput(output)
+                return if (!validOutput(output)) {
+                    largeFail(rw.toLong() * rh.toLong())
+                } else if (sample > 1) {
+                    LargeOutcome.REDUCED
+                } else {
+                    LargeOutcome.FULL
+                }
             }
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
+            val (bitmap, reduced) = decodeBoundedWithExif(input)
+                ?: return largeFail(dispW.toLong() * dispH.toLong())
             // 2026-12-06 (audit I-M4): clamp w/h against the
             // REMAINING pixels (width - l, height - t), not the
-            // full bitmap — the old code clamped w to
-            // bitmap.width, so a rect touching the right/bottom
-            // edge with rotation (ProCropView's truncated
-            // bounding box can be 1px over) made createBitmap
-            // throw "Crop failed". l/t are clamped first, so
-            // width - l is always >= 1 here. In-bounds rects
-            // are unaffected (w/h keep their exact values).
-            val l = left.coerceIn(0, bitmap.width - 1)
-            val t = top.coerceIn(0, bitmap.height - 1)
-            val w = (right - left).coerceIn(1, bitmap.width - l)
-            val h = (bottom - top).coerceIn(1, bitmap.height - t)
+            // full bitmap. v0.1.364: the rect is first scaled
+            // into the (possibly bounded) bitmap; at full size
+            // the scale is 1 and values are exact as before.
+            val sx = bitmap.width.toFloat() / dispW
+            val sy = bitmap.height.toFloat() / dispH
+            val l = (rl * sx).toInt().coerceIn(0, bitmap.width - 1)
+            val t = (rt * sy).toInt().coerceIn(0, bitmap.height - 1)
+            val w = (rw * sx).toInt().coerceIn(1, bitmap.width - l)
+            val h = (rh * sy).toInt().coerceIn(1, bitmap.height - t)
             val cropped = Bitmap.createBitmap(bitmap, l, t, w, h)
             FileOutputStream(output).use { out ->
                 compressJpegOnWhite(cropped, 92, out)
             }
             bitmap.recycle()
             cropped.recycle()
-            validOutput(output)
+            if (!validOutput(output)) {
+                largeFail(dispW.toLong() * dispH.toLong())
+            } else if (reduced) {
+                LargeOutcome.REDUCED
+            } else {
+                LargeOutcome.FULL
+            }
+        } catch (_: OutOfMemoryError) {
+            LargeOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            LargeOutcome.FAILED
         }
     }
 
     /** Rotate an image by [degrees] (90, 180, 270). */
     fun rotate(input: File, output: File, degrees: Float): Boolean {
+        val outcome = rotateOutcome(input, output, degrees)
+        return outcome == LargeOutcome.FULL ||
+            outcome == LargeOutcome.REDUCED
+    }
+
+    /** [rotate] with the honest large-photo outcome
+     *  (v0.1.364 M5): a 200 MP rotate used to full-decode
+     *  (~800 MB) plus a second rotated bitmap; now the
+     *  decode is bounded and a reduced result is reported.
+     *  Rotation and JPEG 92 are unchanged. */
+    fun rotateOutcome(
+        input: File, output: File, degrees: Float
+    ): LargeOutcome {
         return try {
             // v0.1.270 (C4): EXIF-aware decode first — the user's
             // rotation in Color Correction is chosen on the upright
             // preview, so it must apply to the upright pixels, not
-            // the raw stored ones. Only the decode changes; the
-            // rotation, quality (JPEG 92) and format are untouched.
-            // (No double rotation: rotate() writes via
-            // Bitmap.compress, which carries no EXIF tag, so a
-            // file produced here has no orientation left to apply.)
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
+            // the raw stored ones. (No double rotation: the
+            // output carries no EXIF tag.)
+            val (bitmap, reduced) = decodeBoundedWithExif(input)
+                ?: return largeFail(pixelCountOf(input))
             val matrix = Matrix()
             matrix.postRotate(degrees)
-            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            val rotated = try {
+                Bitmap.createBitmap(
+                    bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true
+                )
+            } catch (_: OutOfMemoryError) {
+                // The rotated copy did not fit beside the
+                // source: report honestly instead of crashing.
+                bitmap.recycle()
+                return LargeOutcome.FAILED_TOO_LARGE
+            }
             FileOutputStream(output).use { out ->
                 // v0.1.356 (H2): transparent -> white, not black.
                 compressJpegOnWhite(rotated, 92, out)
             }
             bitmap.recycle()
             rotated.recycle()
-            validOutput(output)
+            if (!validOutput(output)) {
+                largeFail(pixelCountOf(input))
+            } else if (reduced) {
+                LargeOutcome.REDUCED
+            } else {
+                LargeOutcome.FULL
+            }
+        } catch (_: OutOfMemoryError) {
+            LargeOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            LargeOutcome.FAILED
         }
     }
 
@@ -2282,7 +2825,8 @@ object ImageCompressor {
             }
             if (tiled != null) {
                 FileOutputStream(output).use { out ->
-                    tiled.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    // v0.1.364 (M4): transparent -> white, not black.
+                    compressJpegOnWhite(tiled, 92, out)
                 }
                 tiled.recycle()
                 return validOutput(output)
@@ -2291,7 +2835,8 @@ object ImageCompressor {
             val result = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
             Canvas(result).drawBitmap(bitmap, 0f, 0f, paint)
             FileOutputStream(output).use { out ->
-                result.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                // v0.1.364 (M4): transparent -> white, not black.
+                compressJpegOnWhite(result, 92, out)
             }
             bitmap.recycle()
             result.recycle()
@@ -2376,10 +2921,24 @@ object ImageCompressor {
      * small, so the render need not be full-res); 0 = full-res.
      */
     fun dpCircle(input: File, output: File, background: DpBackground, color: Int, maxDim: Int = 0): Boolean {
+        val outcome = dpCircleOutcome(input, output, background, color, maxDim)
+        return outcome == LargeOutcome.FULL ||
+            outcome == LargeOutcome.REDUCED
+    }
+
+    /** [dpCircle] with the honest large-photo outcome
+     *  (v0.1.364 M5): a huge centre square region-decodes
+     *  sampled instead of holding two ~156 MP bitmaps. A
+     *  capped preview ([maxDim] > 0) is FULL by definition —
+     *  the cap is the caller's choice, not a reduction. */
+    fun dpCircleOutcome(
+        input: File, output: File,
+        background: DpBackground, color: Int, maxDim: Int = 0
+    ): LargeOutcome {
         return try {
             // v0.1.350 (memory): full-res path region-decodes
             // only the centre square; capped previews keep the
-            // old sampled decode. Fallback = old full decode.
+            // old sampled decode.
             if (maxDim == 0) {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(input.absolutePath, bounds)
@@ -2390,19 +2949,32 @@ object ImageCompressor {
                     val size = minOf(dispW, dispH)
                     val x = (dispW - size) / 2
                     val y = (dispH - size) / 2
+                    val sample = sampleForPixels(size, size)
                     val square = decodeRegionWithExif(
-                        input, android.graphics.Rect(x, y, x + size, y + size)
+                        input, android.graphics.Rect(x, y, x + size, y + size),
+                        sample
                     )
                     if (square != null) {
                         val result = renderCircleOnBackground(square, background, color)
                         val ok = saveCircleBitmap(result, output, background)
                         square.recycle()
                         result.recycle()
-                        return ok
+                        return when {
+                            !ok -> largeFail(size.toLong() * size.toLong())
+                            sample > 1 -> LargeOutcome.REDUCED
+                            else -> LargeOutcome.FULL
+                        }
                     }
                 }
             }
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath, maxDim) ?: return false
+            val decoded = if (maxDim > 0) {
+                FileUtils.decodeBitmapWithExif(
+                    input.absolutePath, maxDim
+                )?.let { it to false }
+            } else {
+                decodeBoundedWithExif(input)
+            } ?: return largeFail(pixelCountOf(input))
+            val bitmap = decoded.first
             val size = minOf(bitmap.width, bitmap.height)
             val x = (bitmap.width - size) / 2
             val y = (bitmap.height - size) / 2
@@ -2412,9 +2984,15 @@ object ImageCompressor {
             bitmap.recycle()
             square.recycle()
             result.recycle()
-            ok
+            when {
+                !ok -> largeFail(pixelCountOf(input))
+                decoded.second -> LargeOutcome.REDUCED
+                else -> LargeOutcome.FULL
+            }
+        } catch (_: OutOfMemoryError) {
+            LargeOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            LargeOutcome.FAILED
         }
     }
 
@@ -2430,9 +3008,29 @@ object ImageCompressor {
         background: DpBackground,
         color: Int
     ): Boolean {
+        val outcome = dpCircleRectOutcome(
+            input, output, left, top, size, background, color
+        )
+        return outcome == LargeOutcome.FULL ||
+            outcome == LargeOutcome.REDUCED
+    }
+
+    /** [dpCircleRect] with the honest large-photo outcome
+     *  (v0.1.364 M5): the chosen square region-decodes
+     *  sampled when it is huge; the fallback decode is
+     *  bounded and the rect scaled into it. */
+    fun dpCircleRectOutcome(
+        input: File,
+        output: File,
+        left: Int,
+        top: Int,
+        size: Int,
+        background: DpBackground,
+        color: Int
+    ): LargeOutcome {
         return try {
             // v0.1.350 (memory): region-decode the chosen square
-            // only; full-decode fallback below.
+            // only; bounded fallback below.
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(input.absolutePath, bounds)
             if (bounds.outWidth > 0 && bounds.outHeight > 0) {
@@ -2442,30 +3040,53 @@ object ImageCompressor {
                 val s = size.coerceIn(1, minOf(dispW, dispH))
                 val l = left.coerceIn(0, dispW - s)
                 val t = top.coerceIn(0, dispH - s)
+                val sample = sampleForPixels(s, s)
                 val square = decodeRegionWithExif(
-                    input, android.graphics.Rect(l, t, l + s, t + s)
+                    input, android.graphics.Rect(l, t, l + s, t + s),
+                    sample
                 )
                 if (square != null) {
                     val result = renderCircleOnBackground(square, background, color)
                     val ok = saveCircleBitmap(result, output, background)
                     square.recycle()
                     result.recycle()
-                    return ok
+                    return when {
+                        !ok -> largeFail(s.toLong() * s.toLong())
+                        sample > 1 -> LargeOutcome.REDUCED
+                        else -> LargeOutcome.FULL
+                    }
                 }
             }
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
-            val s = size.coerceIn(1, minOf(bitmap.width, bitmap.height))
-            val l = left.coerceIn(0, bitmap.width - s)
-            val t = top.coerceIn(0, bitmap.height - s)
+            val (bitmap, reduced) = decodeBoundedWithExif(input)
+                ?: return largeFail(pixelCountOf(input))
+            // Scale the chosen rect into the bounded bitmap
+            // (scale 1 at full size — exact old values).
+            val dims = correctedDimsOf(input)
+            val sx = if (dims != null) {
+                bitmap.width.toFloat() / dims.first
+            } else 1f
+            val sy = if (dims != null) {
+                bitmap.height.toFloat() / dims.second
+            } else 1f
+            val s = (size * minOf(sx, sy)).toInt()
+                .coerceIn(1, minOf(bitmap.width, bitmap.height))
+            val l = (left * sx).toInt().coerceIn(0, bitmap.width - s)
+            val t = (top * sy).toInt().coerceIn(0, bitmap.height - s)
             val square = Bitmap.createBitmap(bitmap, l, t, s, s)
             val result = renderCircleOnBackground(square, background, color)
             val ok = saveCircleBitmap(result, output, background)
             bitmap.recycle()
             square.recycle()
             result.recycle()
-            ok
+            when {
+                !ok -> largeFail(pixelCountOf(input))
+                reduced -> LargeOutcome.REDUCED
+                else -> LargeOutcome.FULL
+            }
+        } catch (_: OutOfMemoryError) {
+            LargeOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            LargeOutcome.FAILED
         }
     }
 
@@ -2480,8 +3101,44 @@ object ImageCompressor {
      *  M-I6); 0 = full-res.
      */
     fun dpSquare(input: File, output: File, background: DpBackground, color: Int, maxDim: Int = 0): Boolean {
+        val outcome = dpSquareOutcome(input, output, background, color, maxDim)
+        return outcome == LargeOutcome.FULL ||
+            outcome == LargeOutcome.REDUCED
+    }
+
+    /** [dpSquare] with the honest large-photo outcome
+     *  (v0.1.364 M5): the square canvas is longest-side
+     *  squared, so the decode is bounded by the CANVAS
+     *  pixels, not just the photo pixels — a 200 MP photo
+     *  (or a very wide one) no longer allocates a giant
+     *  canvas beside a giant bitmap. */
+    fun dpSquareOutcome(
+        input: File, output: File,
+        background: DpBackground, color: Int, maxDim: Int = 0
+    ): LargeOutcome {
         return try {
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath, maxDim) ?: return false
+            val decoded = if (maxDim > 0) {
+                FileUtils.decodeBitmapWithExif(
+                    input.absolutePath, maxDim
+                )?.let { it to false }
+            } else {
+                val dims = correctedDimsOf(input)
+                val longest = if (dims != null) {
+                    maxOf(dims.first, dims.second)
+                } else 0
+                if (longest.toLong() * longest.toLong() >
+                    MAX_BITMAP_PIXELS
+                ) {
+                    val capSide = kotlin.math.sqrt(
+                        MAX_BITMAP_PIXELS.toDouble()
+                    ).toInt().coerceAtLeast(1)
+                    decodeSampledWithExif(input, capSide)
+                        ?.let { it to true }
+                } else {
+                    decodeBoundedWithExif(input)
+                }
+            } ?: return largeFail(pixelCountOf(input))
+            val bitmap = decoded.first
             val size = maxOf(bitmap.width, bitmap.height)
             val result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(result)
@@ -2526,9 +3183,15 @@ object ImageCompressor {
             }
             bitmap.recycle()
             result.recycle()
-            validOutput(output)
+            when {
+                !validOutput(output) -> largeFail(pixelCountOf(input))
+                decoded.second -> LargeOutcome.REDUCED
+                else -> LargeOutcome.FULL
+            }
+        } catch (_: OutOfMemoryError) {
+            LargeOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            LargeOutcome.FAILED
         }
     }
 

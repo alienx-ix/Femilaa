@@ -419,16 +419,29 @@ object MediaStoreSaver {
 
     /** Atomically reserve [displayName] in [dir], or the first
      *  free "name (n).ext" variant. Null when no name could be
-     *  reserved (folder not writable / 10000 collisions). */
+     *  reserved (folder not writable / 10000 collisions).
+     *  v0.1.364: a very long name made createNewFile throw
+     *  ENAMETOOLONG and the whole legacy save failed — the base
+     *  name is now truncated (UTF-8 byte-safe, extension kept)
+     *  so every candidate, " (n)" suffix included, fits the
+     *  255-byte filename limit. */
     private fun reserveUniqueFile(dir: File, displayName: String): File? {
         val dot = displayName.lastIndexOf('.')
-        val baseName = if (dot > 0) displayName.substring(0, dot) else displayName
-        val extension = if (dot > 0) displayName.substring(dot) else ""
+        val rawBase = if (dot > 0) displayName.substring(0, dot) else displayName
+        val rawExtension = if (dot > 0) displayName.substring(dot) else ""
+        // An absurd "extension" (hundreds of chars) cannot be
+        // kept whole inside 255 bytes; cap it so a usable base
+        // always remains. Real extensions are far below this.
+        val extension = truncateUtf8(rawExtension, 64)
         for (n in 0..9999) {
-            val candidate = File(
-                dir,
-                if (n == 0) displayName else "$baseName ($n)$extension"
-            )
+            val suffix = if (n == 0) "" else " ($n)"
+            val maxBaseBytes = 255 -
+                extension.toByteArray(Charsets.UTF_8).size -
+                suffix.toByteArray(Charsets.UTF_8).size
+            val baseName = truncateUtf8(rawBase, maxBaseBytes)
+                .trimEnd('.', ' ')
+                .ifBlank { "Femilaa file" }
+            val candidate = File(dir, "$baseName$suffix$extension")
             try {
                 if (candidate.createNewFile()) return candidate
             } catch (_: Throwable) {
@@ -436,6 +449,23 @@ object MediaStoreSaver {
             }
         }
         return null
+    }
+
+    /** [text] cut to at most [maxBytes] UTF-8 bytes, never
+     *  splitting a multi-byte character (whole code points are
+     *  dropped from the end). */
+    private fun truncateUtf8(text: String, maxBytes: Int): String {
+        if (maxBytes <= 0) return ""
+        var out = text
+        while (out.isNotEmpty() &&
+            out.toByteArray(Charsets.UTF_8).size > maxBytes
+        ) {
+            val drop = Character.charCount(
+                Character.codePointBefore(out, out.length)
+            )
+            out = out.dropLast(drop)
+        }
+        return out
     }
 }
 

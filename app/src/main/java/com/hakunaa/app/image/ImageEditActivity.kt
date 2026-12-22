@@ -578,14 +578,23 @@ class ImageEditActivity : AppCompatActivity() {
                 // double lossy encode, the same flaw Crop fixed with
                 // its PNG temp. Same pixels as rotate() (EXIF-aware
                 // decode + the same matrix rotation); only the
-                // intermediate format changed. On any failure the
-                // working file stays the input, exactly as
-                // rotate()'s false did. The temp is deleted below,
+                // intermediate format changed. The temp is deleted below,
                 // exactly as the old JPEG temp was.
                 var working = input
+                // v0.1.364 (M5): a huge photo's rotation decode
+                // is bounded (was full-decode + rotated copy,
+                // ~1.6 GB at 200 MP); reduced is reported with
+                // the save result, never silent. A rotation
+                // that cannot be applied fails the save instead
+                // of silently saving the unrotated photo.
+                var rotateReduced = false
+                var rotateFailed = false
                 if (rotation != 0f) {
                     val rotatedBmp = try {
-                        FileUtils.decodeBitmapWithExif(input.absolutePath)?.let { src ->
+                        ImageCompressor.decodeBoundedWithExif(input)
+                            ?.let { decoded ->
+                            rotateReduced = decoded.second
+                            val src = decoded.first
                             try {
                                 val matrix = Matrix().apply { postRotate(rotation) }
                                 Bitmap.createBitmap(
@@ -596,7 +605,7 @@ class ImageEditActivity : AppCompatActivity() {
                             } finally {
                                 try { src.recycle() } catch (_: Throwable) { }
                             }
-                        }
+                            }
                     } catch (_: Throwable) {
                         null
                     }
@@ -611,8 +620,23 @@ class ImageEditActivity : AppCompatActivity() {
                         } catch (_: Throwable) { }
                         try { rotatedBmp.recycle() } catch (_: Throwable) { }
                         if (wrote) working = rotated
-                        else { try { rotated.delete() } catch (_: Throwable) { } }
+                        else {
+                            try { rotated.delete() } catch (_: Throwable) { }
+                            rotateFailed = true
+                        }
+                    } else {
+                        rotateFailed = true
                     }
+                }
+                if (rotateFailed) {
+                    runOnUiThread {
+                        saving = false
+                        if (isAlive()) {
+                            status.text =
+                                "This photo is too large to save — try a smaller photo"
+                        }
+                    }
+                    return@Thread
                 }
                 val out = File(cacheDir, "femilaa_edited_${System.currentTimeMillis()}.jpg")
                 val outcome = ImageCompressor.adjustFull(working, out, params)
@@ -636,7 +660,8 @@ class ImageEditActivity : AppCompatActivity() {
                         status.text = when {
                             saved == null ->
                                 "Done, but couldn't save to Pictures — please try again"
-                            outcome == ImageCompressor.AdjustOutcome.REDUCED ->
+                            outcome == ImageCompressor.AdjustOutcome.REDUCED ||
+                                rotateReduced ->
                                 "Done — saved at reduced size (photo was too large for full size)"
                             else ->
                                 "Done — edited image saved to Pictures/Femilaa"

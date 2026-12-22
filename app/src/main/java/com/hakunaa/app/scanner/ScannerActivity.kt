@@ -919,6 +919,9 @@ class ScannerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scanner)
+        // v0.1.364 (M6): restore persisted overlays with
+        // the draft after process death.
+        OverlayStore.attach(filesDir)
 
         // Status bar (v0.1.97): keep it visible, no overlap.
         StatusBar.setup(this, false)
@@ -2616,6 +2619,13 @@ class ScannerActivity : AppCompatActivity() {
         intent.putStringArrayListExtra(
             PagesActivity.EXTRA_PAGE_PATHS,
             ArrayList(pages.map { it.absolutePath })
+        )
+        // v0.1.364 (M7): the raw file behind each page, so a
+        // Pages rotate can turn the raw + overlay with the
+        // page (re-Enhance filters from the raw).
+        intent.putStringArrayListExtra(
+            PagesActivity.EXTRA_RAW_PATHS,
+            ArrayList(pages.map { rawPathFor(it) })
         )
         intent.putExtra(PagesActivity.EXTRA_DOC_NAME, docName)
         intent.putExtra(PagesActivity.EXTRA_BATCH_ENHANCE, false)

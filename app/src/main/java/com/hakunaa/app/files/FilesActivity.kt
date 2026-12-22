@@ -154,6 +154,10 @@ class FilesActivity : AppCompatActivity() {
         )
     private var refreshFilesSeq = 0
     private var refreshCacheSeq = 0
+    // v0.1.364 (H1): cache paths with a Restore copy in flight,
+    // so a second Restore tap cannot make a duplicate copy.
+    private val restoringPaths =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     // 2026-12-06 (L-6): onCreate already refreshes via showTab(),
     // and onResume fires immediately after it — without this flag
@@ -164,11 +168,16 @@ class FilesActivity : AppCompatActivity() {
 
     // Save As: the file being saved, set just before launching the picker.
     private var pendingSaveAsUri: Uri? = null
+    // v0.1.364 (M11): expected source size, so a partial copy
+    // (storage full mid-copy) is never reported as "Saved".
+    private var pendingSaveAsSize = -1L
     private val createDocLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
         val src = pendingSaveAsUri
+        val expectedSize = pendingSaveAsSize
         pendingSaveAsUri = null
+        pendingSaveAsSize = -1L
         // v0.1.260 (audit L-W5): a null src used to return
         // silently — the user saw nothing after picking a
         // destination. The src is now saved/restored (see
@@ -177,29 +186,43 @@ class FilesActivity : AppCompatActivity() {
         // uri == null is the user cancelling the picker — no toast.
         if (uri == null) return@registerForActivityResult
         if (src == null) {
+            // The picker already created the destination file;
+            // remove that empty shell instead of leaving it.
+            Thread { deleteSaveAsDestination(uri) }.start()
             toast("Couldn't save — please try Save As again")
             return@registerForActivityResult
         }
         Thread {
-            // v0.1.358 (M15): empty/null-stream copy said
-            // "Saved". Require real bytes copied.
+            // v0.1.364 (M11): "Saved" only for a FULL copy —
+            // copied must equal the expected size (the size
+            // captured at launch, re-checked against the source
+            // row when it reports one). Any failure deletes the
+            // partial destination the picker created, so a
+            // truncated file is never mistaken for the result.
             val ok = try {
                 var copied = 0L
+                val expected = queryUriSize(src)
+                    .takeIf { it >= 0L } ?: expectedSize
                 val input = contentResolver.openInputStream(src)
-                val output = contentResolver.openOutputStream(uri)
-                if (input == null || output == null) {
-                    try { input?.close() } catch (_: Throwable) { }
-                    try { output?.close() } catch (_: Throwable) { }
+                if (input == null) {
                     false
                 } else {
-                    input.use { inp ->
-                        output.use { out -> copied = inp.copyTo(out) }
+                    val output = contentResolver.openOutputStream(uri)
+                    if (output == null) {
+                        try { input.close() } catch (_: Throwable) { }
+                        false
+                    } else {
+                        input.use { inp ->
+                            output.use { out -> copied = inp.copyTo(out) }
+                        }
+                        if (expected >= 0L) copied == expected
+                        else copied > 0L
                     }
-                    copied > 0L
                 }
             } catch (_: Throwable) {
                 false
             }
+            if (!ok) deleteSaveAsDestination(uri)
             // 2026-12-06 (W-M2): refresh after a successful Save As,
             // so a copy saved into a Femilaa folder shows at once.
             runOnUiThread {
@@ -207,6 +230,34 @@ class FilesActivity : AppCompatActivity() {
                 if (ok) refreshFilesTab()
             }
         }.start()
+    }
+
+    /** Size the provider reports for [uri], or -1 when unknown. */
+    private fun queryUriSize(uri: Uri): Long = try {
+        contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.SIZE),
+            null, null, null
+        )?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+        } ?: -1L
+    } catch (_: Throwable) {
+        -1L
+    }
+
+    /** Remove a failed Save As destination (partial/empty file
+     *  the system picker created). Best-effort. */
+    private fun deleteSaveAsDestination(uri: Uri) {
+        try {
+            if (!android.provider.DocumentsContract
+                    .deleteDocument(contentResolver, uri)
+            ) {
+                contentResolver.delete(uri, null, null)
+            }
+        } catch (_: Throwable) {
+            try { contentResolver.delete(uri, null, null) }
+            catch (_: Throwable) { }
+        }
     }
 
     // Navigation-animation only (Main UI fix): Files is opened from
@@ -232,6 +283,8 @@ class FilesActivity : AppCompatActivity() {
         savedInstanceState?.getString("pending_save_as_uri")?.let {
             pendingSaveAsUri = try { Uri.parse(it) } catch (_: Throwable) { null }
         }
+        pendingSaveAsSize =
+            savedInstanceState?.getLong("pending_save_as_size", -1L) ?: -1L
         StatusBar.setup(this, true, bottomNavOwnsNavigationInset = true)
         // Shell: Files content above, shared bottom navigation
         // below — the SAME bar as Home/Favorites/Profile (one
@@ -459,6 +512,7 @@ class FilesActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         pendingSaveAsUri?.let { outState.putString("pending_save_as_uri", it.toString()) }
+        outState.putLong("pending_save_as_size", pendingSaveAsSize)
     }
 
     // 2026-12-06 (W-M2): there was no onResume at all — returning
@@ -908,6 +962,13 @@ class FilesActivity : AppCompatActivity() {
                 if (bmp == null && mime.startsWith("video/")) {
                     bmp = videoFrameFromUri(uri)
                 }
+                // v0.1.364: Android 7-9 has no loadThumbnail, so
+                // Files-tab images showed only the type icon —
+                // decode a downsampled copy from the URI stream
+                // (also the fallback if loadThumbnail fails).
+                if (bmp == null && mime.startsWith("image/")) {
+                    bmp = imageThumbFromUri(uri)
+                }
                 // v0.1.256: PDF gets a real first-page preview too —
                 // loadThumbnail() returns nothing for PDFs.
                 if (bmp == null && mime == "application/pdf") {
@@ -987,6 +1048,32 @@ class FilesActivity : AppCompatActivity() {
                 }
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    /** Downsampled image thumbnail (~128px) from a content URI
+     *  (v0.1.364, Android 7-9 Files tab): bounds pass first so a
+     *  huge photo is never decoded at full size. Null when the
+     *  format cannot be decoded here (type icon stays). */
+    private fun imageThumbFromUri(uri: Uri): android.graphics.Bitmap? {
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options()
+                .apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { input ->
+                android.graphics.BitmapFactory.decodeStream(input, null, bounds)
+            } ?: return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            var sample = 1
+            while (longest / sample > 128) sample *= 2
+            val opts = android.graphics.BitmapFactory.Options()
+                .apply { inSampleSize = sample }
+            val bmp = contentResolver.openInputStream(uri)?.use { input ->
+                android.graphics.BitmapFactory.decodeStream(input, null, opts)
+            } ?: return null
+            scaleDown(bmp, 128)
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -1258,6 +1345,7 @@ class FilesActivity : AppCompatActivity() {
     /** "Save As" = system picker, user chooses where + what name. */
     private fun saveAsFile(f: SavedFile) {
         pendingSaveAsUri = f.uri
+        pendingSaveAsSize = f.size
         createDocLauncher.launch(f.name)
     }
 
@@ -1750,25 +1838,60 @@ class FilesActivity : AppCompatActivity() {
     }
 
     private fun restoreFile(entry: CacheManager.CacheFile) {
+        // v0.1.364 (H1): same in-use guard as Delete/Rename —
+        // Restore deletes the cache source after copying, so
+        // restoring a live tool result destroyed the file its
+        // result screen was still showing/saving from.
+        if (CacheManager.isInUse(entry.file)) {
+            toast("This file is in use — finish that tool first")
+            return
+        }
+        if (!restoringPaths.add(entry.file.absolutePath)) {
+            toast("Restore already in progress")
+            return
+        }
         // 2026-12-06 (W-H1): MediaStoreSaver.save copies the whole
         // file — on the MAIN thread a large video froze the UI and
         // risked ANR (same fix as downloadFile above and WhatsApp
         // saveResult). The save runs on a background thread now;
         // only the toast + refresh come back to the UI thread.
         Thread {
-            val (kind, displayName) = CacheManager.restoreTarget(entry.file)
-            val uri = MediaStoreSaver.save(this, entry.file, kind, displayName)
-            runOnUiThread {
-                if (uri != null) {
-                    try { entry.file.delete() } catch (_: Throwable) { }
-                    // 2026-12-06: the Restore toast named no folder;
-                    // it now names the real one (Movies/Femilaa,
-                    // Pictures/Femilaa, Documents/Femilaa or
-                    // Music/Femilaa, per kind).
-                    toast("Restored to ${kind.folder}")
-                    refreshCacheTab()
-                    refreshFilesTab()
-                } else {
+            try {
+                // Re-check on the worker: the file may have become
+                // a live result between the tap and the copy.
+                if (CacheManager.isInUse(entry.file)) {
+                    runOnUiThread {
+                        restoringPaths.remove(entry.file.absolutePath)
+                        toast("This file is in use — finish that tool first")
+                    }
+                    return@Thread
+                }
+                val (kind, displayName) = CacheManager.restoreTarget(entry.file)
+                val uri = MediaStoreSaver.save(this, entry.file, kind, displayName)
+                runOnUiThread {
+                    restoringPaths.remove(entry.file.absolutePath)
+                    if (uri != null) {
+                        // Became in use DURING the copy: keep the
+                        // cache source (the restored copy is safe
+                        // in Files) instead of deleting a live
+                        // result from under its screen.
+                        if (!CacheManager.isInUse(entry.file)) {
+                            try { entry.file.delete() } catch (_: Throwable) { }
+                        }
+                        // 2026-12-06: the Restore toast named no folder;
+                        // it now names the real one (Movies/Femilaa,
+                        // Pictures/Femilaa, Documents/Femilaa or
+                        // Music/Femilaa, per kind).
+                        toast("Restored to ${kind.folder}")
+                        refreshCacheTab()
+                        refreshFilesTab()
+                    } else {
+                        toast("Restore failed — please try again")
+                    }
+                }
+            } catch (_: Throwable) {
+                runOnUiThread {
+                    restoringPaths.remove(entry.file.absolutePath)
                     toast("Restore failed — please try again")
                 }
             }

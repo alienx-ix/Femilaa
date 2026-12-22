@@ -597,8 +597,11 @@ class DpAdjustActivity : AppCompatActivity() {
                 // 4000×3000 photo saved a top-left quarter-sized
                 // region). Scale it to full-res pixels first.
                 val rect = scaleRectToFullRes(adjustView.getCropRectPx(), input)
-                val ok = if (circle) {
-                    ImageCompressor.dpCircleRect(
+                // v0.1.364 (M5): honest large-photo outcome —
+                // a huge DP render is bounded/reduced and the
+                // user is told, never silently shrunk.
+                val outcome = if (circle) {
+                    ImageCompressor.dpCircleRectOutcome(
                         input, outFile, rect.left, rect.top, rect.width(),
                         dpBackground, dpBgColor
                     )
@@ -608,7 +611,7 @@ class DpAdjustActivity : AppCompatActivity() {
                         rect.left <= 0 && rect.top <= 0 &&
                         rect.right >= fullW && rect.bottom >= fullH
                     if (coversWhole) {
-                        ImageCompressor.dpSquare(
+                        ImageCompressor.dpSquareOutcome(
                             input, outFile, dpBackground, dpBgColor
                         )
                     } else {
@@ -617,23 +620,53 @@ class DpAdjustActivity : AppCompatActivity() {
                             "femilaa_dp_crop_${System.currentTimeMillis()}.jpg"
                         )
                         try {
-                            val cropped = ImageCompressor.crop(
+                            val cropOutcome = ImageCompressor.cropOutcome(
                                 input, cropTmp,
                                 rect.left, rect.top, rect.right, rect.bottom
                             )
-                            cropped && ImageCompressor.dpSquare(
-                                cropTmp, outFile, dpBackground, dpBgColor
-                            )
+                            if (cropOutcome ==
+                                ImageCompressor.LargeOutcome.FULL ||
+                                cropOutcome ==
+                                ImageCompressor.LargeOutcome.REDUCED
+                            ) {
+                                val squareOutcome = ImageCompressor
+                                    .dpSquareOutcome(
+                                        cropTmp, outFile,
+                                        dpBackground, dpBgColor
+                                    )
+                                // Reduced at either step is a
+                                // reduced result overall.
+                                if (cropOutcome ==
+                                    ImageCompressor.LargeOutcome.REDUCED &&
+                                    squareOutcome ==
+                                    ImageCompressor.LargeOutcome.FULL
+                                ) {
+                                    ImageCompressor.LargeOutcome.REDUCED
+                                } else {
+                                    squareOutcome
+                                }
+                            } else {
+                                cropOutcome
+                            }
                         } finally {
                             try { cropTmp.delete() } catch (_: Throwable) { }
                         }
                     }
                 }
+                val ok = outcome == ImageCompressor.LargeOutcome.FULL ||
+                    outcome == ImageCompressor.LargeOutcome.REDUCED
                 runOnUiThread {
                     saving = false
                     tvStatus.text = ""
                     tvStatus.visibility = View.GONE
                     if (ok && outFile.exists()) {
+                        if (outcome ==
+                            ImageCompressor.LargeOutcome.REDUCED
+                        ) {
+                            tvStatus.text =
+                                "Reduced size — photo was too large for full size"
+                            tvStatus.visibility = View.VISIBLE
+                        }
                         previewFile = outFile
                         // 2026-12-06 (audit L-7): the rendered
                         // preview is a live result file — mark it
@@ -643,7 +676,11 @@ class DpAdjustActivity : AppCompatActivity() {
                         try { CacheManager.markInUse(outFile) } catch (_: Throwable) { }
                         showCropPreview(outFile)
                     } else {
-                        tvStatus.text = "Failed — try another image"
+                        tvStatus.text =
+                            if (outcome ==
+                                ImageCompressor.LargeOutcome.FAILED_TOO_LARGE
+                            ) "This photo is too large to save — try a smaller photo"
+                            else "Failed — try another image"
                         tvStatus.visibility = View.VISIBLE
                     }
                 }

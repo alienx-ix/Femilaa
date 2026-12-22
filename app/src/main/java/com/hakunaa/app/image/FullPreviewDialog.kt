@@ -53,8 +53,23 @@ class FullPreviewDialog(
     }
     private val afterInfo: String by lazy {
         val dims = imageDims(result.file)
+        // v0.1.364 (M2): Convert/Resize/Fit results can be
+        // bigger than the original and are saveable — say so
+        // honestly instead of "saved -200%". Compression
+        // results are always smaller, unchanged.
+        val change = when {
+            result.size < originalSize -> "saved ${result.savingPercent}%"
+            result.size > originalSize -> {
+                val pct = if (originalSize > 0) {
+                    ((result.size.toDouble() / originalSize.toDouble() - 1.0) *
+                        100.0).toInt()
+                } else 0
+                "$pct% bigger"
+            }
+            else -> "same size"
+        }
         "After • ${result.format.name} • ${dims.first} × ${dims.second} • " +
-            "${FileUtils.formatSize(result.size)} • saved ${result.savingPercent}%"
+            "${FileUtils.formatSize(result.size)} • $change"
     }
 
     private fun imageDims(file: File): Pair<Int, Int> {

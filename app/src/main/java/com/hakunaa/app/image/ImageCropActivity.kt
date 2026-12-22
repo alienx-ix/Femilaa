@@ -468,6 +468,11 @@ class ImageCropActivity : AppCompatActivity() {
                 // cache file only when a rotation was applied; otherwise
                 // the original input file (no extra re-encode).
                 val rotation = cropView.getCropRotation()
+                // v0.1.364 (M5): bounded rotation decode for a
+                // huge photo; the rect is scaled into the
+                // reduced temp and the reduction is reported.
+                var rotateReduced = false
+                var effectiveRect = rect
                 val sourceFile: File = if (rotation == 0f) {
                     inputFile!!
                 } else {
@@ -487,11 +492,18 @@ class ImageCropActivity : AppCompatActivity() {
                     // the view's getFullResRotatedBitmap rotates
                     // its (now capped) original, which would save
                     // a 2048px crop instead of a full-res one.
-                    val fullBmp = FileUtils.decodeBitmapWithExif(inputFile!!.absolutePath)
-                    if (fullBmp == null) {
-                        runOnUiThread { tvStatus.text = "Crop failed — try again"; saving = false }
+                    val decoded = ImageCompressor
+                        .decodeBoundedWithExif(inputFile!!)
+                    if (decoded == null) {
+                        runOnUiThread {
+                            tvStatus.text =
+                                "This photo is too large to save — try a smaller photo"
+                            saving = false
+                        }
                         return@Thread
                     }
+                    val fullBmp = decoded.first
+                    rotateReduced = decoded.second
                     val rotatedBmp = try {
                         val matrix = Matrix().apply { postRotate(rotation) }
                         Bitmap.createBitmap(
@@ -502,8 +514,32 @@ class ImageCropActivity : AppCompatActivity() {
                     }
                     try { fullBmp.recycle() } catch (_: Throwable) { }
                     if (rotatedBmp == null) {
-                        runOnUiThread { tvStatus.text = "Crop failed — try again"; saving = false }
+                        runOnUiThread {
+                            tvStatus.text =
+                                "This photo is too large to save — try a smaller photo"
+                            saving = false
+                        }
                         return@Thread
+                    }
+                    if (rotateReduced && fullW > 0 && fullH > 0) {
+                        // Scale the full-res rect into the
+                        // reduced rotated temp (same rotated
+                        // bounding-box formula as fullResScale).
+                        val rad = Math.toRadians(rotation.toDouble())
+                        val cos = kotlin.math.abs(kotlin.math.cos(rad)).toFloat()
+                        val sin = kotlin.math.abs(kotlin.math.sin(rad)).toFloat()
+                        val fullRotW = (fullW * cos + fullH * sin)
+                            .coerceAtLeast(1f)
+                        val fullRotH = (fullW * sin + fullH * cos)
+                            .coerceAtLeast(1f)
+                        val sx = rotatedBmp.width / fullRotW
+                        val sy = rotatedBmp.height / fullRotH
+                        effectiveRect = android.graphics.Rect(
+                            (rect.left * sx).toInt(),
+                            (rect.top * sy).toInt(),
+                            (rect.right * sx).toInt(),
+                            (rect.bottom * sy).toInt()
+                        )
                     }
                     val tmp = File(cacheDir, "femilaa_rotated_${System.currentTimeMillis()}.png")
                     FileOutputStream(tmp).use { out ->
@@ -521,7 +557,7 @@ class ImageCropActivity : AppCompatActivity() {
                 } else {
                     File(cacheDir, "femilaa_cropped_${System.currentTimeMillis()}.jpg")
                 }
-                val ok = if (circleMode) {
+                val outcome = if (circleMode) {
                     // 2026-12-06 (audit I-H2): the rect is already
                     // in EXIF-corrected pixels — the preview bitmap
                     // is EXIF-aware now, and dpCircleRect decodes
@@ -531,18 +567,34 @@ class ImageCropActivity : AppCompatActivity() {
                     // corrected). A user-rotated source is a fresh
                     // PNG temp with no EXIF, so its pixels match
                     // the rect as well.
-                    val size = minOf(rect.width(), rect.height())
-                    ImageCompressor.dpCircleRect(
-                        sourceFile, out, rect.left, rect.top, size, dpBackground, dpBgColor
+                    val size = minOf(
+                        effectiveRect.width(), effectiveRect.height()
+                    )
+                    ImageCompressor.dpCircleRectOutcome(
+                        sourceFile, out,
+                        effectiveRect.left, effectiveRect.top, size,
+                        dpBackground, dpBgColor
                     )
                 } else {
-                    ImageCompressor.crop(sourceFile, out, rect.left, rect.top, rect.right, rect.bottom)
+                    ImageCompressor.cropOutcome(
+                        sourceFile, out,
+                        effectiveRect.left, effectiveRect.top,
+                        effectiveRect.right, effectiveRect.bottom
+                    )
                 }
+                val ok = outcome == ImageCompressor.LargeOutcome.FULL ||
+                    outcome == ImageCompressor.LargeOutcome.REDUCED
+                val reduced = rotateReduced ||
+                    outcome == ImageCompressor.LargeOutcome.REDUCED
                 runOnUiThread {
                     // C-4 (2026-12-06): worker thread finished after
                     // the user left — no preview dialog on a dead activity.
                     if (!isAlive()) return@runOnUiThread
                     saving = false
+                    if (ok && reduced) {
+                        tvStatus.text =
+                            "Reduced size — photo was too large for full size"
+                    }
                     if (ok) {
                         // v0.1.260 (audit M-I3): preview BEFORE save,
                         // like every sibling tool (Resize/Convert/Fit
@@ -602,7 +654,13 @@ class ImageCropActivity : AppCompatActivity() {
                             if (saved != null) {
                                 // Professional Saved popup on EVERY save
                                 // (v0.1.124) — Crop / Fit to social / DP.
-                                tvStatus.text = ""
+                                // v0.1.364 (M5): keep the reduced
+                                // note visible after the save.
+                                tvStatus.text = if (reduced) {
+                                    "Done — saved at reduced size (photo was too large for full size)"
+                                } else {
+                                    ""
+                                }
                                 SavedDialog.show(
                                     this, out, saved,
                                     ImageCompressor.formatOf(out), inputFile
@@ -612,7 +670,11 @@ class ImageCropActivity : AppCompatActivity() {
                             }
                         }.show()
                     } else {
-                        tvStatus.text = "Crop failed — try again"
+                        tvStatus.text =
+                            if (outcome ==
+                                ImageCompressor.LargeOutcome.FAILED_TOO_LARGE
+                            ) "This photo is too large to save — try a smaller photo"
+                            else "Crop failed — try again"
                     }
                 }
             } catch (_: Throwable) {

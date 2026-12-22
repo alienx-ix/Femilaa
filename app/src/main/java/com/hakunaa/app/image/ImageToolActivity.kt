@@ -2159,22 +2159,29 @@ class ImageToolActivity : AppCompatActivity() {
         nextBtn.isEnabled = false
         // Set when an AVIF convert fails because this phone has no AVIF encoder.
         var avifUnavailable = false
+        // v0.1.364 (M5): honest large-photo outcome of the
+        // Convert / Resize / Fit work below.
+        var largeOutcome = ImageCompressor.LargeOutcome.FAILED
         Thread {
             try {
                 val out = when (mode) {
                     MODE_RESIZE -> {
                         val resolution = selectedCardTag ?: selectedTag()
                         val outFile = File(cacheDir, "femilaa_resized_${System.currentTimeMillis()}.jpg")
-                        val ok = if (resolution == null) {
-                            false
-                        } else {
+                        if (resolution != null) {
                             val dims = resolution.split("x")
                             val w = dims.getOrNull(0)?.toIntOrNull()
                             val h = dims.getOrNull(1)?.toIntOrNull()
-                            if (w != null && h != null) ImageCompressor.resizeTo(input, outFile, w, h)
-                            else false
+                            if (w != null && h != null) {
+                                largeOutcome = ImageCompressor
+                                    .resizeToOutcome(input, outFile, w, h)
+                            }
                         }
-                        if (ok) outFile else null
+                        if (largeOutcome ==
+                            ImageCompressor.LargeOutcome.FULL ||
+                            largeOutcome ==
+                            ImageCompressor.LargeOutcome.REDUCED
+                        ) outFile else null
                     }
                     MODE_FIT_SOCIAL -> {
                         val aspect = selectedCardTag ?: selectedTag() ?: "1:1"
@@ -2182,7 +2189,13 @@ class ImageToolActivity : AppCompatActivity() {
                         val w = parts.getOrNull(0)?.toIntOrNull() ?: 1
                         val h = parts.getOrNull(1)?.toIntOrNull() ?: 1
                         val outFile = File(cacheDir, "femilaa_fit_${System.currentTimeMillis()}.jpg")
-                        if (ImageCompressor.fitToAspect(input, outFile, w, h)) outFile else null
+                        largeOutcome = ImageCompressor
+                            .fitToAspectOutcome(input, outFile, w, h)
+                        if (largeOutcome ==
+                            ImageCompressor.LargeOutcome.FULL ||
+                            largeOutcome ==
+                            ImageCompressor.LargeOutcome.REDUCED
+                        ) outFile else null
                     }
                     MODE_CONVERT -> {
                         val format = when (selectedCardTag ?: selectedTag()) {
@@ -2199,7 +2212,12 @@ class ImageToolActivity : AppCompatActivity() {
                             cacheDir,
                             "femilaa_converted_${System.currentTimeMillis()}.${format.extension}"
                         )
-                        val ok = ImageCompressor.convertFormat(input, outFile, format)
+                        largeOutcome = ImageCompressor
+                            .convertFormatOutcome(input, outFile, format)
+                        val ok = largeOutcome ==
+                            ImageCompressor.LargeOutcome.FULL ||
+                            largeOutcome ==
+                            ImageCompressor.LargeOutcome.REDUCED
                         if (!ok && format == ImageCompressor.Format.AVIF) avifUnavailable = true
                         if (ok) outFile else null
                     }
@@ -2229,26 +2247,29 @@ class ImageToolActivity : AppCompatActivity() {
                         // the result first, and save ONLY when the
                         // user taps Save in the preview. Dismissing
                         // the preview saves nothing.
-                        // v0.1.260 (audit M-I2): a result BIGGER than
-                        // the original (easy with BMP/TIFF — they are
-                        // uncompressed) is NOT a normal result: no
-                        // preview, no Save offered, and never a
-                        // negative "% smaller". The temp file is
-                        // dropped and the size line says so, in red
-                        // (same pattern as Advanced video, audit H2).
-                        val bigger = after >= inputSize
-                        if (bigger) {
-                            try { out.delete() } catch (_: Throwable) { }
-                            setStatusText("")
-                            setResultText(
-                                "${FileUtils.formatSize(inputSize)} → ${FileUtils.formatSize(after)} " +
-                                    if (after > inputSize) "(bigger than original)" else "(same size — not smaller)"
-                            )
-                            findViewById<TextView>(R.id.tvResult).setTextColor(AppTheme.text(Color.parseColor("#D32F2F")))
-                        } else {
-                        setResultText("${FileUtils.formatSize(inputSize)} → ${FileUtils.formatSize(after)} (${FileUtils.savedPercent(inputSize, after)})")
-                        setStatusText("")
-                        val savingPct = if (inputSize > 0) ((1.0 - after.toDouble() / inputSize.toDouble()) * 100.0).toInt().coerceIn(0, 100) else 0
+                        // v0.1.364 (M2): a result BIGGER than the
+                        // original is a NORMAL, saveable result
+                        // here — Convert's whole purpose is the
+                        // format change (PNG -> BMP/TIFF is
+                        // uncompressed and legitimately ~3 MB),
+                        // and Resize/Fit re-encode at JPEG 90.
+                        // The old M-I2 branch deleted it and
+                        // offered no Save. It now previews like
+                        // any result, with an honest "% bigger"
+                        // line (sizeChangeText); saving is still
+                        // only on the user's Save tap. Compression
+                        // tools keep their never-bigger law —
+                        // they never reach this path.
+                        setResultText(sizeChangeText(inputSize, after))
+                        // v0.1.364 (M5): say plainly when a huge
+                        // photo was reduced — never silent.
+                        setStatusText(
+                            if (largeOutcome ==
+                                ImageCompressor.LargeOutcome.REDUCED
+                            ) "Reduced size — photo was too large for full size"
+                            else ""
+                        )
+                        val savingPct = if (inputSize > 0) ((1.0 - after.toDouble() / inputSize.toDouble()) * 100.0).toInt() else 0
                         // v0.1.260 (audit M-I2): the label follows the
                         // mode — a Convert result was labelled
                         // "Resized", as was Fit.
@@ -2277,12 +2298,16 @@ class ImageToolActivity : AppCompatActivity() {
                             if (saved != null) showSavedDialog(out, saved, fmt)
                             else setStatusText("Done, but couldn't save to Pictures — please try again")
                         }.show()
-                        }
                     } else {
                         setStatusText(
-                        if (avifUnavailable)
-                            "AVIF isn't available on this phone — try another format"
-                        else "Failed — try another image"
+                        when {
+                            largeOutcome ==
+                                ImageCompressor.LargeOutcome.FAILED_TOO_LARGE ->
+                                "This photo is too large to save — try a smaller photo"
+                            avifUnavailable ->
+                                "AVIF isn't available on this phone — try another format"
+                            else -> "Failed — try another image"
+                        }
                     )
                     }
                 }
@@ -3322,6 +3347,25 @@ class ImageToolActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** v0.1.364 (M2): honest size-change line for Convert /
+     *  Resize / Fit, whose whole purpose can make a file
+     *  bigger (PNG → BMP/TIFF). Never a negative "% smaller". */
+    private fun sizeChangeText(before: Long, after: Long): String {
+        val sizes = "${FileUtils.formatSize(before)} → " +
+            FileUtils.formatSize(after)
+        return when {
+            after < before -> "$sizes (${FileUtils.savedPercent(before, after)})"
+            after > before -> {
+                val pct = if (before > 0) {
+                    ((after.toDouble() / before.toDouble() - 1.0) * 100.0)
+                        .toInt()
+                } else 0
+                "$sizes ($pct% bigger than original)"
+            }
+            else -> "$sizes (same size)"
+        }
+    }
+
     /** Resize to an exact custom size — preview BEFORE save
      *  (user 2026-11-30, v0.1.204 fix): the Custom path used to
      *  call saveSingleResult() directly, so it AUTO-SAVED and
@@ -3334,7 +3378,10 @@ class ImageToolActivity : AppCompatActivity() {
         Thread {
             try {
                 val outFile = File(cacheDir, "femilaa_resized_${System.currentTimeMillis()}.jpg")
-                val ok = ImageCompressor.resizeTo(input, outFile, w, h)
+                val outcome = ImageCompressor
+                    .resizeToOutcome(input, outFile, w, h)
+                val ok = outcome == ImageCompressor.LargeOutcome.FULL ||
+                    outcome == ImageCompressor.LargeOutcome.REDUCED
                 runOnUiThread {
                     // C-4 (2026-12-06): worker thread finished after
                     // the user left — no preview dialog on a dead activity.
@@ -3342,23 +3389,18 @@ class ImageToolActivity : AppCompatActivity() {
                     if (ok && outFile.exists()) {
                         val after = outFile.length()
                         val fmt = ImageCompressor.formatOf(outFile)
-                        // v0.1.260 (audit M-I2): a re-encode can come
-                        // back BIGGER than the original — that is not
-                        // a normal result: no preview, no Save
-                        // offered, never a negative "% smaller".
-                        // Same pattern as the single-output path.
-                        if (after >= inputSize) {
-                            try { outFile.delete() } catch (_: Throwable) { }
-                            setResultText(
-                                "${FileUtils.formatSize(inputSize)} → ${FileUtils.formatSize(after)} " +
-                                    if (after > inputSize) "(bigger than original)" else "(same size — not smaller)"
-                            )
-                            findViewById<TextView>(R.id.tvResult).setTextColor(AppTheme.text(Color.parseColor("#D32F2F")))
-                            setStatusText("")
-                        } else {
-                        setResultText("${FileUtils.formatSize(inputSize)} → ${FileUtils.formatSize(after)} (${FileUtils.savedPercent(inputSize, after)})")
-                        setStatusText("")
-                        val savingPct = if (inputSize > 0) ((1.0 - after.toDouble() / inputSize.toDouble()) * 100.0).toInt().coerceIn(0, 100) else 0
+                        // v0.1.364 (M2): a bigger re-encode is a
+                        // normal saveable Resize result (honest
+                        // "% bigger" line), not deleted with no
+                        // Save offered as the old M-I2 branch did.
+                        setResultText(sizeChangeText(inputSize, after))
+                        setStatusText(
+                            if (outcome ==
+                                ImageCompressor.LargeOutcome.REDUCED
+                            ) "Reduced size — photo was too large for full size"
+                            else ""
+                        )
+                        val savingPct = if (inputSize > 0) ((1.0 - after.toDouble() / inputSize.toDouble()) * 100.0).toInt() else 0
                         val result = ImageCompressor.LevelResult(
                             label = "Resized",
                             format = fmt,
@@ -3375,8 +3417,12 @@ class ImageToolActivity : AppCompatActivity() {
                             // in the preview.
                             saveSingleResult(outFile)
                         }.show()
-                        }
-                    } else setStatusText("Failed — try another image")
+                    } else setStatusText(
+                        if (outcome ==
+                            ImageCompressor.LargeOutcome.FAILED_TOO_LARGE
+                        ) "This photo is too large to save — try a smaller photo"
+                        else "Failed — try another image"
+                    )
                 }
             } catch (_: Throwable) {
                 runOnUiThread { setStatusText("Failed — try another image") }
@@ -3405,7 +3451,7 @@ class ImageToolActivity : AppCompatActivity() {
                 } else {
                     setStatusText("Done, but couldn't save to Pictures — please try again")
                 }
-                setResultText("${FileUtils.formatSize(inputSize)} → ${FileUtils.formatSize(after)} (${FileUtils.savedPercent(inputSize, after)})")
+                setResultText(sizeChangeText(inputSize, after))
             }
         }.start()
     }

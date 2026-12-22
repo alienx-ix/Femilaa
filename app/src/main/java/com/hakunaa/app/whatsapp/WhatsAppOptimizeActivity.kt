@@ -2,6 +2,7 @@ package com.hakunaa.app.whatsapp
 
 import android.Manifest
 import android.app.Dialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -166,6 +167,17 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
     // v0.1.356: real codec of an as-is video result (the
     // result card used to claim H.264 for every video).
     private var resultCodecLabel: String = "H.264"
+    // v0.1.364 (M9): true ONLY when the result really is a
+    // WhatsApp-ready video (H.264 MP4-family, under 16 MB).
+    // The single-encode-bigger fallback hands back the
+    // ORIGINAL (HEVC/MKV/extra tracks…), which must never be
+    // labelled "sends as-is" / "ready for WhatsApp".
+    private var resultSendsAsIs: Boolean = false
+    // v0.1.364 (Low): one share launch at a time — a
+    // double-tap during async preparation opened two
+    // choosers. Cleared when the share actually launches
+    // (or fails), so returning and tapping again works.
+    private var shareInFlight: Boolean = false
 
     // Full-screen in-app video player.
     private var fullScreenRoot: FrameLayout? = null
@@ -415,6 +427,8 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         outState.putLong("result_before", resultBefore)
         outState.putString("result_ext", resultExt)
         outState.putString("result_note", resultNote)
+        outState.putString("result_codec", resultCodecLabel)
+        outState.putBoolean("result_sends_as_is", resultSendsAsIs)
         savedUri?.let { outState.putString("saved_uri", it.toString()) }
         outState.putString("saved_mime", savedMime)
         // 2026-12-06 (L-2): fullscreen player/viewer state — which
@@ -482,6 +496,11 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             val before = state.getLong("result_before", result.length())
             val ext = state.getString("result_ext") ?: ""
             val note = state.getString("result_note") ?: ""
+            // v0.1.364 (M9): restore the honest labels too —
+            // a recreated fallback result defaulted back to
+            // claiming H.264 / sends-as-is.
+            resultCodecLabel = state.getString("result_codec") ?: "H.264"
+            resultSendsAsIs = state.getBoolean("result_sends_as_is", false)
             showResult(result, resultKindRestored, before, note, ext)
             // Re-apply the saved state showResult() resets.
             state.getString("saved_uri")?.let { uriStr ->
@@ -532,8 +551,16 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             visibility = View.VISIBLE
         }
         setSaveButton("Saved ✓", false)
-        setStatus("Saved — ready for WhatsApp.")
+        setStatus(savedStatusText(kind))
     }
+
+    /** v0.1.364 (M9): "ready for WhatsApp" only when true. */
+    private fun savedStatusText(kind: Kind): String =
+        if (kind == Kind.VIDEO && !resultSendsAsIs) {
+            "Saved — send it as a document on WhatsApp."
+        } else {
+            "Saved — ready for WhatsApp."
+        }
 
     /** Look for a row the (dead) save thread already wrote for this
      *  result: same display name in the kind's Femilaa folder.
@@ -1066,8 +1093,11 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         findViewById<View>(R.id.cardProcessingInfo).visibility = View.GONE
         setStatus("Reading file…")
         Thread {
+            var pickStorageFull = false
             val file = try {
-                FileUtils.copyUriToCache(this, uri, "wa_pick_${System.currentTimeMillis()}.$ext")
+                FileUtils.copyUriToCache(this, uri, "wa_pick_${System.currentTimeMillis()}.$ext") {
+                    pickStorageFull = true
+                }
             } catch (_: Throwable) {
                 null
             }
@@ -1102,7 +1132,15 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                     // null is caught by this same check (file == null).
                     file?.let { try { it.delete() } catch (_: Throwable) { } }
                     hideProgress()
-                    toast("Couldn't read that file")
+                    // v0.1.364 (M12): storage-full copy failure
+                    // is not an unreadable file.
+                    toast(
+                        if (pickStorageFull) {
+                            "Not enough storage — free some space and try again"
+                        } else {
+                            "Couldn't read that file"
+                        }
+                    )
                     showPickScreen()
                     return@runOnUiThread
                 }
@@ -1140,6 +1178,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                 resultFile = null
                 resultKind = null
                 resultNote = ""
+                resultSendsAsIs = false
                 savedUri = null
                 savedMime = ""
                 saving = false
@@ -1472,6 +1511,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                     if (!isCurrentRun(gen) || !isAlive()) return@runOnUiThread
                     if (waReady) {
                         resultCodecLabel = "H.264"
+                        resultSendsAsIs = true
                         finishWithOriginal(
                             file, Kind.VIDEO,
                             "Already under 16 MB — ready for WhatsApp as-is."
@@ -1521,6 +1561,14 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         var audioCount = 0
         var subtitleCount = 0
         var isHdr = false
+        // v0.1.364 (M9): source codec facts, so the
+        // encode-bigger fallback can label the ORIGINAL
+        // honestly instead of claiming H.264 / ready.
+        var videoCodec = ""
+        var audioCodec = ""
+        var videoCount = 0
+        var extraCount = 0
+        var pixFmt = ""
         try {
             val info = FFprobeKit.getMediaInformation(file.absolutePath)
             durationSec = info.mediaInformation?.duration?.toDoubleOrNull() ?: 0.0
@@ -1533,6 +1581,24 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             }
             subtitleCount = streams.count {
                 it.type?.equals("subtitle", ignoreCase = true) == true
+            }
+            for (stream in streams) {
+                when ((stream.type ?: "").lowercase()) {
+                    "video" -> {
+                        videoCount++
+                        if (videoCodec.isEmpty()) {
+                            videoCodec = (stream.codec ?: "").lowercase()
+                            try {
+                                pixFmt = (stream.getStringProperty("pix_fmt")
+                                    ?: "").lowercase()
+                            } catch (_: Throwable) { }
+                        }
+                    }
+                    "audio" -> if (audioCodec.isEmpty()) {
+                        audioCodec = (stream.codec ?: "").lowercase()
+                    }
+                    else -> extraCount++
+                }
             }
             for (stream in streams) {
                 if (stream.type?.equals("video", ignoreCase = true) == true) {
@@ -1669,6 +1735,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                                 note = (note + " Extra audio/subtitle tracks not kept.").trim()
                             }
                             resultCodecLabel = "H.264"
+                            resultSendsAsIs = size <= VIDEO_TARGET_BYTES
                             showResult(out, Kind.VIDEO, inputSize, note, "mp4")
                             clearEncodeOutTracking()
                         }
@@ -1685,14 +1752,41 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                         ok -> {
                             // Never bigger than the input: hand the
                             // original back, honestly labelled.
+                            // v0.1.364 (M9): the original may be
+                            // HEVC/MKV/extra-track — it is NOT
+                            // H.264 and does NOT send as-is just
+                            // because the encode came out bigger.
+                            // Single encode unchanged; only the
+                            // label/message tell the truth now.
                             try { out.delete() } catch (_: Throwable) { }
                             unmarkEncodeOut()
+                            val originalWaReady = videoCodec == "h264" &&
+                                videoCount == 1 && audioCount <= 1 &&
+                                extraCount == 0 && !isHdr &&
+                                (pixFmt.isEmpty() || pixFmt == "yuv420p" ||
+                                    pixFmt == "yuvj420p") &&
+                                (audioCodec.isEmpty() || audioCodec == "aac") &&
+                                pickedExt.lowercase() in
+                                    setOf("mp4", "m4v", "mov")
+                            resultCodecLabel = when (videoCodec) {
+                                "h264" -> "H.264"
+                                "hevc" -> "HEVC"
+                                "av1" -> "AV1"
+                                "" -> "Original format"
+                                else -> videoCodec.uppercase()
+                            }
+                            resultSendsAsIs = originalWaReady &&
+                                inputSize <= VIDEO_TARGET_BYTES
                             finishWithOriginal(
                                 file, Kind.VIDEO,
-                                if (inputSize > VIDEO_TARGET_BYTES)
-                                    "Couldn't get under 16 MB in one attempt — original ready as-is, send as a document."
-                                else
-                                    "Already as small as it gets — ready as-is."
+                                when {
+                                    resultSendsAsIs ->
+                                        "Already as small as it gets — ready as-is."
+                                    inputSize > VIDEO_TARGET_BYTES ->
+                                        "Couldn't get under 16 MB in one attempt — original kept, send as a document."
+                                    else ->
+                                        "Couldn't make a smaller WhatsApp-ready copy in one attempt — original kept. It may not send as a WhatsApp video; send as a document."
+                                }
                             )
                         }
                         else -> {
@@ -1965,7 +2059,14 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             findViewById<View>(R.id.tvPreviewBadge).visibility = View.GONE
         }
         val targetText = when (kind) {
-            Kind.VIDEO -> if (after <= VIDEO_TARGET_BYTES) "Under 16 MB" else "Still over 16 MB — WhatsApp will re-compress it."
+            // v0.1.364 (M9): under 16 MB is not "ready" when
+            // the format itself is not WhatsApp-ready.
+            Kind.VIDEO -> when {
+                after > VIDEO_TARGET_BYTES ->
+                    "Still over 16 MB — send as a document."
+                resultSendsAsIs -> "Under 16 MB"
+                else -> "Under 16 MB, but not a WhatsApp-ready format."
+            }
             Kind.IMAGE -> if (after <= IMAGE_TARGET_BYTES) "Under 200 KB" else "Still over 200 KB — smallest possible."
             Kind.PDF -> if (after <= PDF_TARGET_BYTES) "Under 16 MB" else "Still over 16 MB — WhatsApp will send it as a document."
         }
@@ -1978,7 +2079,11 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             Kind.PDF -> "PDF · Document"
         }
         findViewById<TextView>(R.id.tvResultQuality).text = when (kind) {
-            Kind.VIDEO -> "Full — sends as-is"
+            Kind.VIDEO -> when {
+                resultSendsAsIs -> "Full — sends as-is"
+                after > VIDEO_TARGET_BYTES -> "Send as a document"
+                else -> "May not send as a WhatsApp video"
+            }
             Kind.IMAGE -> "Sharp & fast"
             Kind.PDF -> "Full quality"
         }
@@ -2143,7 +2248,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                     visibility = View.VISIBLE
                 }
                 setSaveButton("Saved ✓", false)
-                setStatus("Saved — ready for WhatsApp.")
+                setStatus(savedStatusText(kind))
             }
         }.start()
     }
@@ -2170,15 +2275,23 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
                 // v0.1.363: background share preparation.
                 SharedFiles.uriForAsync(this, out) { uri ->
                     if (!isAlive()) return@uriForAsync
+                    // v0.1.364 (Low): preparation failure (e.g.
+                    // legacy-storage copy) is NOT "no app" —
+                    // only a real ActivityNotFound says that.
+                    if (uri == null) {
+                        toast("Couldn't open this file")
+                        return@uriForAsync
+                    }
                     try {
-                        if (uri == null) throw IllegalStateException()
                         val intent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "application/pdf")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         startActivity(intent)
-                    } catch (_: Throwable) {
+                    } catch (_: ActivityNotFoundException) {
                         toast("No app can open PDF files")
+                    } catch (_: Throwable) {
+                        toast("Couldn't open this file")
                     }
                 }
             }
@@ -2312,23 +2425,36 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
     /** Share to WhatsApp directly — works WITHOUT saving first. */
     private fun shareToWhatsApp() {
         if (optimizing) return
+        // v0.1.364 (Low): single-chooser guard — a double-tap
+        // while preparation runs (or the chooser is opening)
+        // must not launch a second share.
+        if (shareInFlight) return
         val out = resultFile ?: return
         val kind = resultKind ?: return
+        shareInFlight = true
         if (savedUri != null) {
             launchWhatsAppShare(savedUri!!, savedMime)
         } else {
             // v0.1.363: background share preparation — a large
             // result copy can no longer freeze this screen.
             val mime = mimeForExt(resultExt, kind)
-            SharedFiles.uriForAsync(this, out) { uri ->
+            val accepted = SharedFiles.uriForAsync(this, out) { uri ->
+                shareInFlight = false
                 if (!isAlive()) return@uriForAsync
                 if (uri == null) toast("Couldn't share this file")
                 else launchWhatsAppShare(uri, mime)
             }
+            // Dropped as a duplicate preparation: the first
+            // request's callback owns the launch.
+            if (!accepted) shareInFlight = false
         }
     }
 
     private fun launchWhatsAppShare(uri: Uri, mime: String) {
+        // Guard held across the actual launch; released in
+        // finally so a later tap (after returning) works.
+        shareInFlight = true
+        try {
         val share = Intent(Intent.ACTION_SEND).apply {
             type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -2346,9 +2472,14 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
             }
             try {
                 startActivity(Intent.createChooser(fallback, "Share via"))
+            } catch (_: ActivityNotFoundException) {
+                toast("No app can share this file")
             } catch (_: Throwable) {
                 toast("Couldn't share this file")
             }
+        }
+        } finally {
+            shareInFlight = false
         }
     }
 

@@ -121,6 +121,29 @@ class PrivacyAboutActivity : AppCompatActivity() {
             )
         ),
         LicenseEntry(
+            name = "BouncyCastle",
+            meta = "MIT-style licence · PDF encryption",
+            initial = "B",
+            badgeColor = Color.parseColor("#2E7D32"),
+            summary = "BouncyCastle (bcprov, bcpkix and bcutil) " +
+                "provides the cryptography PDFBox uses for " +
+                "locked PDFs. It is licensed under the Bouncy " +
+                "Castle Licence, an MIT-style permissive licence: " +
+                "permission is granted, free of charge, to use, " +
+                "copy, modify, merge, publish, distribute, " +
+                "sublicense and sell copies of the software, " +
+                "provided the copyright notice and permission " +
+                "notice are included in all copies or " +
+                "substantial portions of it; the software is " +
+                "provided \"AS IS\", without warranty of any " +
+                "kind. The full licence text is at the link below.",
+            links = listOf(
+                "BouncyCastle project" to "https://www.bouncycastle.org/",
+                "Bouncy Castle licence" to
+                    "https://www.bouncycastle.org/licence.html"
+            )
+        ),
+        LicenseEntry(
             name = "CameraX",
             meta = "Apache 2.0 · Scanner",
             initial = "C",

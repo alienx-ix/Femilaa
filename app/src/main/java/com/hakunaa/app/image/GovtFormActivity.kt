@@ -628,14 +628,36 @@ class GovtFormActivity : AppCompatActivity() {
         refresh()
     }
 
-    /** Switch KB/MB converting min/max live (1 MB = 1024 KB). */
+    /** Switch KB/MB converting min/max live (1 MB = 1024 KB).
+     *  v0.1.364 (Low): directional rounding — the MAX only
+     *  ever rounds DOWN and the MIN only ever rounds UP, so
+     *  a unit switch can never push the cap above (or the
+     *  floor below) the portal limit the user typed. */
     private fun switchSizeUnit(toMb: Boolean) {
         if (toMb == sizeInMb) return
-        fun conv(input: EditText): String {
+        fun conv(input: EditText, isMax: Boolean): String {
             val v = input.text.toString().toDoubleOrNull() ?: return ""
-            return if (toMb) trimNum(v / 1024.0, 3) else trimNum(v * 1024.0, 0)
+            return if (toMb) {
+                val mb = v / 1024.0
+                val scaled = mb * 1000.0
+                val rounded = if (isMax) {
+                    Math.floor(scaled + 1e-9) / 1000.0
+                } else {
+                    Math.ceil(scaled - 1e-9) / 1000.0
+                }
+                trimNum(rounded, 3)
+            } else {
+                val kb = v * 1024.0
+                val rounded = if (isMax) {
+                    Math.floor(kb + 1e-9)
+                } else {
+                    Math.ceil(kb - 1e-9)
+                }
+                trimNum(rounded, 0)
+            }
         }
-        val min = conv(minKbInput); val max = conv(maxKbInput)
+        val min = conv(minKbInput, isMax = false)
+        val max = conv(maxKbInput, isMax = true)
         sizeInMb = toMb
         minKbInput.setText(min); maxKbInput.setText(max)
         refresh()
@@ -644,11 +666,21 @@ class GovtFormActivity : AppCompatActivity() {
     private fun trimNum(v: Double, decimals: Int): String =
         String.format("%.${decimals}f", v).trimEnd('0').trimEnd('.')
 
+    /** v0.1.364 (Low): decimal KB limits round TOWARD the
+     *  portal-safe side. Max 50.5 KB floors to a 50 KB cap
+     *  (Math.round made it 51 KB — a file the portal would
+     *  reject for exceeding 50.5). Min ceils for the same
+     *  reason in reverse. The tiny epsilon only absorbs
+     *  binary floating-point dust on exact values. */
     private fun minKb(): Int? = minKbInput.text.toString().toDoubleOrNull()
-        ?.let { Math.round(if (sizeInMb) it * 1024 else it).toInt() }
+        ?.let {
+            Math.ceil((if (sizeInMb) it * 1024 else it) - 1e-9).toInt()
+        }
 
     private fun maxKb(): Int? = maxKbInput.text.toString().toDoubleOrNull()
-        ?.let { Math.round(if (sizeInMb) it * 1024 else it).toInt() }
+        ?.let {
+            Math.floor((if (sizeInMb) it * 1024 else it) + 1e-9).toInt()
+        }
 
     private fun refresh() {
         styleSegment(photoTab, mode == GovtFormEngine.Mode.PHOTO)

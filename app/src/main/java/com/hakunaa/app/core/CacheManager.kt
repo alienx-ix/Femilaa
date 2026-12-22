@@ -73,6 +73,28 @@ object CacheManager {
     fun getDurationMs(context: Context): Long =
         getDurationMinutes(context) * 60L * 1000L
 
+    /** v0.1.364 (M12): storage precheck for an encode whose
+     *  input is [inputBytes]. Quick / Multi / Rotate go through
+     *  VideoCompressor, which had NO early check — a nearly-full
+     *  phone encoded for minutes, then failed (or produced a
+     *  0-byte output). Need = max(20 MB, min(input/2, 256 MB)),
+     *  the same headroom rule runWithProbe already uses, so a
+     *  job that could plausibly fit is never blocked. A probe
+     *  failure does not block the job; free == 0 (full disk)
+     *  fails, matching v0.1.358. */
+    fun hasSpaceFor(context: Context, inputBytes: Long): Boolean {
+        return try {
+            val free = context.cacheDir.usableSpace
+            val need = maxOf(
+                20L * 1024 * 1024,
+                minOf(inputBytes.coerceAtLeast(0L) / 2, 256L * 1024 * 1024)
+            )
+            free >= need
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
     data class CacheFile(
         val file: File,
         val displayName: String,

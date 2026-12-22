@@ -170,7 +170,9 @@ class EnhanceActivity : AppCompatActivity() {
      *  its normalized rect [left, top, right, bottom] on the
      *  page. */
     private data class PlacedOverlay(
-        val bitmap: Bitmap,
+        // var: a page rotate turns the overlay bitmap with
+        // the page (v0.1.364 M7 consistency).
+        var bitmap: Bitmap,
         var rectNorm: FloatArray,
         // Locked (v0.1.96): true once the user taps Done for
         // this overlay — it is FIXED and no longer drags.
@@ -357,6 +359,9 @@ class EnhanceActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_enhance)
+        // v0.1.364 (M6): restore persisted overlays with
+        // the draft after process death.
+        OverlayStore.attach(filesDir)
 
         // Status bar (v0.1.97): keep it visible, no overlap.
         StatusBar.setup(this, false)
@@ -1344,6 +1349,7 @@ class EnhanceActivity : AppCompatActivity() {
                             txt.rectNorm = DrawView.rotateRectCCW(txt.rectNorm)
                         }
                         rotateStoredStrokesCCW(path, rot.width, rot.height)
+                        rotateOverlayBitmapsCCW(path)
                         writeOverlaysToStore(path)
                         prev.recycle()
                         if (disp != rot) disp.recycle()
@@ -1371,6 +1377,7 @@ class EnhanceActivity : AppCompatActivity() {
                     pageTexts[path]?.forEach { txt ->
                         txt.rectNorm = DrawView.rotateRectCCW(txt.rectNorm)
                     }
+                    rotateOverlayBitmapsCCW(path)
                     // Persist the rotated overlays now
                     // (v0.1.88), so they stay aligned with
                     // the rotated file even if the user
@@ -1389,6 +1396,33 @@ class EnhanceActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    /** v0.1.364 (M7): rotate [path]'s signature/text
+     *  BITMAPS 90° counter-clockwise with the page. Only
+     *  their rects used to turn, so a signature was drawn
+     *  stretched sideways into the swapped rect. A bitmap
+     *  that cannot rotate keeps its old form. */
+    private fun rotateOverlayBitmapsCCW(path: String) {
+        val overlays = (pageSignatures[path] ?: emptyList()) +
+            (pageTexts[path] ?: emptyList())
+        for (overlay in overlays) {
+            try {
+                val matrix = android.graphics.Matrix()
+                matrix.postRotate(-90f)
+                val rotated = Bitmap.createBitmap(
+                    overlay.bitmap, 0, 0,
+                    overlay.bitmap.width, overlay.bitmap.height,
+                    matrix, true
+                )
+                val old = overlay.bitmap
+                overlay.bitmap = rotated
+                if (old !== rotated) {
+                    try { old.recycle() } catch (_: Throwable) { }
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     /** S-M9: rotate the STORED strokes of [path] 90 degrees
@@ -2250,14 +2284,15 @@ class EnhanceActivity : AppCompatActivity() {
 
     // ---------- Overlay persistence (v0.1.84) ----------
 
-    /** Save an overlay bitmap (signature / text) as a PNG in
-     *  the cache dir, so it survives across Enhance sessions.
+    /** Save an overlay bitmap (signature / text) as a PNG
+     *  under filesDir (v0.1.364 M6 — the cache dir's expiry
+     *  deleted overlay PNGs while a draft still referenced
+     *  them, so process-death restore lost sign/text), so it
+     *  survives across Enhance sessions and process death.
      *  Returns the file path, or null on failure. */
     private fun saveOverlayBitmap(bitmap: Bitmap, prefix: String): String? {
         return try {
-            val file = File(
-                cacheDir, "overlay_${prefix}_${System.currentTimeMillis()}.png"
-            )
+            val file = OverlayStore.overlayFile(filesDir, prefix)
             // S-M14: check the compress result — a failed
             // write used to return the path of an empty file,
             // which the store then treated as a real overlay.
@@ -2590,6 +2625,21 @@ class EnhanceActivity : AppCompatActivity() {
         }
         saveThread = thread
         thread.start()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // v0.1.364 (M6): persist the in-progress overlays
+        // with the draft when backgrounded, so process death
+        // after this point restores sign/text/draw too — not
+        // only at Done / swipe / save. Skipped mid-load for
+        // the same reason as finishIfNotSaving.
+        try {
+            if (!loadInFlight && imagePath != null) {
+                storeCurrentOverlays()
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onDestroy() {

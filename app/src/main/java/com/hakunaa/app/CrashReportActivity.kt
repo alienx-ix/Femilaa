@@ -21,12 +21,10 @@ class CrashReportActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // v0.1.358 (L6): shown — clear the pending marker so
-        // next launch does not show it again.
-        try {
-            java.io.File(filesDir, "crash/pending.txt").delete()
-        } catch (_: Throwable) {
-        }
+        // v0.1.364: the pending marker is cleared at the END of
+        // onCreate, once this screen is actually up — clearing
+        // it first lost the report if building the screen (or
+        // the process) failed before anything was shown.
         val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "No details captured."
         val text = TextView(this).apply {
             text = "Femilaa crashed. Please screenshot this screen and send it.\n\n" +
@@ -44,5 +42,11 @@ class CrashReportActivity : Activity() {
         setContentView(scroll)
         // Status bar (v0.1.97): keep it visible, no overlap.
         StatusBar.setup(this, true)
+        // v0.1.358 (L6): shown — clear the pending marker so
+        // next launch does not show it again.
+        try {
+            java.io.File(filesDir, "crash/pending.txt").delete()
+        } catch (_: Throwable) {
+        }
     }
 }

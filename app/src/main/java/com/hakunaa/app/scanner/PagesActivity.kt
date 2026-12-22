@@ -47,6 +47,11 @@ class PagesActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_PAGE_PATHS = "page_paths"
+        // v0.1.364 (M7): raw file behind each page (parallel
+        // to EXTRA_PAGE_PATHS) — Enhance filters from the raw
+        // and overlays are keyed by it, so a Pages rotate
+        // must turn raw + overlay with the page.
+        const val EXTRA_RAW_PATHS = "raw_paths"
         const val EXTRA_DOC_NAME = "doc_name"
         // True when this batch comes from the main scanner in
         // Batch mode: its filters are picked at the end, on
@@ -57,6 +62,9 @@ class PagesActivity : AppCompatActivity() {
     }
 
     private val pages = mutableListOf<File>()
+    /** Raw path per page, parallel to [pages] (M7). Kept in
+     *  sync on reorder / delete / enhance-replace. */
+    private val rawPaths = mutableListOf<String>()
     private var docName: String? = null
     private lateinit var adapter: PagesAdapter
     private var batchEnhance = false
@@ -205,6 +213,9 @@ class PagesActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_pages)
+        // v0.1.364 (M6): restore persisted overlays with
+        // the draft after process death.
+        OverlayStore.attach(filesDir)
 
         // Status bar (v0.1.97): keep it visible, no overlap.
         StatusBar.setup(this, true)
@@ -231,6 +242,8 @@ class PagesActivity : AppCompatActivity() {
         // from the intent extras and undoing the user's work.
         val paths = savedInstanceState?.getStringArrayList("page_paths")
             ?: intent.getStringArrayListExtra(EXTRA_PAGE_PATHS)
+        val raws = savedInstanceState?.getStringArrayList("raw_paths")
+            ?: intent.getStringArrayListExtra(EXTRA_RAW_PATHS)
         docName = savedInstanceState?.getString("doc_name")
             ?: intent.getStringExtra(EXTRA_DOC_NAME)
         batchEnhance = savedInstanceState?.getBoolean("batch_enhance")
@@ -241,9 +254,12 @@ class PagesActivity : AppCompatActivity() {
             finish()
             return
         }
-        for (path in paths) {
+        for ((i, path) in paths.withIndex()) {
             val file = File(path)
-            if (file.exists()) pages.add(file)
+            if (file.exists()) {
+                pages.add(file)
+                rawPaths.add(raws?.getOrNull(i) ?: path)
+            }
         }
 
         adapter = PagesAdapter(
@@ -271,6 +287,9 @@ class PagesActivity : AppCompatActivity() {
                 val to = target.adapterPosition
                 if (from !in pages.indices || to !in pages.indices) return false
                 Collections.swap(pages, from, to)
+                if (from in rawPaths.indices && to in rawPaths.indices) {
+                    Collections.swap(rawPaths, from, to)
+                }
                 adapter.notifyItemMoved(from, to)
                 return true
             }
@@ -385,10 +404,17 @@ class PagesActivity : AppCompatActivity() {
             // L-S7: clear this page's overlays here —
             // relying on the caller leaves stale overlays
             // behind if Pages is killed by the system.
-            OverlayStore.remove(pages[index].absolutePath)
+            // v0.1.364 (M7): overlays are keyed by the RAW
+            // path, not the (possibly enhanced) page path.
+            val raw = rawPaths.getOrNull(index)
+            if (raw != null) OverlayStore.remove(raw)
+            if (raw != pages[index].absolutePath) {
+                OverlayStore.remove(pages[index].absolutePath)
+            }
             pages[index].delete()
         } catch (_: Throwable) { }
         pages.removeAt(index)
+        if (index in rawPaths.indices) rawPaths.removeAt(index)
         persistPageOrder()
         if (pages.isEmpty()) {
             Toast.makeText(this, "No pages left", Toast.LENGTH_SHORT).show()
@@ -399,6 +425,102 @@ class PagesActivity : AppCompatActivity() {
         } else {
             adapter.notifyItemRemoved(index)
             updateTitle()
+        }
+    }
+
+    /** Rotate [source] 90° clockwise into a temp JPEG beside
+     *  it; returns temp + old dims, or null. The original is
+     *  never touched here (S-H7). */
+    private fun rotatedTemp(source: File): Triple<File, Int, Int>? {
+        val bmp = BitmapFactory.decodeFile(source.absolutePath)
+            ?: return null
+        return try {
+            val matrix = Matrix()
+            matrix.postRotate(90f)
+            val rotated = Bitmap.createBitmap(
+                bmp, 0, 0, bmp.width, bmp.height, matrix, true
+            )
+            val tmp = File(
+                source.parentFile,
+                ".rotate_${System.nanoTime()}.jpg"
+            )
+            var compressed = false
+            try {
+                tmp.outputStream().use { stream ->
+                    compressed = rotated.compress(
+                        Bitmap.CompressFormat.JPEG, 95, stream
+                    )
+                }
+            } catch (_: Throwable) {
+                compressed = false
+            }
+            val oldW = bmp.width
+            val oldH = bmp.height
+            rotated.recycle()
+            if (compressed && tmp.exists() && tmp.length() > 0) {
+                Triple(tmp, oldW, oldH)
+            } else {
+                try { tmp.delete() } catch (_: Throwable) { }
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { bmp.recycle() } catch (_: Throwable) { }
+        }
+    }
+
+    /** Rename [tmp] over [target] with the S-H7 retries —
+     *  never a direct write into the original. */
+    private fun renameWithRetry(tmp: File, target: File): Boolean {
+        if (tmp.renameTo(target)) return true
+        if (tmp.renameTo(target)) return true
+        val tmp2 = File(
+            target.parentFile, ".rotate2_${System.nanoTime()}.jpg"
+        )
+        return try {
+            tmp.copyTo(tmp2, overwrite = true)
+            val wrote = tmp2.renameTo(target)
+            if (!wrote) try { tmp2.delete() } catch (_: Throwable) { }
+            wrote
+        } catch (_: Throwable) {
+            try { tmp2.delete() } catch (_: Throwable) { }
+            false
+        }
+    }
+
+    /** Rotate an overlay PNG 90° clockwise into a fresh
+     *  durable overlay file; null on failure. */
+    private fun rotatedOverlayFile(path: String, prefix: String): String? {
+        val bmp = BitmapFactory.decodeFile(path) ?: return null
+        return try {
+            val matrix = Matrix()
+            matrix.postRotate(90f)
+            val rotated = Bitmap.createBitmap(
+                bmp, 0, 0, bmp.width, bmp.height, matrix, true
+            )
+            val out = OverlayStore.overlayFile(filesDir, prefix)
+            var wrote = false
+            try {
+                out.outputStream().use { stream ->
+                    wrote = rotated.compress(
+                        Bitmap.CompressFormat.PNG, 100, stream
+                    )
+                }
+            } catch (_: Throwable) {
+                wrote = false
+            }
+            rotated.recycle()
+            if (wrote && out.exists() && out.length() > 0) {
+                out.absolutePath
+            } else {
+                try { out.delete() } catch (_: Throwable) { }
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { bmp.recycle() } catch (_: Throwable) { }
         }
     }
 
@@ -414,7 +536,19 @@ class PagesActivity : AppCompatActivity() {
      *  so a compress failure mid-write corrupts / loses the
      *  page. Instead the rename is retried, then tried via a
      *  second temp file; if every rename fails the original
-     *  is left untouched and the rotate reports failure. */
+     *  is left untouched and the rotate reports failure.
+     *
+     *  v0.1.364 (M7): the page file alone used to rotate.
+     *  When the page was an enhanced file, its RAW file (what
+     *  re-Enhance filters from) stayed unrotated, so the
+     *  rotation was lost on re-Enhance; and the overlay
+     *  (keyed by the raw path) kept unrotated coordinates,
+     *  so sign/text/draw landed misaligned. Now page + raw
+     *  (when different) + overlay strokes/rects/bitmaps all
+     *  rotate 90° clockwise together: every temp is prepared
+     *  first, then renamed; a failed page rename rolls the
+     *  raw back, and the overlay store is only updated once
+     *  the files have turned. */
     private fun rotatePage(index: Int) {
         if (rotateInProgress) {
             Toast.makeText(this, "Rotate already in progress", Toast.LENGTH_SHORT).show()
@@ -423,60 +557,131 @@ class PagesActivity : AppCompatActivity() {
         if (index !in pages.indices) return
         val file = pages[index]
         val targetPath = file.absolutePath
+        val rawPath = rawPaths.getOrNull(index) ?: targetPath
         rotateInProgress = true
         Thread {
             var ok = false
+            val temps = mutableListOf<File>()
+            val newOverlayFiles = mutableListOf<String>()
             try {
                 // Full-res decode is required here (unlike a
                 // preview path): the rotated file IS the page,
                 // so downsampling would permanently shrink it.
                 // An OOM is caught below → toast, original kept.
-                val bmp = BitmapFactory.decodeFile(targetPath)
-                if (bmp != null) {
-                    val matrix = Matrix()
-                    matrix.postRotate(90f)
-                    val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
-                    val tmp = File(file.parentFile, ".rotate_${System.currentTimeMillis()}.jpg")
-                    var wrote = false
-                    try {
-                        var compressed = false
-                        tmp.outputStream().use { stream ->
-                            compressed = rotated.compress(Bitmap.CompressFormat.JPEG, 95, stream)
+                val pageTemp = rotatedTemp(file)
+                if (pageTemp != null) {
+                    temps.add(pageTemp.first)
+                    val oldW = pageTemp.second
+                    val oldH = pageTemp.third
+                    val rawFile = File(rawPath)
+                    val rawTemp = if (rawPath != targetPath &&
+                        rawFile.exists()
+                    ) {
+                        rotatedTemp(rawFile)?.also { temps.add(it.first) }
+                    } else {
+                        null
+                    }
+                    val rawNeeded = rawPath != targetPath &&
+                        rawFile.exists()
+                    // Prepare the rotated overlay (if any).
+                    val overlay = OverlayStore.get(rawPath)
+                    var rotatedOverlay: OverlayStore.OverlayData? = null
+                    var overlayOk = true
+                    if (overlay != null) {
+                        val ratio = if (oldH > 0) {
+                            oldW.toFloat() / oldH
+                        } else 1f
+                        val strokes = overlay.strokes.map { stroke ->
+                            DrawView.Stroke(
+                                stroke.points.map {
+                                    android.graphics.PointF(1f - it.y, it.x)
+                                }.toMutableList(),
+                                stroke.color,
+                                stroke.widthNorm * ratio
+                            )
                         }
-                        if (compressed && tmp.exists() && tmp.length() > 0) {
-                            wrote = tmp.renameTo(file)
-                            if (!wrote) {
-                                // Retry once, then via a second
-                                // temp file in the same directory.
-                                wrote = tmp.renameTo(file)
-                                if (!wrote) {
-                                    val tmp2 = File(
-                                        file.parentFile,
-                                        ".rotate2_${System.currentTimeMillis()}.jpg"
+                        fun rotateRect(rect: FloatArray): FloatArray =
+                            floatArrayOf(
+                                1f - rect[3], rect[0],
+                                1f - rect[2], rect[1]
+                            )
+                        val sigFiles = mutableListOf<String>()
+                        for (path in overlay.signatureFiles) {
+                            val rotatedPath =
+                                rotatedOverlayFile(path, "sig")
+                            if (rotatedPath == null) {
+                                overlayOk = false
+                                break
+                            }
+                            sigFiles.add(rotatedPath)
+                            newOverlayFiles.add(rotatedPath)
+                        }
+                        val txtFiles = mutableListOf<String>()
+                        if (overlayOk) {
+                            for (path in overlay.textFiles) {
+                                val rotatedPath =
+                                    rotatedOverlayFile(path, "text")
+                                if (rotatedPath == null) {
+                                    overlayOk = false
+                                    break
+                                }
+                                txtFiles.add(rotatedPath)
+                                newOverlayFiles.add(rotatedPath)
+                            }
+                        }
+                        if (overlayOk) {
+                            rotatedOverlay = OverlayStore.OverlayData(
+                                strokes,
+                                sigFiles,
+                                overlay.signatureRects.map { rotateRect(it) },
+                                txtFiles,
+                                overlay.textRects.map { rotateRect(it) }
+                            )
+                        }
+                    }
+                    if (overlayOk && (!rawNeeded || rawTemp != null)) {
+                        var rawRenamed = false
+                        if (rawTemp != null) {
+                            rawRenamed = renameWithRetry(
+                                rawTemp.first, rawFile
+                            )
+                        }
+                        if (!rawNeeded || rawRenamed) {
+                            val pageRenamed = renameWithRetry(
+                                pageTemp.first, file
+                            )
+                            if (pageRenamed) {
+                                // Files turned — now the overlay.
+                                if (rotatedOverlay != null) {
+                                    OverlayStore.put(
+                                        rawPath, rotatedOverlay
                                     )
-                                    try {
-                                        tmp.copyTo(tmp2, overwrite = true)
-                                        wrote = tmp2.renameTo(file)
-                                        if (!wrote) tmp2.delete()
-                                    } catch (_: Throwable) {
-                                        try { tmp2.delete() } catch (_: Throwable) { }
-                                    }
+                                    newOverlayFiles.clear()
+                                }
+                                ok = true
+                            } else if (rawRenamed) {
+                                // Roll the raw back so raw and
+                                // page never disagree.
+                                val back = rotatedTempCCW(rawFile)
+                                if (back != null) {
+                                    renameWithRetry(back, rawFile)
+                                    try { back.delete() }
+                                    catch (_: Throwable) { }
                                 }
                             }
                         }
-                    } catch (_: Throwable) {
-                        wrote = false
-                    } finally {
-                        // The temp file is never left behind;
-                        // the ORIGINAL is never truncated.
-                        try { tmp.delete() } catch (_: Throwable) { }
                     }
-                    bmp.recycle()
-                    rotated.recycle()
-                    ok = wrote
                 }
             } catch (_: Throwable) {
                 ok = false
+            } finally {
+                for (tmp in temps) {
+                    try { tmp.delete() } catch (_: Throwable) { }
+                }
+                // Unused rotated overlay PNGs (failed rotate).
+                for (path in newOverlayFiles) {
+                    try { File(path).delete() } catch (_: Throwable) { }
+                }
             }
             runOnUiThread {
                 rotateInProgress = false
@@ -490,6 +695,45 @@ class PagesActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** Rotate [source] 90° counter-clockwise into a temp —
+     *  only the M7 rollback path. */
+    private fun rotatedTempCCW(source: File): File? {
+        val bmp = BitmapFactory.decodeFile(source.absolutePath)
+            ?: return null
+        return try {
+            val matrix = Matrix()
+            matrix.postRotate(-90f)
+            val rotated = Bitmap.createBitmap(
+                bmp, 0, 0, bmp.width, bmp.height, matrix, true
+            )
+            val tmp = File(
+                source.parentFile,
+                ".rotate_${System.nanoTime()}.jpg"
+            )
+            var compressed = false
+            try {
+                tmp.outputStream().use { stream ->
+                    compressed = rotated.compress(
+                        Bitmap.CompressFormat.JPEG, 95, stream
+                    )
+                }
+            } catch (_: Throwable) {
+                compressed = false
+            }
+            rotated.recycle()
+            if (compressed && tmp.exists() && tmp.length() > 0) {
+                tmp
+            } else {
+                try { tmp.delete() } catch (_: Throwable) { }
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { bmp.recycle() } catch (_: Throwable) { }
+        }
+    }
+
     /** M-S8: a rotation (or a background kill) used to undo a
      *  reorder, a delete, or a rotate — the list was rebuilt
      *  from the intent extras. */
@@ -498,6 +742,7 @@ class PagesActivity : AppCompatActivity() {
         outState.putStringArrayList(
             "page_paths", ArrayList(pages.map { it.absolutePath })
         )
+        outState.putStringArrayList("raw_paths", ArrayList(rawPaths))
         outState.putString("doc_name", docName)
         outState.putBoolean("batch_enhance", batchEnhance)
         outState.putBoolean("batch_enhanced", batchEnhanced)

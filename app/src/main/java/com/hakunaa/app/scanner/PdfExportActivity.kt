@@ -79,6 +79,16 @@ class PdfExportActivity : AppCompatActivity() {
         const val EXTRA_SIZE_BYTES = "size_bytes"
         /** Returned when the user confirms discarding the pages on the export screen. */
         const val RESULT_DISCARD = 1001
+
+        /** v0.1.364 (Low): token of the save thread still
+         *  running in THIS process. A recreated instance
+         *  waiting on that save must not time out into a
+         *  retry (a second MediaStore copy) while the old
+         *  thread is alive — it keeps waiting for the
+         *  receipt instead. Null after process death, where
+         *  the receipt / MediaStore row check is the guard. */
+        @Volatile
+        private var activeSaveToken: String? = null
     }
 
     enum class Tier(val note: String) {
@@ -124,6 +134,10 @@ class PdfExportActivity : AppCompatActivity() {
     private var saving = false
     private var savingTier: Tier? = null
     private var savingSize: Long = 0L
+    /** v0.1.364 (Low): this save's receipt token — a late
+     *  receipt from an earlier save can never be adopted as
+     *  a later save's outcome. */
+    private var savingToken: String? = null
     private val saveWaitHandler = Handler(Looper.getMainLooper())
     private var saveWaitRunnable: Runnable? = null
     private var saveWaitAttempts = 0
@@ -236,6 +250,7 @@ class PdfExportActivity : AppCompatActivity() {
                 try { Tier.valueOf(it) } catch (_: Throwable) { null }
             }
             savingSize = savedInstanceState.getLong("saving_size", 0L)
+            savingToken = savedInstanceState.getString("saving_token")
             saving = true
             finished = true
             waitForSaveOutcome()
@@ -277,6 +292,7 @@ class PdfExportActivity : AppCompatActivity() {
         outState.putBoolean("saving", saving)
         savingTier?.let { outState.putString("saving_tier", it.name) }
         outState.putLong("saving_size", savingSize)
+        savingToken?.let { outState.putString("saving_token", it) }
     }
 
     private fun buildVariants(pages: List<File>) {
@@ -499,10 +515,37 @@ class PdfExportActivity : AppCompatActivity() {
             buildVariants(exportPages)
             return
         }
+        // v0.1.364 (Low): a previous save that timed out may
+        // still land late — adopt its receipt/row instead of
+        // saving a second copy, and if its thread is still
+        // alive in this process, wait for it rather than
+        // starting another save beside it.
+        val prevToken = savingToken
+        if (prevToken != null) {
+            val late = readSaveReceipt()
+            if (late != null && late.fourth == prevToken) {
+                adoptSaved(late.first, late.second, late.third)
+                return
+            }
+            val lateRow = findSavedUri("$safeName.pdf", savingSize)
+            if (lateRow != null) {
+                adoptSaved(lateRow, "$safeName.pdf", savingSize)
+                return
+            }
+            if (activeSaveToken == prevToken) {
+                saving = true
+                finished = true
+                waitForSaveOutcome()
+                return
+            }
+        }
         finished = true
         saving = true
         savingTier = tier
         savingSize = chosen.length()
+        val token = java.util.UUID.randomUUID().toString()
+        savingToken = token
+        activeSaveToken = token
         // L-3: disable the Save button and show "Saving…"
         // on it while the save runs (the guard above used
         // to ignore taps silently, with no feedback).
@@ -523,7 +566,7 @@ class PdfExportActivity : AppCompatActivity() {
                     // here and the runOnUiThread post used to
                     // drop the save entirely (and a retry then
                     // made a second MediaStore copy).
-                    writeSaveReceipt(uri, outName, size)
+                    writeSaveReceipt(uri, outName, size, token)
                     // H-4: do NOT delete the temps here. The
                     // runOnUiThread callback below may never
                     // run (a recreation drops it), and a
@@ -536,6 +579,7 @@ class PdfExportActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         saving = false
+                        savingToken = null
                         clearSaveReceipt()
                         savedUri = uri
                         savedFileName = outName
@@ -548,6 +592,7 @@ class PdfExportActivity : AppCompatActivity() {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         finished = false
                         saving = false
+                        savingToken = null
                         // L-3: the button comes back on every
                         // failure path — a stuck-disabled Save
                         // button is worse than a double tap.
@@ -560,10 +605,17 @@ class PdfExportActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     finished = false
                     saving = false
+                    savingToken = null
                     // L-3: see above — re-enable on failure.
                     setSaveButtonIdle()
                     Toast.makeText(this, "Save failed — try again", Toast.LENGTH_SHORT).show()
                 }
+            } finally {
+                // v0.1.364 (Low): this save is no longer in
+                // flight (its receipt, if any, is already
+                // written) — a waiting instance may now
+                // conclude from the receipt/row alone.
+                if (activeSaveToken == token) activeSaveToken = null
             }
         }.start()
     }
@@ -577,26 +629,48 @@ class PdfExportActivity : AppCompatActivity() {
     private fun receiptPrefs() =
         getSharedPreferences("pdf_export_receipt", MODE_PRIVATE)
 
-    private fun writeSaveReceipt(uri: Uri, name: String, size: Long) {
+    private fun writeSaveReceipt(
+        uri: Uri, name: String, size: Long, token: String
+    ) {
         try {
             receiptPrefs().edit()
                 .putString("uri", uri.toString())
                 .putString("name", name)
                 .putLong("size", size)
+                .putString("token", token)
                 .commit()
         } catch (_: Throwable) {
         }
     }
 
-    private fun readSaveReceipt(): Triple<Uri, String, Long>? {
+    /** Receipt + the token of the save that wrote it. */
+    private data class SaveReceipt(
+        val first: Uri, val second: String,
+        val third: Long, val fourth: String?
+    )
+
+    private fun readSaveReceipt(): SaveReceipt? {
         return try {
             val prefs = receiptPrefs()
             val uriString = prefs.getString("uri", null) ?: return null
             val name = prefs.getString("name", null) ?: return null
-            Triple(Uri.parse(uriString), name, prefs.getLong("size", 0L))
+            SaveReceipt(
+                Uri.parse(uriString), name,
+                prefs.getLong("size", 0L),
+                prefs.getString("token", null)
+            )
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /** The receipt only when it belongs to the save this
+     *  instance is waiting on (a null [savingToken] is a
+     *  pre-token bundle — accept, as before). */
+    private fun matchingReceipt(): SaveReceipt? {
+        val receipt = readSaveReceipt() ?: return null
+        val token = savingToken ?: return receipt
+        return if (receipt.fourth == token) receipt else null
     }
 
     private fun clearSaveReceipt() {
@@ -662,7 +736,10 @@ class PdfExportActivity : AppCompatActivity() {
         val check = object : Runnable {
             override fun run() {
                 if (isFinishing || isDestroyed) return
-                val receipt = readSaveReceipt()
+                // v0.1.364 (Low): only THIS save's receipt —
+                // a late receipt from an earlier save is not
+                // this save's outcome.
+                val receipt = matchingReceipt()
                 if (receipt != null) {
                     adoptSaved(receipt.first, receipt.second, receipt.third)
                     return
@@ -678,11 +755,14 @@ class PdfExportActivity : AppCompatActivity() {
                     // the check above and this timeout — look
                     // once more before giving up, so a slow
                     // save is adopted instead of retried into
-                    // a second copy. Only then clear any stale
-                    // receipt, so it can never be adopted by a
-                    // later retry as if it belonged to it.
-                    clearSaveReceipt()
-                    val lateReceipt = readSaveReceipt()
+                    // a second copy.
+                    // v0.1.364 (Low): that final look now runs
+                    // BEFORE clearing the receipt (the old
+                    // order cleared first, so the late check
+                    // could never find anything), and only a
+                    // receipt belonging to this save is
+                    // cleared — never a newer save's.
+                    val lateReceipt = matchingReceipt()
                     if (lateReceipt != null) {
                         adoptSaved(lateReceipt.first, lateReceipt.second, lateReceipt.third)
                         return
@@ -691,6 +771,19 @@ class PdfExportActivity : AppCompatActivity() {
                     if (lateFound != null) {
                         adoptSaved(lateFound, "$safeName.pdf", savingSize)
                         return
+                    }
+                    // The old save thread is still alive in
+                    // this process: timing out into a retry
+                    // would make a second copy when it lands.
+                    // Keep waiting for its receipt instead.
+                    val token = savingToken
+                    if (token != null && activeSaveToken == token) {
+                        saveWaitAttempts = 0
+                        saveWaitHandler.postDelayed(this, 500)
+                        return
+                    }
+                    if (matchingReceipt() != null) {
+                        clearSaveReceipt()
                     }
                     saving = false
                     finished = false
@@ -714,7 +807,13 @@ class PdfExportActivity : AppCompatActivity() {
      *  recreation — show the confirmation popup for it, the
      *  same as the owning instance would have. */
     private fun adoptSaved(uri: Uri, name: String, size: Long) {
+        // v0.1.364 (Low): adopt exactly once — a duplicate
+        // late callback must not re-show / re-delete.
+        if (savedUri != null) return
+        saveWaitHandler.removeCallbacksAndMessages(null)
+        saveWaitRunnable = null
         saving = false
+        savingToken = null
         clearSaveReceipt()
         savedUri = uri
         savedFileName = name

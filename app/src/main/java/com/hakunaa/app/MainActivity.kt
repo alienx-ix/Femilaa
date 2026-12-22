@@ -117,6 +117,18 @@ class MainActivity : AppCompatActivity() {
 
     private val prefs get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    // v0.1.364: double-tap guard for Home tool cards / Scanner /
+    // Files — a fast second tap launched a duplicate screen on
+    // top of the first. One launch per 700ms; onResume resets
+    // it, so returning and tapping again works at once.
+    private var lastLaunchAtMs = 0L
+    private fun launchAllowed(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastLaunchAtMs < 700L) return false
+        lastLaunchAtMs = now
+        return true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ensureDefaultFavorites()
@@ -182,7 +194,9 @@ class MainActivity : AppCompatActivity() {
             onHome = { showTab(Tab.HOME) },
             onFavorites = { showTab(Tab.FAVORITES) },
             onScanner = {
-                startActivity(Intent(this, ScannerActivity::class.java))
+                if (launchAllowed()) {
+                    startActivity(Intent(this, ScannerActivity::class.java))
+                }
             },
             onFiles = { openFiles() },
             onProfile = { showTab(Tab.PROFILE) }
@@ -200,10 +214,21 @@ class MainActivity : AppCompatActivity() {
         // from background shows now, on this launch.
         val pendingCrash = try {
             val f = java.io.File(filesDir, "crash/pending.txt")
-            if (f.exists() && f.length() > 0L) {
-                val text = f.readText().take(4000)
+            // v0.1.364: a weeks-old marker is stale (same 7-day
+            // life as the crash logs) — drop it instead of
+            // surprising the user with an ancient crash. A fresh
+            // marker is NOT deleted here: CrashReportActivity
+            // deletes it once its screen is actually shown, so
+            // a failed launch keeps it for the next launch
+            // instead of losing the report.
+            if (f.exists() && f.length() > 0L &&
+                System.currentTimeMillis() - f.lastModified() >
+                7L * 24 * 60 * 60 * 1000
+            ) {
                 try { f.delete() } catch (_: Throwable) { }
-                text
+                null
+            } else if (f.exists() && f.length() > 0L) {
+                f.readText().take(4000)
             } else null
         } catch (_: Throwable) {
             null
@@ -252,6 +277,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        lastLaunchAtMs = 0L
         // Notification state can change in system Settings while away.
         notifValue?.text = if (notificationsOn()) "On" else "Off"
         // App Icon choice can change in the picker while away
@@ -531,6 +557,7 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------
 
     private fun openTool(tool: MainTool) {
+        if (!launchAllowed()) return
         // Quick-pick / Favorites / search tools: the tool id rides
         // along and the receiving activity shows that tool's
         // EXISTING intro popup first (icon + bullets + Back /
@@ -579,6 +606,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Files tab: separate activity, instant tab-switch (no slide). */
     private fun openFiles() {
+        if (!launchAllowed()) return
         val intent = Intent(this, FilesActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
         startActivity(intent, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
@@ -1130,8 +1158,28 @@ class MainActivity : AppCompatActivity() {
      * initialized flag then stops defaults ever re-seeding after
      * the user removes pins.
      */
+    // v0.1.364: corrupt-type prefs must not crash-loop startup —
+    // a value stored under the wrong type makes getBoolean /
+    // getString throw ClassCastException on every launch. The
+    // bad key is dropped and the default used instead.
+    private fun prefsBoolean(key: String, fallback: Boolean): Boolean =
+        try {
+            prefs.getBoolean(key, fallback)
+        } catch (_: ClassCastException) {
+            try { prefs.edit().remove(key).apply() } catch (_: Throwable) { }
+            fallback
+        }
+
+    private fun prefsString(key: String, fallback: String): String =
+        try {
+            prefs.getString(key, fallback) ?: fallback
+        } catch (_: ClassCastException) {
+            try { prefs.edit().remove(key).apply() } catch (_: Throwable) { }
+            fallback
+        }
+
     private fun ensureDefaultFavorites() {
-        if (prefs.getBoolean(KEY_FAVORITES_INIT, false)) return
+        if (prefsBoolean(KEY_FAVORITES_INIT, false)) return
         if (prefs.contains(KEY_FAVORITES)) {
             prefs.edit().putBoolean(KEY_FAVORITES_INIT, true).apply()
             return
@@ -1145,7 +1193,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun favoriteIds(): MutableList<String> {
-        val raw = prefs.getString(KEY_FAVORITES, "") ?: ""
+        val raw = prefsString(KEY_FAVORITES, "")
         // Compress was replaced by Govt Form Resize (2026-12-15):
         // an old pin moves to the new tool, never duplicates.
         val ids = raw.split(",").filter { it.isNotBlank() }

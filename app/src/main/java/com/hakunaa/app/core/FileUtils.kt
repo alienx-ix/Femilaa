@@ -15,9 +15,27 @@ object FileUtils {
      *  was silently loaded as if it were the picked one. The
      *  destination is deleted first, so no stale file survives
      *  a failed copy. Every caller must null-check. */
-    fun copyUriToCache(context: Context, uri: Uri, name: String): File? {
+    fun copyUriToCache(
+        context: Context, uri: Uri, name: String,
+        onStorageFull: (() -> Unit)? = null
+    ): File? {
         val out = File(context.cacheDir, name)
         try { out.delete() } catch (_: Throwable) { }
+        // v0.1.364 (M12): early honest fail — when the provider
+        // reports a size that cannot fit in the free cache space,
+        // do not start a copy that is certain to die part-way
+        // (cloud picks could copy for minutes, then surface as a
+        // misleading "could not read"). Unknown size (cloud
+        // providers often omit SIZE) still copies; an ENOSPC
+        // during that copy is reported via onStorageFull below.
+        try {
+            val knownSize = fileSize(context.contentResolver, uri)
+            if (knownSize > 0 && knownSize > context.cacheDir.usableSpace) {
+                try { onStorageFull?.invoke() } catch (_: Throwable) { }
+                return null
+            }
+        } catch (_: Throwable) {
+        }
         val stream = try {
             context.contentResolver.openInputStream(uri)
         } catch (_: Throwable) {
@@ -32,8 +50,17 @@ object FileUtils {
                 try { out.delete() } catch (_: Throwable) { }
                 null
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
             try { out.delete() } catch (_: Throwable) { }
+            // v0.1.364 (M12): a disk-full copy failure is a
+            // storage problem, not an unreadable file — tell the
+            // caller so its message can say so honestly.
+            val msg = (t.message ?: "") + " " + (t.cause?.message ?: "")
+            if (msg.contains("No space", ignoreCase = true) ||
+                msg.contains("ENOSPC", ignoreCase = true)
+            ) {
+                try { onStorageFull?.invoke() } catch (_: Throwable) { }
+            }
             null
         }
     }
@@ -52,7 +79,16 @@ object FileUtils {
         resolver.query(uri, null, null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
                 val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (index >= 0) return cursor.getLong(index)
+                // v0.1.364 (M8): cloud providers may return the
+                // SIZE column with a NULL value — getLong() on a
+                // null reads 0, and a 0-byte "input size" made
+                // every result look bigger ("Already optimized",
+                // unsaveable). Null / negative = unknown (-1);
+                // callers use the actual copied file's length.
+                if (index >= 0 && !cursor.isNull(index)) {
+                    val value = cursor.getLong(index)
+                    if (value >= 0) return value
+                }
             }
         }
         return -1L

@@ -13,7 +13,12 @@ import android.net.Uri
  */
 class CrashInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
-        context?.applicationContext?.let { FemilaaApp.install(it) }
+        // v0.1.364: never let handler installation itself kill
+        // startup — FemilaaApp.onCreate retries the install.
+        try {
+            context?.applicationContext?.let { FemilaaApp.install(it) }
+        } catch (_: Throwable) {
+        }
         return true
     }
 

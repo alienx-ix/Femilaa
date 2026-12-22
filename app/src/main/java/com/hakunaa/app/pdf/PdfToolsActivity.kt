@@ -4100,7 +4100,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         val text = runOnUiThreadBlocking { etSplitRange?.text?.toString()?.trim() ?: "" }
                         val ranges = parseSplitRanges(text, total)
                         if (ranges == null) {
-                            safeUi { splitRunning = false; btnSplitRef?.text = "Split"; if (jobAlive(job)) toast("Type valid ranges within 1-$total, e.g. 1-3, 4-6") }
+                            safeUi { if (!jobAlive(job)) return@safeUi; splitRunning = false; btnSplitRef?.text = "Split"; toast("Type valid ranges within 1-$total, e.g. 1-3, 4-6") }
                             return@Thread
                         }
                         // v0.1.353: one parse for all ranges
@@ -4140,7 +4140,7 @@ class PdfToolsActivity : AppCompatActivity() {
                         val nText = runOnUiThreadBlocking { etSplitEvery?.text?.toString()?.trim() ?: "" }
                         val n = nText.toIntOrNull()
                         if (n == null || n < 1) {
-                            safeUi { splitRunning = false; btnSplitRef?.text = "Split"; if (jobAlive(job)) toast("Type how many pages per file, e.g. 5") }
+                            safeUi { if (!jobAlive(job)) return@safeUi; splitRunning = false; btnSplitRef?.text = "Split"; toast("Type how many pages per file, e.g. 5") }
                             return@Thread
                         }
                         // v0.1.353: one parse for every part
@@ -4189,7 +4189,7 @@ class PdfToolsActivity : AppCompatActivity() {
                             // Bound every page/range by the real page
                             // count BEFORE parsing expands it — typing
                             // 1-999999999 must error, never hang/OOM.
-                            safeUi { splitRunning = false; btnSplitRef?.text = "Split"; if (jobAlive(job)) toast("Pages must be within 1-$total, e.g. 1,3,5") }
+                            safeUi { if (!jobAlive(job)) return@safeUi; splitRunning = false; btnSplitRef?.text = "Split"; toast("Pages must be within 1-$total, e.g. 1,3,5") }
                             return@Thread
                         } else {
                             // v0.1.358 (M1): parse with clamping
@@ -4197,7 +4197,7 @@ class PdfToolsActivity : AppCompatActivity() {
                             // a bounded expansion.
                             val pages = parseClampedSelection(selText, total)
                             if (pages == null || pages.any { it < 1 || it > total }) {
-                                safeUi { splitRunning = false; btnSplitRef?.text = "Split"; if (jobAlive(job)) toast("Type valid pages, e.g. 1,3,5") }
+                                safeUi { if (!jobAlive(job)) return@safeUi; splitRunning = false; btnSplitRef?.text = "Split"; toast("Type valid pages, e.g. 1,3,5") }
                                 return@Thread
                             }
                             val parts = pages.sorted().map { page ->
@@ -4218,9 +4218,15 @@ class PdfToolsActivity : AppCompatActivity() {
                     }
                 }
                 safeUi {
+                    // v0.1.364 (M1): a cancelled run's late
+                    // callback must not free a NEW run's
+                    // button/state — generation check FIRST,
+                    // before any mutation. (Cancel/dismiss
+                    // already reset the state they owned.)
+                    if (!jobAlive(job)) return@safeUi
                     splitRunning = false
                     btnSplitRef?.text = "Split"
-                    if (!jobAlive(job) || splitOverlay == null) return@safeUi
+                    if (splitOverlay == null) return@safeUi
                     if (created.isEmpty()) {
                         toast("Split failed — check the file and try again")
                     } else {
@@ -4235,9 +4241,10 @@ class PdfToolsActivity : AppCompatActivity() {
                 }
             } catch (_: Throwable) {
                 safeUi {
+                    if (!jobAlive(job)) return@safeUi
                     splitRunning = false
                     btnSplitRef?.text = "Split"
-                    if (jobAlive(job)) toast("Split failed — check the file and try again")
+                    toast("Split failed — check the file and try again")
                 }
             }
         }.start()
@@ -5909,6 +5916,7 @@ class PdfToolsActivity : AppCompatActivity() {
         // mini-preview sample transparent (see Colour list below).
         var colorRgb = 0xFF111827.toInt()
         var skipCover = false
+        var sampleStart = 1
         val root = newToolOverlay("Page Numbers")
         root.addView(toolFileLine("${input.name} • $total page(s)"))
         // v0.1.258 (user 2026-12-04 09:01 IST: "Old yae ok than..
@@ -5984,10 +5992,12 @@ class PdfToolsActivity : AppCompatActivity() {
         miniPreview.addView(sample)
         root.addView(miniPreview)
         fun refreshSample() {
+            // v0.1.364: preview carries the start offset too
+            // (start 5 -> "Page 5 of 14" on 10 pages).
             sample.text = when (format) {
-                0 -> "1"
-                1 -> "Page 1"
-                else -> "Page 1 of $total"
+                0 -> "$sampleStart"
+                1 -> "Page $sampleStart"
+                else -> "Page $sampleStart of ${sampleStart + total - 1}"
             }
             sample.textSize = fontSize
             sample.setTextColor(colorRgb)
@@ -6065,6 +6075,19 @@ class PdfToolsActivity : AppCompatActivity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(dp(96), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
+        etStart.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(
+                s: CharSequence?, start: Int, count: Int, after: Int
+            ) { }
+            override fun onTextChanged(
+                s: CharSequence?, start: Int, before: Int, count: Int
+            ) { }
+            override fun afterTextChanged(s: android.text.Editable?) {
+                sampleStart = s?.toString()?.trim()?.toIntOrNull()
+                    ?.takeIf { it >= 1 } ?: 1
+                refreshSample()
+            }
+        })
         body.addView(etStart)
         body.addView(toolSectionLabel("Page range"))
         val rangeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -8154,8 +8177,13 @@ private fun deletePagesPdf() {
         lateinit var adapter: PageGridAdapter
         lateinit var btnAction: TextView
         val status = toolStatusLine("No pages selected")
+        // v0.1.364: selection locks while a delete runs — taps
+        // during the background delete mutated the very set the
+        // worker was reading and rewrote the status/button.
+        var deleteRunning = false
         adapter = PageGridAdapter(items, false,
-            onTap = { pos ->
+            onTap = tap@{ pos ->
+                if (deleteRunning) return@tap
                 if (adapter.selected.contains(pos)) adapter.selected.remove(pos)
                 else adapter.selected.add(pos)
                 adapter.notifyItemChanged(pos)
@@ -8184,10 +8212,10 @@ private fun deletePagesPdf() {
             }
         }
         // (P-M3): run guard — see Rotate above.
-        var deleteRunning = false
         btnAction = popupPillButton("Delete pages", true) {
             if (deleteRunning) return@popupPillButton
-            val sel = adapter.selected
+            // Snapshot: the worker reads this set off-thread.
+            val sel = adapter.selected.toSet()
             if (sel.isEmpty()) {
                 status.text = "Tap pages to select them first"
                 return@popupPillButton

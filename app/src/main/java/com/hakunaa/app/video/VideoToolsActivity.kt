@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -1611,6 +1612,7 @@ class VideoToolsActivity : AppCompatActivity() {
                 try {
                     inputSize = FileUtils.fileSize(contentResolver, uri)
                     inputName = FileUtils.fileName(contentResolver, uri)
+                    var pickStorageFull = false
                     // Convert default (user 2026-11-24): a new video always
                     // starts on MP4. (Reset here, not in showConvertScreen,
                     // so Back from the result screen keeps the chosen format.)
@@ -1620,7 +1622,18 @@ class VideoToolsActivity : AppCompatActivity() {
                         val oldInput = inputFile
                         inputFile = FileUtils.copyUriToCache(
                             this, uri, "input_${System.currentTimeMillis()}.mp4"
-                        )
+                        ) { pickStorageFull = true }
+                        // v0.1.364 (M8): the copied file's ACTUAL
+                        // length is the input size — a cloud
+                        // provider may omit SIZE (or report 0),
+                        // and comparing results against that
+                        // bogus size falsely showed "Already
+                        // optimized" with no Save.
+                        inputFile?.let {
+                            if (it.exists() && it.length() > 0) {
+                                inputSize = it.length()
+                            }
+                        }
                         // v0.1.270 (C5): the input is a long job's
                         // file — register it in-use so cleanExpired
                         // cannot delete it mid-encode (its
@@ -1679,6 +1692,11 @@ class VideoToolsActivity : AppCompatActivity() {
                                 toast(notes.joinToString(". "))
                             }
                             action()
+                        } else if (pickStorageFull) {
+                            // v0.1.364 (M12): honest early fail —
+                            // the copy could not fit, the video
+                            // itself may be perfectly readable.
+                            toast("Not enough storage — free some space and try again")
                         } else {
                             toast("Could not read this video")
                         }
@@ -2038,19 +2056,30 @@ class VideoToolsActivity : AppCompatActivity() {
         val openBtn = actionBtn("Open", false)
         val shareBtn = actionBtn("Share", false)
         val doneBtn = actionBtn("Done", true)
+        // v0.1.364 (Low): one tap only — a double-tap opened
+        // two viewers/choosers. "No app" is claimed only for
+        // a real ActivityNotFound; any other failure (grant,
+        // legacy-storage URI) says so honestly.
+        var dialogActionTaken = false
         openBtn.setOnClickListener {
+            if (dialogActionTaken) return@setOnClickListener
+            dialogActionTaken = true
             try {
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(savedUri, mime)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 startActivity(intent)
-            } catch (_: Throwable) {
+            } catch (_: ActivityNotFoundException) {
                 toast("No app can open this file")
+            } catch (_: Throwable) {
+                toast("Couldn't open this file")
             }
             dialog.dismiss()
         }
         shareBtn.setOnClickListener {
+            if (dialogActionTaken) return@setOnClickListener
+            dialogActionTaken = true
             try {
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = mime
@@ -2058,6 +2087,8 @@ class VideoToolsActivity : AppCompatActivity() {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 startActivity(Intent.createChooser(intent, "Share"))
+            } catch (_: ActivityNotFoundException) {
+                toast("No app can share this file")
             } catch (_: Throwable) {
                 toast("Couldn't share")
             }
@@ -3280,6 +3311,13 @@ class VideoToolsActivity : AppCompatActivity() {
     private fun runQuick(pv: ProgressViews, resultBox: LinearLayout) {
         val input = inputFile ?: return
         if (!engineGuard()) return
+        // v0.1.364 (M12): storage precheck — fail honestly at
+        // once instead of encoding into a full disk.
+        if (!CacheManager.hasSpaceFor(this, input.length())) {
+            pv.status.text = "Not enough storage — free some space and try again"
+            toast("Not enough storage — free some space and try again")
+            return
+        }
         // V-H2: a double-tapped Compress must not start two ladders.
         if (singleRunActive) return
         singleRunActive = true
@@ -6195,7 +6233,13 @@ class VideoToolsActivity : AppCompatActivity() {
         // never offer Save for a bigger file — Back only. No
         // Optimize button here: this is a format change, not a
         // compression with a stronger CRF to try.
-        val isBigger = after >= inputSize
+        // v0.1.364 (Low): GIF is a FORMAT change, not a
+        // compression — a GIF bigger than the source video is
+        // still the file the user asked for, so it stays
+        // saveable (labelled honestly below). Other formats
+        // keep the never-save-bigger rule.
+        val biggerThanOriginal = after >= inputSize
+        val isBigger = biggerThanOriginal && !fmt.isGif
         // Fixed screen: flexible preview absorbs leftover height,
         // Back/Save row pinned to the bottom — no empty bottom.
         val content = newFixedToolOverlay("Result")
@@ -6244,6 +6288,9 @@ class VideoToolsActivity : AppCompatActivity() {
             if (isBigger) {
                 text = "Bigger than original"
                 setTextColor(AppTheme.text(Color.parseColor("#D32F2F")))
+            } else if (biggerThanOriginal) {
+                text = "Bigger than original — GIF format"
+                setTextColor(getColor(R.color.femilaa_text_secondary))
             } else {
                 text = FileUtils.savedPercent(inputSize, after)
                 setTextColor(getColor(R.color.femilaa_success))
@@ -6870,6 +6917,15 @@ class VideoToolsActivity : AppCompatActivity() {
         }
         // V-H2: a double-tapped Rotate must not start two encodes.
         if (singleRunActive) return
+        // v0.1.364 (M12): storage precheck before any encode.
+        if (!CacheManager.hasSpaceFor(this, input.length())) {
+            rotateStatusView?.let {
+                it.text = "Not enough storage — free some space and try again"
+                it.visibility = View.VISIBLE
+            }
+            toast("Not enough storage — free some space and try again")
+            return
+        }
         singleRunActive = true
         // (v0.1.277 L-4): clear any previous failure status.
         rotateStatusView?.let { it.visibility = View.GONE; it.text = "" }
@@ -8321,7 +8377,12 @@ class VideoToolsActivity : AppCompatActivity() {
                             // v0.1.199: the result line is GONE in the fixed
                             // Thumbnail layout until a cover is set.
                             pv.result.visibility = View.VISIBLE
-                            pv.result.text = "Cover set: ${FileUtils.formatSize(out.length())}"
+                            // v0.1.364 (M10): msg carries the
+                            // dropped/converted-track disclosure
+                            // ("" when everything was kept).
+                            pv.result.text = "Cover set: ${FileUtils.formatSize(out.length())}" +
+                                if (msg.isNotBlank()) "\n$msg" else ""
+                            if (msg.isNotBlank()) toast(msg)
                             notifyEncodeDoneIfBackground("Cover set", "Saved to Movies/Femilaa")
                         } else {
                             pv.status.text = "Done, but couldn't save"
@@ -8823,21 +8884,31 @@ class VideoToolsActivity : AppCompatActivity() {
         Thread {
             try {
                 for ((idx, uri) in fresh.withIndex()) {
-                    val size = try { FileUtils.fileSize(contentResolver, uri) } catch (_: Throwable) { -1L }
                     val name = try { FileUtils.fileName(contentResolver, uri) } catch (_: Throwable) { "video" }
                     val ext = name.substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() && it.length <= 5 && it.all { c -> c.isLetterOrDigit() } } ?: "mp4"
                     // V-M9: copyUriToCache returns null when the
                     // stream is null / 0 bytes were copied — a
                     // 0-byte file must never join the queue (it
                     // only fails later with a cryptic FFmpeg error).
+                    var itemStorageFull = false
                     val file: File? = try {
-                        FileUtils.copyUriToCache(this, uri, "multi_input_${System.currentTimeMillis()}_$idx.$ext")
+                        FileUtils.copyUriToCache(this, uri, "multi_input_${System.currentTimeMillis()}_$idx.$ext") {
+                            itemStorageFull = true
+                        }
                     } catch (t: Throwable) {
                         runOnUiThread { toast("Could not read $name: ${t.message ?: "unknown error"}") }
                         null
                     }
                     if (file == null || !file.exists() || file.length() <= 0L) {
-                        if (file != null) runOnUiThread { toast("Could not read $name") }
+                        // v0.1.364 (M12): storage-full is not
+                        // "could not read" — say which it was.
+                        if (itemStorageFull) {
+                            runOnUiThread {
+                                toast("Not enough storage for $name — free some space and try again")
+                            }
+                        } else if (file != null) {
+                            runOnUiThread { toast("Could not read $name") }
+                        }
                         continue
                     }
                     // v0.1.270 (C5): register the queue input
@@ -8847,7 +8918,12 @@ class VideoToolsActivity : AppCompatActivity() {
                     if (file.exists()) CacheManager.markInUse(file)
                     val probe = try { VideoToolsEngine.probe(file.absolutePath) } catch (_: Throwable) { null }
                     val item = MultiItem(
-                        sourceUri = uri, file = file, name = name, size = size,
+                        // v0.1.364 (M8): actual copied length,
+                        // never the provider SIZE (cloud picks
+                        // may omit it -> size 0/-1 made every
+                        // result "Already optimized", unsaveable).
+                        sourceUri = uri, file = file, name = name,
+                        size = file.length(),
                         durationMs = probe?.durationMs ?: 0L,
                         width = probe?.width ?: 0, height = probe?.height ?: 0
                     )
@@ -11401,6 +11477,18 @@ class VideoToolsActivity : AppCompatActivity() {
     }
 
     private fun multiProcessItem(item: MultiItem) {
+        // v0.1.364 (M12): storage precheck per video — a full
+        // disk fails this row honestly at once (the queue still
+        // tries the next, possibly smaller, video) instead of
+        // encoding into ENOSPC.
+        if (!CacheManager.hasSpaceFor(this, item.file.length())) {
+            item.status = MultiStatus.FAILED
+            item.failReason = "Not enough storage — free some space and try again"
+            item.progress = 0
+            item.overallFrac = 0f
+            runOnUiThread { multiUpdateRow(item); multiUpdateOverall() }
+            return
+        }
         item.status = MultiStatus.COMPRESSING
         item.progress = 0
         item.overallFrac = 0f

@@ -34,8 +34,11 @@ class FemilaaApp : Application() {
         super.onCreate()
         install(this)
         // Dark Mode: night mode + colour-remap walker (colour only).
-        AppTheme.install(this)
-        AppIconManager.install(this)
+        // v0.1.364: each install is isolated — a corrupt-type
+        // pref read inside one must not crash-loop startup or
+        // block the other.
+        try { AppTheme.install(this) } catch (_: Throwable) { }
+        try { AppIconManager.install(this) } catch (_: Throwable) { }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -44,7 +47,7 @@ class FemilaaApp : Application() {
         // keep the source-colour state in sync before activities
         // rebuild; AppTheme's resume check catches any screen
         // built under the old state.
-        AppTheme.refresh(this)
+        try { AppTheme.refresh(this) } catch (_: Throwable) { }
     }
 
     companion object {
@@ -53,7 +56,10 @@ class FemilaaApp : Application() {
 
         fun install(appContext: Context) {
             if (installed) return
-            installed = true
+            // v0.1.364: `installed` is set only at the END, so
+            // if the provider-time install ever failed part-way
+            // the Application.onCreate backup call retries
+            // instead of leaving no crash handler.
             val app = appContext.applicationContext
             // PDFBox fonts (Standard 14 AFM) load from the APK assets
             // ONLY after PDFBoxResourceLoader.init(). Without this call
@@ -82,15 +88,26 @@ class FemilaaApp : Application() {
                 } catch (_: Throwable) {
                     error.toString()
                 }
+                var report = detail
                 try {
-                    writeCrashLog(app, thread, error, detail)
+                    report = writeCrashLog(app, thread, error, detail)
                     // v0.1.358 (L6): pending marker — if the
                     // system blocks starting the crash screen
                     // from background, Main shows it on next
                     // launch instead of it never appearing.
+                    // v0.1.364: the marker carries the full
+                    // report header (app version, Android,
+                    // device, thread), not just the stack, and
+                    // is written via temp+rename so a death
+                    // mid-write cannot leave a torn marker.
                     val pending = File(app.filesDir, "crash/pending.txt")
                     pending.parentFile?.mkdirs()
-                    pending.writeText(detail.take(4000))
+                    val tmp = File(app.filesDir, "crash/pending.tmp")
+                    tmp.writeText(report.take(4000))
+                    if (!tmp.renameTo(pending)) {
+                        pending.writeText(report.take(4000))
+                        try { tmp.delete() } catch (_: Throwable) { }
+                    }
                 } catch (_: Throwable) {
                     // Logging must never make a crash worse.
                 }
@@ -100,7 +117,7 @@ class FemilaaApp : Application() {
                     // if the home screen's UI is what crashed.
                     val show = Intent(app, CrashReportActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                        putExtra(CrashReportActivity.EXTRA_DETAIL, detail.take(4000))
+                        putExtra(CrashReportActivity.EXTRA_DETAIL, report.take(4000))
                     }
                     app.startActivity(show)
                     // v0.1.358 (L6): give AMS a moment to
@@ -115,9 +132,10 @@ class FemilaaApp : Application() {
                 }
                 previous?.uncaughtException(thread, error)
             }
+            installed = true
         }
 
-        private fun writeCrashLog(app: Context, thread: Thread, error: Throwable, detail: String) {
+        private fun writeCrashLog(app: Context, thread: Thread, error: Throwable, detail: String): String {
             val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
             // 2026-12-06 (L-F1): the version was hardcoded as
             // "App 0.1.5" while the app is 0.1.276 — every crash
@@ -144,6 +162,7 @@ class FemilaaApp : Application() {
             val dir = File(app.filesDir, "crash").apply { mkdirs() }
             File(dir, "crash-log-$stamp.txt").writeText(report)
             pruneCrashLogs(app)
+            return report
         }
 
         /** Keep at most the newest 5 crash reports and none older
@@ -160,6 +179,13 @@ class FemilaaApp : Application() {
                     runCatching { log.delete() }
                 }
             }
+            // v0.1.364: a pending marker older than 7 days is
+            // stale — never surface a weeks-old crash.
+            val pending = File(dir, "pending.txt")
+            if (pending.exists() && pending.lastModified() < cutoff) {
+                runCatching { pending.delete() }
+            }
+            runCatching { File(dir, "pending.tmp").delete() }
             // Pre-private-storage versions left crash-log-*.txt in
             // the cache root; they are not needed any more.
             app.cacheDir?.listFiles { f ->

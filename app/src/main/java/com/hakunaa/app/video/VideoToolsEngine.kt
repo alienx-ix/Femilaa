@@ -757,6 +757,12 @@ object VideoToolsEngine {
         }
     }
 
+    /** Generic attach-cover command (probe unavailable):
+     *  main video + audio + cover only. v0.1.364 (M10): the
+     *  old "-map 0 -c copy" copied EVERY stream into the MP4 —
+     *  an MKV's subtitle track (subrip/ASS copy is illegal in
+     *  MP4) or data/attachment track made FFmpeg fail with a
+     *  raw muxer error. Selective mapping can never hit that. */
     fun buildAttachCoverCommand(
         inputPath: String,
         coverJpg: String,
@@ -769,8 +775,9 @@ object VideoToolsEngine {
             // rotation display matrix (not metadata, verified).
             "-map_metadata", "-1",
             "-map_chapters", "-1",
-            "-map", "0",
-            "-map", "1",
+            "-map", "0:v:0",
+            "-map", "1:v:0",
+            "-map", "0:a?",
             "-c", "copy",
             "-c:v:1", "png",
             "-disposition:v:1", "attached_pic",
@@ -778,17 +785,160 @@ object VideoToolsEngine {
         )
     }
 
+    /** Attach [coverJpg] as the video's cover, keeping every
+     *  track MP4 can hold (v0.1.364, M10):
+     *  - main video + MP4-compatible audio: stream copy;
+     *  - text subtitles (subrip/ASS/SSA/WebVTT/mov_text):
+     *    converted to mov_text, the MP4 subtitle format;
+     *  - audio MP4 cannot hold (e.g. Vorbis): converted to AAC;
+     *  - image subtitles, data and attachment tracks, extra
+     *    video tracks: dropped, and DISCLOSED in the success
+     *    message ("" when nothing was dropped/converted).
+     *  Failure messages are plain language, never the raw
+     *  FFmpeg tail. Stream-copy quality is unchanged. */
     fun attachCover(
         inputPath: String,
         coverJpg: String,
         outputPath: String,
         onDone: (Boolean, String) -> Unit
     ) {
+        // Probe + plan on a background thread (FFprobe is
+        // synchronous; the caller is a UI click handler).
+        Thread {
         try {
-            runSession(buildAttachCoverCommand(inputPath, coverJpg, outputPath), 0L, {}, onDone)
-        } catch (t: Throwable) {
-            onDone(false, t.message ?: "Video engine failed to start")
+            val plan = buildAttachCoverPlan(inputPath, coverJpg, outputPath)
+            if (plan == null) {
+                onDone(false, "This video could not be read")
+                return@Thread
+            }
+            runSession(plan.first, 0L, {}, { ok, detail ->
+                when {
+                    ok -> onDone(true, plan.second)
+                    detail.contains("Not enough storage") -> onDone(false, detail)
+                    else -> onDone(
+                        false,
+                        "This video's tracks could not be put into an MP4. " +
+                            "Try Convert to MP4 first, then set the cover."
+                    )
+                }
+            })
+        } catch (_: Throwable) {
+            onDone(false, "Could not set the cover. Please try again.")
         }
+        }.start()
+    }
+
+    /** Probe [inputPath] and build the selective-mapping
+     *  command + disclosure note, or null when the file has
+     *  no readable main video stream. Probe failure falls
+     *  back to the generic selective command (never the old
+     *  map-everything copy), with an honest note. */
+    private fun buildAttachCoverPlan(
+        inputPath: String,
+        coverJpg: String,
+        outputPath: String
+    ): Pair<Array<String>, String>? {
+        data class StreamInfo(
+            val index: Int, val type: String,
+            val codec: String, val attachedPic: Boolean
+        )
+        val streams = mutableListOf<StreamInfo>()
+        var probed = false
+        try {
+            val info = FFprobeKit.getMediaInformation(inputPath)
+            val list = info.mediaInformation?.streams
+            if (list != null) {
+                probed = true
+                for ((pos, stream) in list.withIndex()) {
+                    val idx = try {
+                        stream.allProperties?.optInt("index", pos) ?: pos
+                    } catch (_: Throwable) { pos }
+                    val attached = try {
+                        (stream.allProperties
+                            ?.optJSONObject("disposition")
+                            ?.optInt("attached_pic", 0) ?: 0) != 0
+                    } catch (_: Throwable) { false }
+                    streams += StreamInfo(
+                        idx,
+                        (stream.type ?: "").lowercase(),
+                        (stream.codec ?: "").lowercase(),
+                        attached
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        if (!probed || streams.isEmpty()) {
+            return buildAttachCoverCommand(inputPath, coverJpg, outputPath) to
+                "Extra tracks (subtitles/data) were not kept."
+        }
+        val mainVideo = streams.firstOrNull {
+            it.type == "video" && !it.attachedPic
+        } ?: return null
+        val notes = mutableListOf<String>()
+        val args = mutableListOf(
+            "-i", inputPath,
+            "-i", coverJpg,
+            "-map_metadata", "-1",
+            "-map_chapters", "-1",
+            "-map", "0:${mainVideo.index}",
+            "-map", "1:v:0"
+        )
+        val codecArgs = mutableListOf("-c:v:0", "copy", "-c:v:1", "png")
+        // Audio: copy what MP4 holds, convert the rest to AAC.
+        val mp4Audio = setOf("aac", "mp3", "ac3", "eac3", "alac")
+        var audioOut = 0
+        var audioConverted = false
+        for (stream in streams.filter { it.type == "audio" }) {
+            args += "-map"; args += "0:${stream.index}"
+            if (stream.codec in mp4Audio) {
+                codecArgs += "-c:a:$audioOut"; codecArgs += "copy"
+            } else {
+                codecArgs += "-c:a:$audioOut"; codecArgs += "aac"
+                codecArgs += "-b:a:$audioOut"; codecArgs += "192k"
+                audioConverted = true
+            }
+            audioOut++
+        }
+        if (audioConverted) notes += "Audio converted to AAC for MP4."
+        // Subtitles: text formats convert to mov_text; image
+        // subtitles (PGS/DVD/DVB) cannot go into MP4 at all.
+        val textSubs = setOf("subrip", "ass", "ssa", "webvtt", "mov_text", "text")
+        var subOut = 0
+        var subDropped = 0
+        var subStyled = false
+        for (stream in streams.filter { it.type == "subtitle" }) {
+            if (stream.codec in textSubs) {
+                args += "-map"; args += "0:${stream.index}"
+                codecArgs += "-c:s:$subOut"; codecArgs += "mov_text"
+                if (stream.codec == "ass" || stream.codec == "ssa") {
+                    subStyled = true
+                }
+                subOut++
+            } else {
+                subDropped++
+            }
+        }
+        if (subDropped > 0) {
+            notes += "$subDropped subtitle track" +
+                (if (subDropped == 1) "" else "s") +
+                " could not be kept in MP4."
+        }
+        if (subStyled) notes += "Subtitle styling was simplified."
+        // Data / attachment / extra-video tracks: dropped.
+        // The old attached picture is replaced by the new
+        // cover — that is the point of the tool, no note.
+        val otherDropped = streams.count {
+            it !== mainVideo && !it.attachedPic &&
+                it.type != "audio" && it.type != "subtitle"
+        }
+        if (otherDropped > 0) {
+            notes += "Extra data/video tracks were not kept."
+        }
+        args += codecArgs
+        args += "-disposition:v:1"; args += "attached_pic"
+        args += outputPath
+        return args.toTypedArray() to notes.joinToString(" ")
     }
 
     // ------------------------------------------------------------------

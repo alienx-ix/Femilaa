@@ -17,6 +17,7 @@ import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.harmony.awt.geom.AffineTransform
 import com.tom_roush.pdfbox.multipdf.LayerUtility
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
@@ -3004,10 +3005,15 @@ object PdfTools {
                     if (pageNum < opts.fromPage || pageNum > to) continue
                     if (opts.skipCover && pageNum == 1) continue
                     val displayNum = opts.startNumber + (pageNum - 1)
+                    // v0.1.364: the "of Y" total carries the same
+                    // start offset — start 5 on a 10-page PDF is
+                    // "Page 5 of 14" … "Page 14 of 14", never
+                    // "Page 14 of 10".
+                    val displayTotal = opts.startNumber + total - 1
                     val label = when (opts.format) {
                         0 -> "$displayNum"
                         1 -> "Page $displayNum"
-                        else -> "Page $displayNum of $total"
+                        else -> "Page $displayNum of $displayTotal"
                     }
                     try {
                         val page = doc.getPage(index)
@@ -3263,7 +3269,11 @@ object PdfTools {
                         } catch (_: Throwable) {
                             null
                         }
-                        if (key != null && !seen.add(key)) continue
+                        // v0.1.364: only CHECK here — the key is
+                        // marked seen after a successful write
+                        // below, so a failed first copy does not
+                        // suppress a later identical image.
+                        if (key != null && key in seen) continue
                         val suffix = try {
                             xObject.suffix?.lowercase() ?: "png"
                         } catch (_: Throwable) {
@@ -3299,6 +3309,7 @@ object PdfTools {
                             continue
                         }
                         created.add(out)
+                        if (key != null) seen.add(key)
                         index++
                     } catch (_: Throwable) {
                         continue
@@ -3532,6 +3543,59 @@ object PdfTools {
         }
     }
 
+    /** Draw an imported page [form] so its VISIBLE (cropBox)
+     *  area lands exactly in the displayed rect
+     *  [0, dispW] x [0, dispH] of the caller's current transform
+     *  (v0.1.364, M3). LayerUtility's own form matrix offsets a
+     *  cropped page by (mediaBox origin - cropBox origin) and,
+     *  for 90/270 pages, anisotropically scales the rotated
+     *  content back into the unrotated box — cropped pages came
+     *  out shifted/clipped and rotated pages distorted in
+     *  Organize/Resize. So the form matrix is reset to identity
+     *  (BBox stays the cropBox, clipping to the visible area)
+     *  and the crop-origin + rotation mapping is applied here:
+     *  translate to the displayed rect, counter-rotate by the
+     *  source rotation, then shift the crop origin to (0,0).
+     *  Caller owns saveGraphicsState/restoreGraphicsState and
+     *  any outer centre/scale/user-rotation transform. A normal
+     *  uncropped unrotated page maps identically to before. */
+    private fun drawImportedPageForm(
+        cs: PDPageContentStream,
+        form: PDFormXObject,
+        crop: PDRectangle,
+        srcRot: Int
+    ) {
+        form.setMatrix(AffineTransform())
+        // Fresh rectangle: never share the source page's COS array.
+        form.setBBox(
+            PDRectangle(
+                crop.lowerLeftX, crop.lowerLeftY, crop.width, crop.height
+            )
+        )
+        val w = crop.width
+        val h = crop.height
+        when (srcRot) {
+            90 -> cs.transform(Matrix.getTranslateInstance(0f, w))
+            180 -> cs.transform(Matrix.getTranslateInstance(w, h))
+            270 -> cs.transform(Matrix.getTranslateInstance(h, 0f))
+        }
+        if (srcRot != 0) {
+            cs.transform(
+                Matrix.getRotateInstance(
+                    Math.toRadians((-srcRot).toDouble()), 0f, 0f
+                )
+            )
+        }
+        if (crop.lowerLeftX != 0f || crop.lowerLeftY != 0f) {
+            cs.transform(
+                Matrix.getTranslateInstance(
+                    -crop.lowerLeftX, -crop.lowerLeftY
+                )
+            )
+        }
+        cs.drawForm(form)
+    }
+
     /**
      * Resize Pages: rebuild every page at [target] size, scaling
      * the original page content to fit (centred, aspect kept).
@@ -3564,14 +3628,13 @@ object PdfTools {
                         // off-centre. Equal boxes = unchanged.
                         val srcBox = page.cropBox
                         // Rotation-aware (v0.1.260, audit M-P8):
-                        // importPageAsForm bakes the page rotation
-                        // into the form (verified in the PDFBox
-                        // bytecode: it applies the page's rotation
-                        // to the form matrix), so the form renders
-                        // at the DISPLAYED size — swapped for
-                        // 90°/270°. Fit by the displayed size, not
-                        // the raw mediaBox, or a rotated page
-                        // overflows the target.
+                        // fit by the DISPLAYED size — swapped for
+                        // 90°/270° — not the raw mediaBox, or a
+                        // rotated page overflows the target. The
+                        // form itself is placed by
+                        // drawImportedPageForm (v0.1.364, M3),
+                        // which maps the cropBox exactly into
+                        // that displayed rect.
                         val rot = ((page.rotation % 360) + 360) % 360
                         val dispW = if (rot == 90 || rot == 270) srcBox.height else srcBox.width
                         val dispH = if (rot == 90 || rot == 270) srcBox.width else srcBox.height
@@ -3591,22 +3654,11 @@ object PdfTools {
                             cs.saveGraphicsState()
                             cs.transform(Matrix.getTranslateInstance(x, y))
                             cs.transform(Matrix.getScaleInstance(scale, scale))
-                            // v0.1.358 (M8): shift the crop
-                            // origin to (0,0) so the VISIBLE
-                            // area centres (unrotated pages;
-                            // rotated forms already bake their
-                            // transform). Origin 0 = unchanged.
-                            if (rot == 0 && (srcBox.lowerLeftX != 0f ||
-                                    srcBox.lowerLeftY != 0f)
-                            ) {
-                                cs.transform(
-                                    Matrix.getTranslateInstance(
-                                        -srcBox.lowerLeftX,
-                                        -srcBox.lowerLeftY
-                                    )
-                                )
-                            }
-                            cs.drawForm(form)
+                            // v0.1.364 (M3): crop origin +
+                            // rotation handled inside, for
+                            // every rotation — the visible
+                            // area centres exactly.
+                            drawImportedPageForm(cs, form, srcBox, rot)
                             cs.restoreGraphicsState()
                         }
                     }
@@ -3933,15 +3985,15 @@ object PdfTools {
                         val srcPage = src.getPage(item.page)
                         val box = srcPage.cropBox
                         val rot = ((item.rotation % 360) + 360) % 360
-                        // v0.1.356: importPageAsForm bakes the
-                        // SOURCE page rotation into the form, so
-                        // the form's displayed size is swapped
-                        // for 90/270 source pages. The old code
-                        // sized/centred from the raw box, so an
-                        // already-rotated page was clipped or
-                        // off-centre in Organize. Size and centre
-                        // from the DISPLAYED size; the user's
-                        // extra rotation applies on top of it.
+                        // Size the new page from the DISPLAYED
+                        // size (swapped for 90/270 source pages);
+                        // the user's extra rotation applies on
+                        // top of it. The form is placed by
+                        // drawImportedPageForm (v0.1.364, M3):
+                        // cropBox origin and source rotation map
+                        // exactly into the displayed rect, so a
+                        // cropped/rotated page is centred, not
+                        // shifted, clipped or distorted.
                         val srcRot = ((srcPage.rotation % 360) + 360) % 360
                         val dispW = if (srcRot == 90 || srcRot == 270) box.height else box.width
                         val dispH = if (srcRot == 90 || srcRot == 270) box.width else box.height
@@ -3961,7 +4013,7 @@ object PdfTools {
                                 cs.transform(Matrix.getRotateInstance(Math.toRadians((-rot).toDouble()), 0f, 0f))
                                 cs.transform(Matrix.getTranslateInstance(-dispW / 2f, -dispH / 2f))
                             }
-                            cs.drawForm(form)
+                            drawImportedPageForm(cs, form, box, srcRot)
                             cs.restoreGraphicsState()
                         }
                     }

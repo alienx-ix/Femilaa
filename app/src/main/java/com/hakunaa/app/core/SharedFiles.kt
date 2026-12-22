@@ -63,11 +63,24 @@ object SharedFiles {
      * click handler; [uriFor] itself stays for callers that
      * are already off the UI thread.
      */
+    // v0.1.364: in-flight async preparations, by canonical
+    // path. A double-tap on Share/View used to queue two
+    // preparations and open two choosers back to back; a
+    // second request for the SAME file while one is already
+    // preparing is dropped (returns false) so exactly one
+    // chooser opens. The flag clears before the callback, so
+    // a later tap after returning works normally.
+    private val inFlight = mutableSetOf<String>()
+
     fun uriForAsync(
         context: Context,
         file: File,
         onResult: (Uri?) -> Unit
-    ) {
+    ): Boolean {
+        val key = try { file.canonicalPath } catch (_: Throwable) { file.absolutePath }
+        synchronized(inFlight) {
+            if (!inFlight.add(key)) return false
+        }
         val appContext = context.applicationContext
         executor.execute {
             val uri = try {
@@ -75,8 +88,12 @@ object SharedFiles {
             } catch (_: Throwable) {
                 null
             }
-            mainHandler.post { onResult(uri) }
+            mainHandler.post {
+                synchronized(inFlight) { inFlight.remove(key) }
+                onResult(uri)
+            }
         }
+        return true
     }
 
     fun sharedRoot(context: Context): File =
