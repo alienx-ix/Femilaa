@@ -104,7 +104,8 @@ class PrivacyAboutActivity : AppCompatActivity() {
                 "Femilaa source code" to FEMILAA_REPO_URL,
                 "FFmpegKit fork 8.1.9 source" to
                     "https://github.com/ffmpegkit-maintained/ffmpeg/releases/tag/v8.1.9-lts-android",
-                "FFmpeg source code" to "https://ffmpeg.org/download.html",
+                "FFmpeg n8.1.3 source code" to
+                    "https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz",
                 "GPL v3 licence" to "https://www.gnu.org/licenses/gpl-3.0.html"
             )
         ),
