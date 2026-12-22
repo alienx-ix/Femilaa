@@ -2961,19 +2961,23 @@ class VideoToolsActivity : AppCompatActivity() {
         )
         for ((index, line) in lines.withIndex()) {
             val tv = TextView(this).apply {
+                textSize = 13f
                 text = if (index == 1) {
-                    // v0.1.361: hanging indent — wrapped 2nd line aligns
-                    // under the text, not under the bullet.
+                    // v0.1.362: exact hanging indent — measure the
+                    // real "•  " prefix width with this TextView's
+                    // paint so the wrapped 2nd line ("bitrate…")
+                    // starts exactly under the "A" of "Actual",
+                    // not a fixed dp guess (15dp sat too far right).
+                    val indentPx = kotlin.math.ceil(paint.measureText("•  ")).toInt()
                     SpannableString("•  $line").apply {
                         setSpan(
-                            LeadingMarginSpan.Standard(0, dp(15)),
+                            LeadingMarginSpan.Standard(0, indentPx),
                             0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                         )
                     }
                 } else {
                     "•  $line"
                 }
-                textSize = 13f
                 setTextColor(getColor(R.color.femilaa_text_secondary))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
