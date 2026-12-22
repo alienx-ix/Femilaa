@@ -26,6 +26,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.LeadingMarginSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -2954,11 +2957,22 @@ class VideoToolsActivity : AppCompatActivity() {
         // stays 4K unless the user picks a lower resolution.
         val lines = listOf(
             "Pick a quality, resolution and codec, then press Compress.",
-            "Actual reduction may vary by original quality, bitrate and format."
+            "Actual reduction may vary by the original video’s quality, bitrate, resolution and format."
         )
-        for (line in lines) {
+        for ((index, line) in lines.withIndex()) {
             val tv = TextView(this).apply {
-                text = "•  $line"
+                text = if (index == 1) {
+                    // v0.1.361: hanging indent — wrapped 2nd line aligns
+                    // under the text, not under the bullet.
+                    SpannableString("•  $line").apply {
+                        setSpan(
+                            LeadingMarginSpan.Standard(0, dp(15)),
+                            0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                } else {
+                    "•  $line"
+                }
                 textSize = 13f
                 setTextColor(getColor(R.color.femilaa_text_secondary))
                 layoutParams = LinearLayout.LayoutParams(
