@@ -2914,10 +2914,10 @@ class VideoToolsActivity : AppCompatActivity() {
         // was a promise the result could not keep. The REAL CRF is
         // shown on the result screen instead (showQuickResult).
         val qualities = listOf(
-            Triple("High", "20–40% smaller", 23),
-            Triple("Balanced", "40–60% smaller", 28),
-            Triple("Low", "60–75% smaller", 33),
-            Triple("Lowest", "75–90% smaller", 38)
+            Triple("High", "Estimated 20–40% smaller", 23),
+            Triple("Balanced", "Estimated 40–60% smaller", 28),
+            Triple("Low", "Estimated 60–75% smaller", 33),
+            Triple("Lowest", "Estimated 75–90% smaller", 38)
         )
         val rows = mutableListOf<LinearLayout>()
         for ((name, detail, crf) in qualities) {
@@ -2954,7 +2954,7 @@ class VideoToolsActivity : AppCompatActivity() {
         // stays 4K unless the user picks a lower resolution.
         val lines = listOf(
             "Pick a quality, resolution and codec, then press Compress.",
-            "Preview the result, then press Save."
+            "Actual reduction may vary by original quality, bitrate and format."
         )
         for (line in lines) {
             val tv = TextView(this).apply {
@@ -9727,10 +9727,10 @@ class VideoToolsActivity : AppCompatActivity() {
         // was a promise the result could not keep. The REAL CRF is
         // shown per row after encoding instead.
         val multiQualityBoxes = listOf(
-            Triple("High", "20–40% smaller", "High"),
-            Triple("Balanced", "40–60% smaller", "Balanced"),
-            Triple("Low", "60–75% smaller", "Low"),
-            Triple("Lowest", "75–90% smaller", "Lowest"),
+            Triple("High", "Estimated 20–40% smaller", "High"),
+            Triple("Balanced", "Estimated 40–60% smaller", "Balanced"),
+            Triple("Low", "Estimated 60–75% smaller", "Low"),
+            Triple("Lowest", "Estimated 75–90% smaller", "Lowest"),
             Triple("Smart", "Auto CRF  •  best size per video", "Smart")
         )
         val multiQualityRows = mutableListOf<LinearLayout>()
@@ -10101,10 +10101,10 @@ class VideoToolsActivity : AppCompatActivity() {
         // Quality chips (Global = follow the Options screen).
         val qualityOpts = listOf(
             Triple("Global", "Use global setting", null as String?),
-            Triple("High", "20–40% smaller", "High"),
-            Triple("Balanced", "40–60% smaller", "Balanced"),
-            Triple("Low", "60–75% smaller", "Low"),
-            Triple("Lowest", "75–90% smaller", "Lowest"),
+            Triple("High", "Estimated 20–40% smaller", "High"),
+            Triple("Balanced", "Estimated 40–60% smaller", "Balanced"),
+            Triple("Low", "Estimated 60–75% smaller", "Low"),
+            Triple("Lowest", "Estimated 75–90% smaller", "Lowest"),
             Triple("Smart", "Auto CRF  •  best size per video", "Smart")
         )
         card.addView(sectionLabel("Quality"))

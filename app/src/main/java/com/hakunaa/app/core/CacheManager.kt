@@ -243,7 +243,13 @@ object CacheManager {
     fun listCacheFiles(context: Context): List<CacheFile> {
         val dir = context.cacheDir ?: return emptyList()
         val files = try {
-            allCacheFiles(dir).filter { isCacheFile(it) }
+            // v0.1.360: cache/shared/ holds Share/View entries
+            // (hard links/copies of results already listed from
+            // their original place) — listing them too would
+            // duplicate every shared result in the Cache tab.
+            allCacheFiles(dir).filter {
+                isCacheFile(it) && !SharedFiles.isShared(context, it)
+            }
         } catch (_: Throwable) {
             return emptyList()
         }
@@ -351,6 +357,18 @@ object CacheManager {
                 // job runs. Everything else cleans exactly as
                 // before.
                 if (isInUse(f)) continue
+                // v0.1.360: a shared entry must outlive the
+                // user's cache duration — the receiving app may
+                // still be reading/uploading it. Shared entries
+                // are kept 24 hours from the share (the share
+                // folder's time; a hard link shares the original
+                // file's older timestamp), then expire normally.
+                if (SharedFiles.isShared(context, f)) {
+                    val sharedAt = f.parentFile?.lastModified() ?: f.lastModified()
+                    if (now - sharedAt <= SharedFiles.RETENTION_MS) continue
+                    if (f.delete()) deleted++
+                    continue
+                }
                 if (draftProtected.isNotEmpty()) {
                     val canon = try { f.canonicalPath } catch (_: Throwable) { null }
                     if (canon != null && canon in draftProtected) continue

@@ -25,12 +25,12 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import com.femilaa.app.R
 import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
+import com.hakunaa.app.core.SharedFiles
 import com.hakunaa.app.MainActivity
 import com.hakunaa.app.core.StatusBar
 import com.hakunaa.app.scanner.ScannerActivity
@@ -1585,9 +1585,7 @@ class FilesActivity : AppCompatActivity() {
      *  (they only need a readable URI + name + mime). */
     private fun cacheSavedFile(entry: CacheManager.CacheFile): SavedFile? {
         return try {
-            val uri = FileProvider.getUriForFile(
-                this, "${packageName}.fileprovider", entry.file
-            )
+            val uri = SharedFiles.uriFor(this, entry.file)
             SavedFile(
                 uri, entry.file.name, entry.size,
                 entry.lastModified, CacheManager.mimeFor(entry.file)
@@ -1710,9 +1708,7 @@ class FilesActivity : AppCompatActivity() {
 
     private fun shareCacheFile(file: File) {
         try {
-            val uri = FileProvider.getUriForFile(
-                this, "${packageName}.fileprovider", file
-            )
+            val uri = SharedFiles.uriFor(this, file)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = exactMimeFor(file)
                 putExtra(Intent.EXTRA_STREAM, uri)
@@ -1768,9 +1764,7 @@ class FilesActivity : AppCompatActivity() {
 
     private fun viewFile(file: File) {
         try {
-            val uri = FileProvider.getUriForFile(
-                this, "${packageName}.fileprovider", file
-            )
+            val uri = SharedFiles.uriFor(this, file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 // 2026-12-06 (W-H3): exact MIME, not the "video/*"
                 // class wildcard from mimeFor.

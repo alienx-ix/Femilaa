@@ -21,7 +21,6 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -32,6 +31,7 @@ import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
+import com.hakunaa.app.core.SharedFiles
 import com.hakunaa.app.core.StatusBar
 import com.hakunaa.app.pdf.PdfTools
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
@@ -961,7 +961,7 @@ class ImageToPdfActivity : AppCompatActivity() {
             }
             viewPill.setOnClickListener {
                 try {
-                    val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+                    val uri = SharedFiles.uriFor(this, file)
                     val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
                         setDataAndType(uri, "application/pdf")
                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)

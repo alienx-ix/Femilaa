@@ -15,7 +15,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -34,9 +33,8 @@ import java.util.concurrent.TimeUnit
  * once granted — no second Save tap. A legacy save NEVER
  * overwrites an existing file: a taken name becomes
  * "Document (1).pdf", "Document (2).pdf", … (v0.1.350).
- * The returned URI is a FileProvider content:// URI, never
- * file:// (sharing/viewing a file:// URI throws
- * FileUriExposedException on Android 7+).
+ * The returned URI is a content:// URI (MediaStore on
+ * Android 10+, cache/shared/ via SharedFiles on Android 7-9).
  *
  * Every tool writes its result to a temp file in the app cache first,
  * then calls [save] — the work itself never touches shared storage.
@@ -397,16 +395,15 @@ object MediaStoreSaver {
                     )
                 } catch (_: Throwable) {
                 }
-                // content:// via FileProvider (file_paths.xml lists
-                // the Femilaa public folders) — a file:// URI here
-                // threw FileUriExposedException when the saved file
-                // was shared or viewed. The fromFile fallback only
-                // runs if the provider cannot map the path, so a
-                // successful save is never reported as failed.
+                // content:// via SharedFiles — v0.1.360: the
+                // provider exposes ONLY cache/shared/, so the
+                // saved file is linked/copied there for Open/Share
+                // instead of exposing the public Femilaa folders.
+                // The fromFile fallback only runs if that shared
+                // entry cannot be made, so a successful save is
+                // never reported as failed (unchanged fallback).
                 try {
-                    FileProvider.getUriForFile(
-                        context, "${context.packageName}.fileprovider", dest
-                    )
+                    SharedFiles.uriFor(context, dest)
                 } catch (_: Throwable) {
                     Uri.fromFile(dest)
                 }

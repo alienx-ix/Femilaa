@@ -31,7 +31,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -40,6 +39,7 @@ import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
+import com.hakunaa.app.core.SharedFiles
 import com.hakunaa.app.image.ImageCompressor
 import com.hakunaa.app.pdf.PdfTools
 import com.hakunaa.app.video.ExoVideoView
@@ -2168,7 +2168,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         when (resultKind) {
             Kind.PDF -> {
                 try {
-                    val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", out)
+                    val uri = SharedFiles.uriFor(this, out)
                     val intent = Intent(Intent.ACTION_VIEW).apply {
                         setDataAndType(uri, "application/pdf")
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -2318,7 +2318,7 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         } else {
             mime = mimeForExt(resultExt, kind)
             uri = try {
-                FileProvider.getUriForFile(this, "${packageName}.fileprovider", out)
+                SharedFiles.uriFor(this, out)
             } catch (_: Throwable) {
                 toast("Couldn't share this file")
                 return

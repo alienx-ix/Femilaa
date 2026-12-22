@@ -21,7 +21,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -29,6 +28,7 @@ import com.femilaa.app.R
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
+import com.hakunaa.app.core.SharedFiles
 import com.hakunaa.app.pdf.PdfTools
 import java.io.File
 import kotlin.concurrent.Volatile
@@ -453,9 +453,7 @@ class PdfExportActivity : AppCompatActivity() {
      *  View never changes the selection and never saves. */
     private fun viewPdf(file: File) {
         try {
-            val uri = FileProvider.getUriForFile(
-                this, "${packageName}.fileprovider", file
-            )
+            val uri = SharedFiles.uriFor(this, file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/pdf")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -843,9 +841,7 @@ class PdfExportActivity : AppCompatActivity() {
         viewBtn.setOnClickListener {
             try {
                 val viewUri = if (uri.scheme == "file") {
-                    FileProvider.getUriForFile(
-                        this, "${packageName}.fileprovider", File(uri.path ?: "")
-                    )
+                    SharedFiles.uriFor(this, File(uri.path ?: ""))
                 } else uri
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(viewUri, "application/pdf")

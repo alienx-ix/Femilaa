@@ -1,22 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Share / view unsaved results straight from the cache
-         (WhatsApp Optimize, PDF preview, Files tab) without saving
-         them first. Tool outputs are written directly in the cache
-         root (femilaa_*, export_*, dl_* ...) and in cache/pdf/, so
-         the cache root is the narrowest path that covers the real
-         usages - narrowing to a subfolder would break share/view
-         for every tool. The provider itself is exported=false and
-         a URI is only granted when the user taps Share/View. -->
-    <cache-path name="cache" path="." />
-    <!-- Android 7-9 saves land in the public Femilaa folders;
-         MediaStoreSaver returns a FileProvider URI for them
-         (never a file:// URI, which throws FileUriExposedException
-         when shared/viewed). Only Femilaa's own folders are
-         exposed, nothing else on shared storage. -->
-    <external-path name="saved_pictures" path="Pictures/Femilaa/" />
-    <external-path name="saved_movies" path="Movies/Femilaa/" />
-    <external-path name="saved_documents" path="Documents/Femilaa/" />
-    <external-path name="saved_music" path="Music/Femilaa/" />
-    <external-path name="saved_downloads" path="Download/Femilaa/" />
+    <!-- v0.1.360 (FileProvider scope): ONLY the dedicated
+         cache/shared/ folder is exposed. The whole cache
+         directory used to be listed here (path="."), which made
+         every cached file - tool results, scanner drafts, temp
+         files - resolvable through this provider. Every
+         Share/View call site now goes through SharedFiles,
+         which links/copies the one file being shared into
+         cache/shared/ first; nothing outside shared/ can be
+         reached through a granted URI. The provider itself is
+         exported=false and a URI is only granted when the user
+         taps Share/View. Legacy Android 7-9 saves use the same
+         shared/ route for Open/Share, so the public Femilaa
+         folders are no longer exposed either. -->
+    <cache-path name="shared" path="shared/" />
 </paths>

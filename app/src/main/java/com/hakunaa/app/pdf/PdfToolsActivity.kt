@@ -32,7 +32,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatTextView
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
@@ -48,6 +47,7 @@ import com.hakunaa.app.core.AppTheme
 import com.hakunaa.app.core.CacheManager
 import com.hakunaa.app.core.FileUtils
 import com.hakunaa.app.core.MediaStoreSaver
+import com.hakunaa.app.core.SharedFiles
 import com.hakunaa.app.core.StatusBar
 import com.hakunaa.app.image.ImageCompressor
 import com.hakunaa.app.image.ImageToPdfActivity
@@ -1646,7 +1646,7 @@ class PdfToolsActivity : AppCompatActivity() {
     private fun viewPdf(file: File) {
         try {
             val uri = if (file.exists()) {
-                FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+                SharedFiles.uriFor(this, file)
             } else {
                 publishedUris[file]
             }

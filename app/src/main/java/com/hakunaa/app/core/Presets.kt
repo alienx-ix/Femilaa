@@ -17,11 +17,11 @@ object Presets {
     data class VideoPreset(val id: String, val name: String, val crf: Int, val saving: String)
 
     val VIDEO_PRESETS = listOf(
-        VideoPreset("high", "High Quality", 23, "20–40% smaller"),
-        VideoPreset("balanced", "Balanced", 28, "40–60% smaller"),
-        VideoPreset("small", "Small File", 33, "60–75% smaller"),
-        VideoPreset("smallest", "Smallest", 38, "75–90% smaller"),
-        VideoPreset("user-default", "User Default (CRF 24)", 24, "~40% smaller")
+        VideoPreset("high", "High Quality", 23, "Estimated 20–40% smaller"),
+        VideoPreset("balanced", "Balanced", 28, "Estimated 40–60% smaller"),
+        VideoPreset("small", "Small File", 33, "Estimated 60–75% smaller"),
+        VideoPreset("smallest", "Smallest", 38, "Estimated 75–90% smaller"),
+        VideoPreset("user-default", "User Default (CRF 24)", 24, "Estimated ~40% smaller")
     )
 
     const val DEFAULT_CRF = 28
