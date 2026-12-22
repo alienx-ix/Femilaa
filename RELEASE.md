@@ -41,7 +41,13 @@ maps to an identifiable source state.
 - Latest test build: v0.1.364, source commit
   `e9eb628cb88d3b4652273679404e2152ef453d8a`, debug-signed, not a
   release, no tag.
+- Licence documentation is complete: `LICENSE` (GPL-3.0-only),
+  `CORRESPONDING_SOURCE.md`, `THIRD_PARTY_NOTICES.md`,
+  `BUILDING.md`, and the Gradle wrapper (`gradlew`, `gradlew.bat`,
+  wrapper properties with distribution checksum, wrapper JAR stored
+  base64 with a restore step in `BUILDING.md`).
 - Pending before first release: final upload key + backup decision,
-  Play App Signing, Gradle wrapper commit (`gradlew` + wrapper jar),
-  signed AAB build and device test of the AAB-derived APK, Play
-  Console app creation, listing, declarations, closed test.
+  Play App Signing, signed AAB build and device test of the
+  AAB-derived APK, release tag + AAB SHA-256 row in
+  `CORRESPONDING_SOURCE.md`, Play Console app creation, listing,
+  declarations, closed test.
