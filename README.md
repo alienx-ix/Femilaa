@@ -6,26 +6,28 @@ One Android app — PDF (All PDF Tools) + Image Compression + Video Compression.
 ## What this is
 
 - **App name:** Femilaa (formerly Hakunaa)
-- **Package:** `com.hakunaa.app` — do not change `applicationId` after a Play Store release.
+- **Package:** `com.femilaa.app` — do not change `applicationId` after a Play Store release.
 - **Platform:** Android only, native Kotlin. No web version.
 - **Repo:** `alienx-ix/Femilaa` — public, created 2026-11-12, default branch `main`
 
 ## Licence and corresponding source (GPL)
 
+Femilaa is free software licensed under GPL-3.0-only — see
+[`LICENSE`](LICENSE) for the grant and the full GPL v3 text.
+Third-party components keep their own licences; see
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
 Femilaa's video engine is the exact binary
 `dev.ffmpegkit-maintained:ffmpeg-kit-full-gpl:8.1.9` (FFmpegKit
 maintained fork, packaging FFmpeg n8.1.3 with libx264/libx265),
-licensed under GPL v3. Corresponding source for the exact binaries
-in a distributed build:
+licensed under GPL v3. The exact source mapping for every
+distributed build — app source commit, FFmpegKit fork release,
+FFmpeg n8.1.3 tarball, hashes, and the written offer — is in
+[`CORRESPONDING_SOURCE.md`](CORRESPONDING_SOURCE.md). Build
+instructions are in [`BUILDING.md`](BUILDING.md) and the release/tag
+procedure is in [`RELEASE.md`](RELEASE.md).
 
-- Femilaa app source and build files: this repository
-  (https://github.com/alienx-ix/Femilaa)
-- FFmpegKit maintained fork 8.1.9 release (build scripts/patches):
-  https://github.com/ffmpegkit-maintained/ffmpeg/releases/tag/v8.1.9-lts-android
-- FFmpeg n8.1.3 source: https://ffmpeg.org/download.html
-- GPL v3 licence text: https://www.gnu.org/licenses/gpl-3.0.html
-
-Written offer: if any link above is unavailable, email
+Written offer: if any source link is unavailable, email
 black.ix.dev@gmail.com and the corresponding source for the exact
 binaries in that build will be provided. This offer is valid for at
 least three years from distribution of the build.
