@@ -1583,26 +1583,35 @@ class FilesActivity : AppCompatActivity() {
     /** A SavedFile view of a cache file, so the Files tab's
      *  Download / Save As implementations can be reused as-is
      *  (they only need a readable URI + name + mime). */
-    private fun cacheSavedFile(entry: CacheManager.CacheFile): SavedFile? {
-        return try {
-            val uri = SharedFiles.uriFor(this, entry.file)
-            SavedFile(
-                uri, entry.file.name, entry.size,
-                entry.lastModified, CacheManager.mimeFor(entry.file)
+    // v0.1.363: background share preparation for Download /
+    // Save As too (large cache file copy must not freeze UI).
+    private fun cacheSavedFileAsync(
+        entry: CacheManager.CacheFile,
+        onResult: (SavedFile?) -> Unit
+    ) {
+        SharedFiles.uriForAsync(this, entry.file) { uri ->
+            if (isDestroyed || isFinishing) return@uriForAsync
+            onResult(
+                uri?.let {
+                    SavedFile(
+                        it, entry.file.name, entry.size,
+                        entry.lastModified, CacheManager.mimeFor(entry.file)
+                    )
+                }
             )
-        } catch (_: Throwable) {
-            null
         }
     }
 
     private fun downloadCacheFile(entry: CacheManager.CacheFile) {
-        val f = cacheSavedFile(entry)
-        if (f == null) toast("Download failed") else downloadFile(f)
+        cacheSavedFileAsync(entry) { f ->
+            if (f == null) toast("Download failed") else downloadFile(f)
+        }
     }
 
     private fun saveAsCacheFile(entry: CacheManager.CacheFile) {
-        val f = cacheSavedFile(entry)
-        if (f == null) toast("Save failed") else saveAsFile(f)
+        cacheSavedFileAsync(entry) { f ->
+            if (f == null) toast("Save failed") else saveAsFile(f)
+        }
     }
 
     /** Rename a cached file (v0.1.260, audit L-W8): same dialog
@@ -1707,16 +1716,20 @@ class FilesActivity : AppCompatActivity() {
     }
 
     private fun shareCacheFile(file: File) {
-        try {
-            val uri = SharedFiles.uriFor(this, file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = exactMimeFor(file)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // v0.1.363: background share preparation.
+        SharedFiles.uriForAsync(this, file) { uri ->
+            if (isDestroyed || isFinishing) return@uriForAsync
+            try {
+                if (uri == null) throw IllegalStateException()
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = exactMimeFor(file)
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(intent, "Share"))
+            } catch (_: Throwable) {
+                toast("Share failed")
             }
-            startActivity(Intent.createChooser(intent, "Share"))
-        } catch (_: Throwable) {
-            toast("Share failed")
         }
     }
 
@@ -1763,8 +1776,11 @@ class FilesActivity : AppCompatActivity() {
     }
 
     private fun viewFile(file: File) {
+        // v0.1.363: background share preparation.
+        SharedFiles.uriForAsync(this, file) { uri ->
+            if (isDestroyed || isFinishing) return@uriForAsync
         try {
-            val uri = SharedFiles.uriFor(this, file)
+            if (uri == null) throw IllegalStateException()
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 // 2026-12-06 (W-H3): exact MIME, not the "video/*"
                 // class wildcard from mimeFor.
@@ -1782,6 +1798,7 @@ class FilesActivity : AppCompatActivity() {
             startActivity(intent)
         } catch (_: Throwable) {
             toast("No app can open this file")
+        }
         }
     }
 

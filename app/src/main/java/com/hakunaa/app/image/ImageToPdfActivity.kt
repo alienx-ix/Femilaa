@@ -960,15 +960,19 @@ class ImageToPdfActivity : AppCompatActivity() {
                 isFocusable = true
             }
             viewPill.setOnClickListener {
-                try {
-                    val uri = SharedFiles.uriFor(this, file)
-                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/pdf")
-                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                // v0.1.363: background share preparation.
+                SharedFiles.uriForAsync(this, file) { uri ->
+                    if (!isAlive()) return@uriForAsync
+                    try {
+                        if (uri == null) throw IllegalStateException()
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/pdf")
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(intent)
+                    } catch (_: Throwable) {
+                        Toast.makeText(this, "No PDF viewer found", Toast.LENGTH_SHORT).show()
                     }
-                    startActivity(intent)
-                } catch (_: Throwable) {
-                    Toast.makeText(this, "No PDF viewer found", Toast.LENGTH_SHORT).show()
                 }
             }
             row.addView(viewPill)

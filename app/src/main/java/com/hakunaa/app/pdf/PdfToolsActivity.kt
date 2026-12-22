@@ -1644,16 +1644,23 @@ class PdfToolsActivity : AppCompatActivity() {
      * gone but a published URI exists for it, that is reused.
      */
     private fun viewPdf(file: File) {
+        // v0.1.363: shared-entry preparation in the background
+        // (large-file copy fallback must not freeze the UI).
+        if (!file.exists()) {
+            val uri = publishedUris[file]
+            if (uri == null) toast("Could not open this PDF")
+            else launchPdfViewer(uri)
+            return
+        }
+        SharedFiles.uriForAsync(this, file) { uri ->
+            if (isDestroyed || isFinishing) return@uriForAsync
+            if (uri == null) toast("Could not open this PDF")
+            else launchPdfViewer(uri)
+        }
+    }
+
+    private fun launchPdfViewer(uri: android.net.Uri) {
         try {
-            val uri = if (file.exists()) {
-                SharedFiles.uriFor(this, file)
-            } else {
-                publishedUris[file]
-            }
-            if (uri == null) {
-                toast("Could not open this PDF")
-                return
-            }
             val view = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/pdf")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

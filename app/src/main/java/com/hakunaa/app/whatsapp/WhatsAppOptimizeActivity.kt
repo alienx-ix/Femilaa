@@ -2167,15 +2167,19 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         }
         when (resultKind) {
             Kind.PDF -> {
-                try {
-                    val uri = SharedFiles.uriFor(this, out)
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/pdf")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                // v0.1.363: background share preparation.
+                SharedFiles.uriForAsync(this, out) { uri ->
+                    if (!isAlive()) return@uriForAsync
+                    try {
+                        if (uri == null) throw IllegalStateException()
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/pdf")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(intent)
+                    } catch (_: Throwable) {
+                        toast("No app can open PDF files")
                     }
-                    startActivity(intent)
-                } catch (_: Throwable) {
-                    toast("No app can open PDF files")
                 }
             }
             Kind.VIDEO -> playVideo(out)
@@ -2310,20 +2314,21 @@ class WhatsAppOptimizeActivity : AppCompatActivity() {
         if (optimizing) return
         val out = resultFile ?: return
         val kind = resultKind ?: return
-        val uri: Uri
-        val mime: String
         if (savedUri != null) {
-            uri = savedUri!!
-            mime = savedMime
+            launchWhatsAppShare(savedUri!!, savedMime)
         } else {
-            mime = mimeForExt(resultExt, kind)
-            uri = try {
-                SharedFiles.uriFor(this, out)
-            } catch (_: Throwable) {
-                toast("Couldn't share this file")
-                return
+            // v0.1.363: background share preparation — a large
+            // result copy can no longer freeze this screen.
+            val mime = mimeForExt(resultExt, kind)
+            SharedFiles.uriForAsync(this, out) { uri ->
+                if (!isAlive()) return@uriForAsync
+                if (uri == null) toast("Couldn't share this file")
+                else launchWhatsAppShare(uri, mime)
             }
         }
+    }
+
+    private fun launchWhatsAppShare(uri: Uri, mime: String) {
         val share = Intent(Intent.ACTION_SEND).apply {
             type = mime
             putExtra(Intent.EXTRA_STREAM, uri)

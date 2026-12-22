@@ -452,15 +452,19 @@ class PdfExportActivity : AppCompatActivity() {
      *  wrapper — opens straight in the default viewer.
      *  View never changes the selection and never saves. */
     private fun viewPdf(file: File) {
-        try {
-            val uri = SharedFiles.uriFor(this, file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/pdf")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // v0.1.363: background share preparation.
+        SharedFiles.uriForAsync(this, file) { uri ->
+            if (isFinishing || isDestroyed) return@uriForAsync
+            try {
+                if (uri == null) throw IllegalStateException()
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/pdf")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(intent)
+            } catch (_: Throwable) {
+                Toast.makeText(this, "No app can open PDF files", Toast.LENGTH_SHORT).show()
             }
-            startActivity(intent)
-        } catch (_: Throwable) {
-            Toast.makeText(this, "No app can open PDF files", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -839,10 +843,10 @@ class PdfExportActivity : AppCompatActivity() {
         val viewBtn = actionButton("View", false)
         val doneBtn = actionButton("Done", true)
         viewBtn.setOnClickListener {
+            // v0.1.363: background share preparation.
+            val launch: (android.net.Uri?) -> Unit = launch@{ viewUri ->
             try {
-                val viewUri = if (uri.scheme == "file") {
-                    SharedFiles.uriFor(this, File(uri.path ?: ""))
-                } else uri
+                if (viewUri == null) throw IllegalStateException()
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(viewUri, "application/pdf")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -857,6 +861,12 @@ class PdfExportActivity : AppCompatActivity() {
             } catch (_: Throwable) {
                 Toast.makeText(this, "No app can open PDF files", Toast.LENGTH_SHORT).show()
             }
+            }
+            if (uri.scheme == "file") {
+                SharedFiles.uriForAsync(this, File(uri.path ?: "")) { prepared ->
+                    if (!isFinishing && !isDestroyed) launch(prepared)
+                }
+            } else launch(uri)
         }
         doneBtn.setOnClickListener { dialog.dismiss() }
         buttons.addView(viewBtn)

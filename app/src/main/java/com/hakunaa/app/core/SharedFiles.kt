@@ -2,11 +2,14 @@ package com.hakunaa.app.core
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.system.Os
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /**
  * The ONLY route from a plain [File] to another app.
@@ -42,6 +45,40 @@ object SharedFiles {
     const val SHARED_DIR_NAME = "shared"
     const val RETENTION_MS = 24L * 60 * 60 * 1000
 
+    // v0.1.363: share preparation (hard link, or the copy
+    // fallback for a large file on another filesystem) and
+    // old-entry pruning run on this background thread, never
+    // on the UI thread — a large share can no longer freeze
+    // the screen. Callbacks are delivered on the main thread.
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "femilaa-share-prep").apply { isDaemon = true }
+    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Async [uriFor]: prepares the shared entry in the
+     * background, then calls [onResult] on the main thread
+     * with the URI, or null when preparation failed (callers
+     * show their existing honest toast). Use from every UI
+     * click handler; [uriFor] itself stays for callers that
+     * are already off the UI thread.
+     */
+    fun uriForAsync(
+        context: Context,
+        file: File,
+        onResult: (Uri?) -> Unit
+    ) {
+        val appContext = context.applicationContext
+        executor.execute {
+            val uri = try {
+                uriFor(appContext, file)
+            } catch (_: Throwable) {
+                null
+            }
+            mainHandler.post { onResult(uri) }
+        }
+    }
+
     fun sharedRoot(context: Context): File =
         File(context.cacheDir, SHARED_DIR_NAME)
 
@@ -76,7 +113,8 @@ object SharedFiles {
                 context, "${context.packageName}.fileprovider", file
             )
         }
-        pruneOldEntries(root)
+        // Pruning can delete large old copies — background only.
+        executor.execute { pruneOldEntries(root) }
         // One folder per share: the receiver sees the original
         // file name, and two shares of same-named files can
         // never overwrite each other.

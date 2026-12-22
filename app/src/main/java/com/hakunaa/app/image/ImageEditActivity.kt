@@ -615,7 +615,9 @@ class ImageEditActivity : AppCompatActivity() {
                     }
                 }
                 val out = File(cacheDir, "femilaa_edited_${System.currentTimeMillis()}.jpg")
-                val ok = ImageCompressor.adjustFull(working, out, params)
+                val outcome = ImageCompressor.adjustFull(working, out, params)
+                val ok = outcome == ImageCompressor.AdjustOutcome.FULL ||
+                    outcome == ImageCompressor.AdjustOutcome.REDUCED
                 if (working != input) {
                     try { working.delete() } catch (_: Throwable) { }
                 }
@@ -631,10 +633,22 @@ class ImageEditActivity : AppCompatActivity() {
                             this, out, MediaStoreSaver.Kind.IMAGE, out.name,
                             ImageCompressor.formatOf(out).mime
                         )
-                        status.text = if (saved != null) "Done — edited image saved to Pictures/Femilaa"
-                        else "Done, but couldn't save to Pictures — please try again"
+                        status.text = when {
+                            saved == null ->
+                                "Done, but couldn't save to Pictures — please try again"
+                            outcome == ImageCompressor.AdjustOutcome.REDUCED ->
+                                "Done — saved at reduced size (photo was too large for full size)"
+                            else ->
+                                "Done — edited image saved to Pictures/Femilaa"
+                        }
                     } else {
-                        status.text = "Save failed — try again"
+                        // v0.1.363: graceful message for extremely
+                        // large photos instead of a plain failure.
+                        status.text =
+                            if (outcome ==
+                                ImageCompressor.AdjustOutcome.FAILED_TOO_LARGE
+                            ) "This photo is too large to save — try a smaller photo"
+                            else "Save failed — try again"
                     }
                 }
             } catch (_: Throwable) {

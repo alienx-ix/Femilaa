@@ -1490,7 +1490,11 @@ object ImageCompressor {
         return out
     }
 
-    fun adjustFull(input: File, output: File, p: AdjustParams): Boolean {
+    /** v0.1.363: outcome of [adjustFull] so the UI can say
+     *  honestly what happened on extremely large photos. */
+    enum class AdjustOutcome { FULL, REDUCED, FAILED, FAILED_TOO_LARGE }
+
+    fun adjustFull(input: File, output: File, p: AdjustParams): AdjustOutcome {
         return try {
             // v0.1.359 (memory): NO full-resolution output bitmap
             // and NO full-decode retry on OOM. Adjusted strips are
@@ -1516,35 +1520,80 @@ object ImageCompressor {
                 val (dispW, dispH) = FileUtils.exifCorrectedDims(
                     input.absolutePath, bounds.outWidth, bounds.outHeight
                 )
+                val pixels = dispW.toLong() * dispH.toLong()
                 var stripPixels = 1024 * 1024
+                var regionUnsupported = false
                 while (true) {
                     try {
                         val streamed = adjustFullStreamed(
-                            input, output, dispW, dispH, p, stripPixels
+                            input, output, dispW, dispH, dispW, dispH, p, stripPixels
                         )
-                        if (streamed != null) return streamed
-                        break // region decode unsupported: fallback below
+                        if (streamed == true) return AdjustOutcome.FULL
+                        if (streamed == null) regionUnsupported = true
+                        break
                     } catch (_: OutOfMemoryError) {
-                        if (stripPixels <= 64 * 1024) return false
+                        if (stripPixels <= 64 * 1024) break
                         stripPixels /= 4
                     }
                 }
-                if (dispW.toLong() * dispH.toLong() > 16L * 1024 * 1024) {
-                    return false
+                // v0.1.363 (200 MP): the full-size FFmpeg frame
+                // allocation fails around 200 MP (16000x12500
+                // reproduced) even though strip RAM is small.
+                // Instead of a plain failure, retry ONCE at a
+                // reduced resolution capped near 90 MP (a size
+                // proven to encode: 108 MP passes), sampling the
+                // same adjusted strips. Quality parameters are
+                // unchanged; only dimensions shrink, and the UI
+                // tells the user. Normal photos never reach here.
+                if (!regionUnsupported && pixels > 90L * 1000 * 1000) {
+                    val scale = kotlin.math.sqrt(
+                        (90.0 * 1000 * 1000) / pixels.toDouble()
+                    )
+                    val outW = maxOf(1, (dispW * scale).toInt())
+                    val outH = maxOf(1, (dispH * scale).toInt())
+                    var reducedStrips = 512 * 1024
+                    while (true) {
+                        try {
+                            val reduced = adjustFullStreamed(
+                                input, output, dispW, dispH, outW, outH,
+                                p, reducedStrips
+                            )
+                            if (reduced == true) return AdjustOutcome.REDUCED
+                            break
+                        } catch (_: OutOfMemoryError) {
+                            if (reducedStrips <= 64 * 1024) break
+                            reducedStrips /= 4
+                        }
+                    }
+                    return AdjustOutcome.FAILED_TOO_LARGE
+                }
+                if (regionUnsupported &&
+                    pixels > 16L * 1024 * 1024
+                ) {
+                    return if (pixels > 90L * 1000 * 1000) {
+                        AdjustOutcome.FAILED_TOO_LARGE
+                    } else AdjustOutcome.FAILED
+                }
+                if (!regionUnsupported) {
+                    return if (pixels > 90L * 1000 * 1000) {
+                        AdjustOutcome.FAILED_TOO_LARGE
+                    } else AdjustOutcome.FAILED
                 }
             }
-            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath) ?: return false
+            val bitmap = FileUtils.decodeBitmapWithExif(input.absolutePath)
+                ?: return AdjustOutcome.FAILED
             val result = adjustBitmap(bitmap, p)
             FileOutputStream(output).use { out ->
                 result.compress(Bitmap.CompressFormat.JPEG, 90, out)
             }
             bitmap.recycle()
             result.recycle()
-            validOutput(output)
+            if (validOutput(output)) AdjustOutcome.FULL
+            else AdjustOutcome.FAILED
         } catch (_: OutOfMemoryError) {
-            false
+            AdjustOutcome.FAILED_TOO_LARGE
         } catch (_: Throwable) {
-            false
+            AdjustOutcome.FAILED
         }
     }
 
@@ -1563,10 +1612,12 @@ object ImageCompressor {
         output: File,
         dispW: Int,
         dispH: Int,
+        outW: Int,
+        outH: Int,
         p: AdjustParams,
         stripPixels: Int
     ): Boolean? {
-        val rawBytes = dispW.toLong() * dispH.toLong() * 3L
+        val rawBytes = outW.toLong() * outH.toLong() * 3L
         val dir = output.parentFile ?: input.parentFile ?: return false
         try {
             if (dir.usableSpace in 1 until rawBytes + 16L * 1024 * 1024) {
@@ -1576,17 +1627,26 @@ object ImageCompressor {
         }
         val raw = File(dir, "femilaa_adjust_raw_${System.nanoTime()}.rgb")
         try {
-            val stripRows = maxOf(1, stripPixels / maxOf(1, dispW))
+            // v0.1.363: outW/outH may be smaller than dispW/dispH
+            // (reduced fallback). Output rows map back to source
+            // rows; columns are sampled from the adjusted strip.
+            // When out == disp this is the exact old behaviour.
+            val stripRows = maxOf(1, stripPixels / maxOf(1, outW))
             val halo = if (p.sharpness != 0f) 1 else 0
             var regionUnsupported = false
             java.io.BufferedOutputStream(FileOutputStream(raw), 256 * 1024).use { out ->
                 val rowPixels = IntArray(dispW)
-                val rowBytes = ByteArray(dispW * 3)
+                val rowBytes = ByteArray(outW * 3)
                 var y = 0
-                while (y < dispH) {
-                    val rows = minOf(stripRows, dispH - y)
-                    val top = maxOf(0, y - halo)
-                    val bottom = minOf(dispH, y + rows + halo)
+                while (y < outH) {
+                    val rows = minOf(stripRows, outH - y)
+                    val srcTop = (y.toLong() * dispH / outH).toInt()
+                    val srcBottom = minOf(
+                        dispH.toLong(),
+                        (((y + rows).toLong() * dispH) + outH - 1) / outH
+                    ).toInt().coerceAtLeast(srcTop + 1)
+                    val top = maxOf(0, srcTop - halo)
+                    val bottom = minOf(dispH, srcBottom + halo)
                     val strip = decodeRegionWithExif(
                         input, android.graphics.Rect(0, top, dispW, bottom)
                     )
@@ -1596,14 +1656,18 @@ object ImageCompressor {
                     }
                     val adjusted = adjustBitmapInternal(strip, p, dispW, dispH, top)
                     strip.recycle()
-                    // Only this strip's own rows (halo rows belong
-                    // to the neighbouring strips), exact pixels.
                     for (r in 0 until rows) {
+                        val srcY = ((y + r).toLong() * dispH / outH).toInt()
+                            .coerceIn(top, bottom - 1)
                         adjusted.getPixels(
-                            rowPixels, 0, dispW, 0, y - top + r, dispW, 1
+                            rowPixels, 0, dispW, 0, srcY - top, dispW, 1
                         )
                         var bi = 0
-                        for (px in rowPixels) {
+                        for (xOut in 0 until outW) {
+                            val px = rowPixels[
+                                (xOut.toLong() * dispW / outW).toInt()
+                                    .coerceIn(0, dispW - 1)
+                            ]
                             rowBytes[bi++] = ((px shr 16) and 0xFF).toByte()
                             rowBytes[bi++] = ((px shr 8) and 0xFF).toByte()
                             rowBytes[bi++] = (px and 0xFF).toByte()
@@ -1620,7 +1684,7 @@ object ImageCompressor {
                 "-y",
                 "-f", "rawvideo",
                 "-pix_fmt", "rgb24",
-                "-s", "${dispW}x${dispH}",
+                "-s", "${outW}x${outH}",
                 "-i", raw.absolutePath,
                 "-frames:v", "1",
                 "-c:v", "mjpeg",
@@ -1639,7 +1703,7 @@ object ImageCompressor {
             // Verify the encoded file really is full-size.
             val ob = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(output.absolutePath, ob)
-            if (ob.outWidth != dispW || ob.outHeight != dispH) {
+            if (ob.outWidth != outW || ob.outHeight != outH) {
                 try { output.delete() } catch (_: Throwable) { }
                 return false
             }
