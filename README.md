@@ -1,14 +1,33 @@
 # Femilaa
 
-One Android app — PDF (All PDF Tools) + Image Compression + Video Compression.
+Free, offline Android tools for PDF, document scanning, image compression, and video compression.
+
 100% on-device. Files never leave the phone. No account, no upload, no server.
 
-## What this is
+## Status
 
-- **App name:** Femilaa (formerly Hakunaa)
-- **Package:** `com.femilaa.app` — do not change `applicationId` after a Play Store release.
-- **Platform:** Android only, native Kotlin. No web version.
-- **Repo:** `alienx-ix/Femilaa` — public, created 2026-11-12, default branch `main`
+- Native Kotlin Android app
+- Package: `com.femilaa.app`
+- Current release line: v0.1.365
+- Google Play: closed testing
+- License: GPL-3.0-only
+
+## Features
+
+- PDF tools
+- Document scanner
+- Image compression and conversion
+- Video compression
+- Government-form photo and signature resizing
+- Private offline processing
+
+## Documentation
+
+- [BUILDING.md](BUILDING.md)
+- [RELEASE.md](RELEASE.md)
+- [CORRESPONDING_SOURCE.md](CORRESPONDING_SOURCE.md)
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- [Privacy policy](https://alienx-ix.github.io/Femilaa/privacy.html)
 
 ## Licence and corresponding source (GPL)
 
@@ -339,7 +358,8 @@ Image: JPEG 85% is visually lossless for photos. WebP is
   Video Compress, PDF Scanner. The scanner takes photos with the
   camera (or picks from gallery), applies a filter — Color,
   Grayscale, or B&W (best for documents, crisp black text on
-  white) — and saves all pages as one A4 PDF. 100% on-device.
+  white) — and saves all pages as one A4 PDF. 
+100% on-device.
   Note: this is a camera + filter + PDF scanner. Automatic edge
   detection and perspective correction need OpenCV, which is a
   later step — the user frames the document in the camera itself
@@ -502,8 +522,7 @@ Image: JPEG 85% is visually lossless for photos. WebP is
 - **v0.1.37 (2026-11-13): Excellent video compression.** The user
   tested WhatsApp Optimize on an 11.7 MB video and got back
   11.6 MB — 1% smaller, poor. Root cause: the ladder stopped at
-  the first attempt that was smaller at all. Fix: a rung only
-  wins if it saves at least 10% — a 1% saving is not excellent
+  the first attempt that was smaller at all. Fix: a rung only wins if it saves at least 10% — a 1% saving is not excellent
   compression, so the ladder keeps escalating (CRF 33, 38 at
   original resolution) until a rung saves 10% or runs out; if none
   does, the smallest smaller file is kept with an honest note.
